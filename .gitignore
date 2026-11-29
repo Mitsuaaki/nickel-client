@@ -24,6 +24,7 @@ tools/*
 !tools/compare_objects.py
 !tools/compare_images.py
 !tools/check_boundaries.py
+!tools/check_overlay_imports.py
 !tools/check_game_builds.py
 !tools/check_game_builds_test.py
 !tools/port_build.py
