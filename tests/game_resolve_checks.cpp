@@ -2,10 +2,10 @@
 // an image (never run). The addresses AdaptBuild finds must be the ones tools/port_build.py verified offline for
 // 1.26.63.1 and 1.26.65.1, and the reference build must map to itself. A byte changed in a function Nickel does not use
 // is accepted; a byte changed in one it uses refuses the build. The hook of another program (a second client) over a
-// function Nickel uses, a jump out of the game in any of the forms ForeignJump knows, is accepted and the function
-// keeps its address, even when every function Nickel uses is hooked; a jump that stays inside the game, or a hooked
-// function whose later bytes changed, refuses the build. The checks that need a game copy are skipped when it is
-// absent (continuous integration has none).
+// function Nickel uses, a jump out of the game in any of the forms ForeignJump knows, at the start of the function or
+// inside it, is accepted and the function keeps its address, even when every function Nickel uses is hooked; a jump
+// that stays inside the game, or a hooked function whose later bytes changed, refuses the build. The checks that need
+// a game copy are skipped when it is absent (continuous integration has none).
 #include "game_read.hpp"
 #include <chrono>
 #include <cstdio>
@@ -86,6 +86,19 @@ int main(){
     Check(unmoved(a)&&a.hooked==1,"another program's hook written as jmp [rip+0] and an address is accepted");memcpy(at,keep,64);}
    {uint8_t reg[12]={0x48,0xb8,0,0,0,0,0,0,0,0,0xff,0xe0};memcpy(reg+2,&away,8);memcpy(at,reg,12);const AdaptedBuild a=Timed(ref,"1.26.62.1, hooked (mov rax / jmp rax)");
     Check(unmoved(a)&&a.hooked==1,"another program's hook written as mov rax,address / jmp rax is accepted");memcpy(at,keep,64);}
+   // A hook another program placed inside the function (a jump out of the game over whole instructions, the rest of
+   // the last one filled with nop), alone, then with a hook on the start of the same function.
+   {const uint32_t in=InstructionEnd(keep,64,20),out=in?InstructionEnd(keep,64,in+5):0;const int32_t outside=0x40000000,staying=0x100;
+    if(in&&out&&out<=60){at[in]=0xe9;memcpy(at+in+1,&outside,4);for(uint32_t i=in+5;i<out;++i)at[i]=0x90;
+     {const AdaptedBuild a=Timed(ref,"1.26.62.1, hooked inside the function");Check(unmoved(a)&&a.hooked==1&&a.dataFound==same.dataFound,"another program's hook placed inside a function Nickel uses is accepted, nothing moves");}
+     memcpy(at,jump,5);
+     {const AdaptedBuild a=Timed(ref,"1.26.62.1, hooked at its start and inside");Check(unmoved(a)&&a.hooked==1,"a function hooked at its start and inside is accepted");}
+     memcpy(at,keep,5);memcpy(at+in+1,&staying,4);
+     Check(!Timed(ref,"1.26.62.1, a jump inside the function that stays in the game").error.empty(),"a jump placed inside a function that stays in the game is refused");
+     memcpy(at+in+1,&outside,4);at[out+1]^=0x01;
+     Check(!Timed(ref,"1.26.62.1, hooked inside and changed after it").error.empty(),"a function hooked inside whose later code changed is refused");}
+    else Check(false,"the start of the function could not be decoded for the hook placed inside it");
+    memcpy(at,keep,64);}
    if(Writable(at-5,5)){uint8_t above[5];memcpy(above,at-5,5);const int32_t rel=0x40000000;bool padding=true;for(const uint8_t b:above)padding=padding&&(b==0xcc||b==0x90||b==0x00);
     if(padding){at[-5]=0xe9;memcpy(at-4,&rel,4);at[0]=0xeb;at[1]=0xf9;const AdaptedBuild a=Timed(ref,"1.26.62.1, hooked (short jmp to the padding above)");
      Check(unmoved(a)&&a.hooked==1,"another program's hook through the padding above the function is accepted");memcpy(at-5,above,5);memcpy(at,keep,64);}

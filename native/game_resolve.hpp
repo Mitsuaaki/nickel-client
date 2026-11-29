@@ -8,9 +8,10 @@
 // the position of the functions around them, then are compared up to their first ret. Data addresses are read from
 // the RIP-relative instructions of found functions. The result is a translation profile like the generated ones;
 // any function not found, or found twice with no neighbour to decide, refuses the build (game features stay off).
-// A function another program already hooked (a second client loaded in the same game: its start is a jump out of the
-// game, ForeignJump) is still the reference function when the rest of its bytes are the reference's: Nickel then
-// shares it (its own hook goes on top, HookTargetIs in game_read.hpp).
+// A function another program already hooked (a second client loaded in the same game: a jump out of the game at its
+// start, or inside it for a hook placed in the middle of the function, ForeignJump) is still the reference function
+// when the rest of its bytes are the reference's: Nickel then shares it (its own hook goes on top, HookTargetIs in
+// game_read.hpp).
 #pragma once
 #include <Windows.h>
 #include <algorithm>
@@ -31,7 +32,7 @@ namespace game {
 // whose functions Nickel uses changed is refused by AdaptBuild (game features off, the changed function named).
 inline bool AdaptableVersion(const uint16_t version[4]){return version[0]==1&&(version[1]>26||(version[1]==26&&version[2]>=60));}
 
-struct AdaptedBuild{std::vector<RvaRange> ranges;std::vector<RvaPair> data;std::string error;unsigned functions=0,dataFound=0,hooked=0;};   // hooked: functions found behind another program's hook
+struct AdaptedBuild{std::vector<RvaRange> ranges;std::vector<RvaPair> data;std::string error;unsigned functions=0,dataFound=0,hooked=0;};   // hooked: functions holding another program's hook
 
 // Bytes compared in a reference function: all except the rel32 branch targets and RIP-relative displacements, decoded
 // with MinHook's hde64 (as CodeIs). A stretch hde64 cannot decode is compared whole.
@@ -50,11 +51,12 @@ inline bool SignatureMatches(const uint8_t* code,const uint8_t* ref,const std::v
 
 inline std::string HexRva(uint32_t v){char text[16];snprintf(text,sizeof text,"0x%x",v);return text;}
 
-// The jump another program (a second client) wrote over the start of a game function to hook it: the number of bytes
-// it replaced, 0 when the code does not start with one. bytes: the code at address, with the 5 bytes before it and 16
-// bytes readable. Only a jump that leaves the game image [image, image+imageSize) counts: jmp rel32 (MinHook and most
-// hook libraries), a short jmp back to a jmp rel32 in the padding above the function (MinHook's other form),
-// jmp [rip+0] followed by the address, and mov rax,address / jmp rax.
+// The jump another program (a second client) wrote over game code to hook it, at the start of a function or inside
+// one: the number of bytes it replaced, 0 when the code does not start with one. bytes: the code at address, with the
+// 5 bytes before it and 16 bytes readable. Only a jump that leaves the game image [image, image+imageSize) counts:
+// jmp rel32 (MinHook and most hook libraries), a short jmp back to a jmp rel32 in the padding above the function
+// (MinHook's other form, at the start of a function only), jmp [rip+0] followed by the address, and
+// mov rax,address / jmp rax.
 inline unsigned ForeignJump(const uint8_t* bytes,uint64_t address,uint64_t image,uint32_t imageSize){
  auto outside=[&](uint64_t target){return target<image||target>=image+imageSize;};
  if(bytes[0]==0xE9){int32_t rel;memcpy(&rel,bytes+1,4);return outside(address+5+(int64_t)rel)?5u:0u;}
@@ -70,17 +72,27 @@ inline uint32_t InstructionEnd(const uint8_t* code,uint32_t size,uint32_t from){
  while(at<from){if(at>=size)return 0;uint8_t window[32]{};memcpy(window,code+at,size-at<16?size-at:16);hde64s hs{};const unsigned len=hde64_disasm(window,&hs);if(!len||(hs.flags&F_ERROR))return 0;at+=len;}
  return at;}
 
-// True when code holds the reference function ref behind another program's hook: it starts with a foreign jump, the
-// rest of the instructions the jump cut into is the reference's or filler (nop, int3), and every compared byte after
-// them is the reference's. *replaced gets the number of leading bytes that are no longer the function's code. With
-// whole, at least one compared byte must be left (a function found by its bytes alone).
-inline bool HookedSignatureMatches(const uint8_t* code,const uint8_t* ref,const std::vector<uint8_t>& mask,const uint8_t* image,uint32_t imageSize,bool whole,uint32_t* replaced=nullptr){
- const uint32_t size=(uint32_t)mask.size();const unsigned jump=ForeignJump(code,(uint64_t)code,(uint64_t)image,imageSize);if(!jump||jump>size)return false;
- const uint32_t end=InstructionEnd(ref,size,jump);if(!end||end>size)return false;
- for(uint32_t i=jump;i<end;++i)if(mask[i]&&code[i]!=ref[i]&&code[i]!=0x90&&code[i]!=0xCC)return false;
- bool compared=false;for(uint32_t i=end;i<size;++i)if(mask[i]){if(code[i]!=ref[i])return false;compared=true;}
- if(whole&&!compared)return false;
- if(replaced)*replaced=end;return true;}
+// A stretch of a game function another program wrote its hook over: [from, to), offsets in the function.
+struct ReplacedRun{uint32_t from,to;};
+
+// True when code holds the reference function ref with another program's hooks written into it: wherever a compared
+// byte is not the reference's, the game code holds a foreign jump there (the start of the function for a hook on the
+// function, anywhere for a hook placed inside it), followed at most by filler (nop, int3) over the rest of the
+// instructions the jump cut into, and every other compared byte is the reference's. runs gets the replaced stretches.
+// With whole, at least one compared byte must be the reference's (a function found by its bytes alone).
+inline bool HookedSignatureMatches(const uint8_t* code,const uint8_t* ref,const std::vector<uint8_t>& mask,const uint8_t* image,uint32_t imageSize,bool whole,std::vector<ReplacedRun>* runs=nullptr){
+ const uint32_t size=(uint32_t)mask.size();bool compared=false;std::vector<ReplacedRun> found;
+ for(uint32_t i=0;i<size;){
+  if(!mask[i]||code[i]==ref[i]){compared=compared||mask[i];++i;continue;}
+  if(i&&i+16>size)return false;   // too close to the end of the function to hold a jump
+  unsigned jump=ForeignJump(code+i,(uint64_t)(code+i),(uint64_t)image,imageSize);
+  if(i&&jump==2)jump=0;           // the short form only exists at the start of a function
+  if(!jump||i+jump>size)return false;
+  uint32_t end=i+jump;            // then filler, at most one instruction long, up to the next reference byte
+  for(const uint32_t limit=end+15<size?end+15:size;end<limit;++end){if(!mask[end])continue;if(code[end]==ref[end])break;if(code[end]!=0x90&&code[end]!=0xCC)return false;}
+  found.push_back({i,end});i=end;}
+ if(found.empty()||(whole&&!compared))return false;
+ if(runs)*runs=std::move(found);return true;}
 
 // image: the loaded game (module base), headers and sections at their RVAs. Fills ranges and data, or error.
 inline AdaptedBuild AdaptBuild(const uint8_t* image){
@@ -102,7 +114,7 @@ inline AdaptedBuild AdaptBuild(const uint8_t* image){
  std::vector<std::vector<uint8_t>> masks(count);std::unordered_map<uint32_t,std::vector<unsigned>> bySize;
  for(unsigned k=0;k<count;++k){const auto& f=kSignatureFunctions[k];masks[k]=SignatureMask(kSignatureBytes+f.bytes,f.size);if(!f.leaf)bySize[f.size].push_back(k);}
  // True when the game code at rva is reference function k, as it is or behind another program's hook.
- auto holds=[&](unsigned k,uint32_t rva,bool whole,uint32_t* replaced=nullptr){const uint8_t* ref=kSignatureBytes+kSignatureFunctions[k].bytes;
+ auto holds=[&](unsigned k,uint32_t rva,bool whole,std::vector<ReplacedRun>* replaced=nullptr){const uint8_t* ref=kSignatureBytes+kSignatureFunctions[k].bytes;
   return SignatureMatches(image+rva,ref,masks[k])||(rva>=textStart+5&&rva+16<=textEnd&&HookedSignatureMatches(image+rva,ref,masks[k],image,imageSize,whole,replaced));};
  // Candidates: the game's functions of the same size whose compared bytes are the reference's (the first two kept,
  // with the count).
@@ -142,15 +154,16 @@ inline AdaptedBuild AdaptBuild(const uint8_t* image){
    if(at>=textStart&&at+f.size<=textEnd&&holds(k,(uint32_t)at,false)){delta[k]=*d;placed[k]=1;break;}}
   if(!placed[k])return fail("game code at "+HexRva(f.ref)+" not found (changed or patched)");}
  out.functions=count;
- // Functions found behind another program's hook: the bytes its jump replaced hold no instruction to read below.
- std::vector<uint32_t> replaced(count,0);
+ // Functions holding another program's hook: the bytes its jumps replaced hold no instruction to read below.
+ std::vector<std::vector<ReplacedRun>> replaced(count);
  for(unsigned k=0;k<count;++k){const auto& f=kSignatureFunctions[k];const uint32_t at=(uint32_t)((int64_t)f.ref+delta[k]);
   if(!SignatureMatches(image+at,kSignatureBytes+f.bytes,masks[k])&&holds(k,at,false,&replaced[k]))++out.hooked;}
  // Data: the target of each listed RIP-relative instruction, the same for all of them.
  constexpr unsigned dataCount=(unsigned)(sizeof(kSignatureData)/sizeof(kSignatureData[0]));
  for(unsigned i=0;i<dataCount;){const uint32_t ref=kSignatureData[i].ref;int64_t target=-1;bool clash=false;
   for(;i<dataCount&&kSignatureData[i].ref==ref;++i){const auto& r=kSignatureData[i];const auto& f=kSignatureFunctions[r.function];
-   const int64_t at=(int64_t)f.ref+delta[r.function]+r.offset;if(at<textStart||at+16>textEnd||r.offset<replaced[r.function])continue;
+   const int64_t at=(int64_t)f.ref+delta[r.function]+r.offset;if(at<textStart||at+16>textEnd)continue;
+   bool gone=false;for(const auto& run:replaced[r.function])gone=gone||(r.offset>=run.from&&r.offset<run.to);if(gone)continue;
    uint8_t window[32]{};memcpy(window,image+at,16);hde64s hs{};const unsigned len=hde64_disasm(window,&hs);
    if(!len||(hs.flags&F_ERROR)||!(hs.flags&F_MODRM)||hs.modrm_mod!=0||hs.modrm_rm!=5)continue;
    const unsigned imm=(hs.flags&F_IMM64)?8:(hs.flags&F_IMM32)?4:(hs.flags&F_IMM16)?2:(hs.flags&F_IMM8)?1:0;
