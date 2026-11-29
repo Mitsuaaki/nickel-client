@@ -152,8 +152,9 @@ inline bool MoveASendAll(uintptr_t packet){InventorySend(packet);return MoveSend
 
 // ---- Hook installation (prologues verified, rollback on failure; attempted once) ----
 // Prologue check with a wildcard over the rip-relative displacement of the stack cookie load.
-// Bytes outside the mask may be anything: they take the game's own value, then the whole run is checked with CodeIs.
-inline bool MoveACheck(uintptr_t base,uint32_t rva,const uint8_t* bytes,const uint8_t* mask,int count){if(count>64)return false;uint8_t expect[64];for(int i=0;i<count;++i){uint8_t b{};if(!Read(base+Rva(rva)+i,&b))return false;expect[i]=mask[i]?bytes[i]:b;}return CodeIs(base+Rva(rva),expect,count);}
+// Bytes outside the mask may be anything: they take the game's own value, then the whole run is checked with
+// HookTargetIs (the targets are MinHook hooks, shared with another program that hooked them first).
+inline bool MoveACheck(uintptr_t base,uint32_t rva,const uint8_t* bytes,const uint8_t* mask,int count){if(count>64)return false;uint8_t expect[64];for(int i=0;i<count;++i){uint8_t b{};if(!Read(base+Rva(rva)+i,&b))return false;expect[i]=mask[i]?bytes[i]:b;}return HookTargetIs(base+Rva(rva),expect,count);}
 // 1 installed, -1 refused.
 inline int InstallSpeedHooks(void(*log)(const char*)){
  static int status=0;if(status)return status;status=-1;uintptr_t base{};uint32_t size{};if(!Supported(&base,&size)){if(log)log("Speed: not the supported Minecraft image, no hook installed");return status;}

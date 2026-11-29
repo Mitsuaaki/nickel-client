@@ -341,7 +341,7 @@ inline int InstallHighlightHooks(void(*log)(const char*)){
   {0x4df8370,{0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53},12,(void*)HlMaterialDetour,(void**)&hlMaterialOriginal},
   {nickel::visual::kHighlightExcludePassRva[0],{0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0x48,0x81,0xec,0x98,0x0c},17,(void*)HlExcludeDetour<0>,(void**)&hlExcludeOriginal[0]},
   {nickel::visual::kHighlightExcludePassRva[1],{0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0x48,0x81,0xec,0x98,0x0c},17,(void*)HlExcludeDetour<1>,(void**)&hlExcludeOriginal[1]}};
- for(const auto& h:hooks)if(!CodeIs(base+Rva(h.rva),h.bytes,(int)h.byteCount)){if(log)log("Highlight: unexpected game code, hooks not installed");return status;}
+ for(const auto& h:hooks)if(!HookTargetIs(base+Rva(h.rva),h.bytes,(int)h.byteCount)){if(log)log("Highlight: unexpected game code, hooks not installed");return status;}
  size_t created=0;auto rollback=[&](const char* why){for(size_t i=0;i<created;++i)MH_RemoveHook((void*)(base+Rva(hooks[i].rva)));if(log)log(why);return status;};
  for(const auto& h:hooks){if(MH_CreateHook((void*)(base+Rva(h.rva)),h.detour,h.original)!=MH_OK)return rollback("Highlight: could not create hooks");++created;}
  for(const auto& h:hooks)if(MH_QueueEnableHook((void*)(base+Rva(h.rva)))!=MH_OK)return rollback("Highlight: could not queue hooks");

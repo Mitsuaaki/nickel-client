@@ -107,12 +107,14 @@ Nickel.exe (WPF launcher)
                    └─ Luau ────────── user scripts
 ```
 
-The launcher checks that the game is Minecraft 1.26.60 or later and that no other client is loaded, then loads the
-overlay. In a build Nickel was tested on (1.26.62, 1.26.63, 1.26.65: code, constants and data compared, so any
+The launcher checks that the game is Minecraft 1.26.60 or later, then loads the overlay. Another client already
+loaded in the same game (Flarial, for example) is fine: the overlay recognises the game functions that client hooked
+and puts its own hooks on top of them, so load the other client first, then Nickel. In a build Nickel was tested on (1.26.62, 1.26.63, 1.26.65: code, constants and data compared, so any
 installation of it works) the overlay uses that build's addresses. In any other copy (another launcher's, a
 patched game, a newer update) it finds each game function it uses among the game's functions, compared byte
 for byte except relative addresses (native/game_resolve.hpp), and keeps game modules off if one differs. Every hook
-still checks the code it patches before installing.
+still checks the code it patches before installing; a function that starts with another client's hook is checked
+past that hook.
 
 Built on these libraries:
 
