@@ -186,7 +186,7 @@ inline void OutlineDetour(void* renderer,void* holder,void* c,int* position,uint
 
 // Installs a hook after checking its first bytes; 1 installed, -1 refused.
 inline int InstallOne(uint32_t rva,const uint8_t* bytes,int count,void* detour,void** original,const char* what,void(*log)(const char*)){
- uintptr_t base{};uint32_t size{};char line[160]{};if(!Supported(&base,&size))return -1;if(!CodeIs(base+Rva(rva),bytes,count)){snprintf(line,sizeof(line),"%s: unexpected bytes at the game function, no hook installed",what);if(log)log(line);return -1;}
+ uintptr_t base{};uint32_t size{};char line[160]{};if(!Supported(&base,&size))return -1;if(!HookTargetIs(base+Rva(rva),bytes,count)){snprintf(line,sizeof(line),"%s: unexpected bytes at the game function, no hook installed",what);if(log)log(line);return -1;}
  if(MH_CreateHook((void*)(base+Rva(rva)),detour,original)!=MH_OK||MH_EnableHook((void*)(base+Rva(rva)))!=MH_OK){snprintf(line,sizeof(line),"%s: MinHook could not install the hook",what);if(log)log(line);return -1;}snprintf(line,sizeof(line),"%s: hook installed",what);if(log)log(line);return 1;
 }
 // Hook #230 is shared by the hand modules (View Model...) and Freecam; installed once.

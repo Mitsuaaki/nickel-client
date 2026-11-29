@@ -87,7 +87,7 @@ inline int InstallCaptureHook(void (*log)(const char*)) {
                                       0x00, 0x00, 0x00, 0x48, 0xc7, 0x85, 0xa0, 0x02, 0x00, 0x00, 0xfe, 0xff,
                                       0xff, 0xff, 0x44, 0x89, 0xc3, 0x48, 0x89, 0xd7, 0x48, 0x89, 0xce};
     void* target = reinterpret_cast<void*>(base + Rva(0x226b050));
-    if (!CodeIs(base + Rva(0x226b050), bytes, sizeof(bytes))) {
+    if (!HookTargetIs(base + Rva(0x226b050), bytes, sizeof(bytes))) {
         if (log) log("Packet capture: unexpected code at the packet bytes function");
         return state;
     }

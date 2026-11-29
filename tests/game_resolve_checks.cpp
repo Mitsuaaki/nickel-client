@@ -1,8 +1,11 @@
 // Adapted builds (native/game_resolve.hpp) on real game files: each copy under build/ingame/mc-<version>/ is mapped as
 // an image (never run). The addresses AdaptBuild finds must be the ones tools/port_build.py verified offline for
 // 1.26.63.1 and 1.26.65.1, and the reference build must map to itself. A byte changed in a function Nickel does not use
-// is accepted; a byte changed in one it uses, or a hook jump written over it, refuses the build. The checks that need
-// a game copy are skipped when it is absent (continuous integration has none).
+// is accepted; a byte changed in one it uses refuses the build. The hook of another program (a second client) over a
+// function Nickel uses, a jump out of the game in any of the forms ForeignJump knows, is accepted and the function
+// keeps its address, even when every function Nickel uses is hooked; a jump that stays inside the game, or a hooked
+// function whose later bytes changed, refuses the build. The checks that need a game copy are skipped when it is
+// absent (continuous integration has none).
 #include "game_read.hpp"
 #include <chrono>
 #include <cstdio>
@@ -60,15 +63,41 @@ int main(){
   if(Writable(ref+other,1)){const uint8_t keep=ref[other];ref[other]^=0x5a;
    Check(Timed(ref,"1.26.62.1, another function changed").error.empty(),"a byte changed in a function Nickel does not use is accepted");ref[other]=keep;}
   else Check(false,"the mapped game copy could not be made writable");
-  // A function Nickel uses (one with a .pdata entry): its first byte changed, then a hook jump written over its start.
-  const SignatureFunction* used=nullptr;for(const auto& f:kSignatureFunctions)if(!f.leaf&&f.size>=32){used=&f;if(f.ref>0x2000000)break;}
-  if(used&&Writable(ref+used->ref,5)){uint8_t keep[5];memcpy(keep,ref+used->ref,5);
-   ref[used->ref]^=0x01;const AdaptedBuild one=Timed(ref,"1.26.62.1, a used function changed");
+  // A function Nickel uses (one with a .pdata entry): its first byte changed, then another program's hook over its
+  // start in each form, which must leave every address where it is.
+  auto unmoved=[](const AdaptedBuild& a){bool same=a.error.empty();for(const auto& r:a.ranges)same=same&&r.delta==0;for(const auto& d:a.data)same=same&&d.from==d.to;return same;};
+  const SignatureFunction* used=nullptr;for(const auto& f:kSignatureFunctions)if(!f.leaf&&f.size>=64){used=&f;if(f.ref>0x2000000)break;}
+  if(used&&Writable(ref+used->ref,64)){uint8_t keep[64];memcpy(keep,ref+used->ref,64);uint8_t* at=ref+used->ref;
+   const uint64_t away=(uint64_t)ref+0x40000000ull;   // an address outside the game image, as another client's code is
+   at[0]^=0x01;const AdaptedBuild one=Timed(ref,"1.26.62.1, a used function changed");
    Check(!one.error.empty()&&one.error.find(HexRva(used->ref))!=std::string::npos,"a byte changed in a function Nickel uses refuses the build and names it ("+one.error+")");
-   const uint8_t jump[5]={0xe9,0x10,0x20,0x30,0x40};memcpy(ref+used->ref,jump,5);
-   Check(!Timed(ref,"1.26.62.1, a used function hooked").error.empty(),"a hook jump written over a function Nickel uses refuses the build");
-   memcpy(ref+used->ref,keep,5);}
-  Check(Timed(ref,"1.26.62.1, restored").error.empty(),"the restored copy adapts again");
+   memcpy(at,keep,64);
+   const uint8_t jump[5]={0xe9,0x10,0x20,0x30,0x40};memcpy(at,jump,5);
+   {const AdaptedBuild a=Timed(ref,"1.26.62.1, a used function hooked (jmp rel32)");Check(unmoved(a)&&a.hooked==1&&a.dataFound==same.dataFound,"another program's hook (jmp rel32 out of the game) over a function Nickel uses is accepted, nothing moves");}
+   const uint32_t cut=InstructionEnd(keep,64,5);for(uint32_t i=5;i<cut;++i)at[i]=0x90;
+   {const AdaptedBuild a=Timed(ref,"1.26.62.1, hooked, cut instruction filled with nop");Check(cut>=5&&unmoved(a)&&a.hooked==1,"a hook that fills the instruction it cut with nop is accepted");}
+   memcpy(at,keep,64);memcpy(at,jump,5);at[cut+1]^=0x01;
+   {const AdaptedBuild a=Timed(ref,"1.26.62.1, hooked and changed after the jump");Check(!a.error.empty()&&a.error.find(HexRva(used->ref))!=std::string::npos,"a hooked function whose later code changed refuses the build and names it");}
+   memcpy(at,keep,64);
+   const uint8_t inside[5]={0xe9,0x00,0x01,0x00,0x00};memcpy(at,inside,5);
+   Check(!Timed(ref,"1.26.62.1, a jump that stays in the game").error.empty(),"a jump to another place of the game over a function Nickel uses is not a hook: refused");
+   memcpy(at,keep,64);
+   {uint8_t absolute[14]={0xff,0x25,0,0,0,0};memcpy(absolute+6,&away,8);memcpy(at,absolute,14);const AdaptedBuild a=Timed(ref,"1.26.62.1, hooked (jmp [rip+0])");
+    Check(unmoved(a)&&a.hooked==1,"another program's hook written as jmp [rip+0] and an address is accepted");memcpy(at,keep,64);}
+   {uint8_t reg[12]={0x48,0xb8,0,0,0,0,0,0,0,0,0xff,0xe0};memcpy(reg+2,&away,8);memcpy(at,reg,12);const AdaptedBuild a=Timed(ref,"1.26.62.1, hooked (mov rax / jmp rax)");
+    Check(unmoved(a)&&a.hooked==1,"another program's hook written as mov rax,address / jmp rax is accepted");memcpy(at,keep,64);}
+   if(Writable(at-5,5)){uint8_t above[5];memcpy(above,at-5,5);const int32_t rel=0x40000000;bool padding=true;for(const uint8_t b:above)padding=padding&&(b==0xcc||b==0x90||b==0x00);
+    if(padding){at[-5]=0xe9;memcpy(at-4,&rel,4);at[0]=0xeb;at[1]=0xf9;const AdaptedBuild a=Timed(ref,"1.26.62.1, hooked (short jmp to the padding above)");
+     Check(unmoved(a)&&a.hooked==1,"another program's hook through the padding above the function is accepted");memcpy(at-5,above,5);memcpy(at,keep,64);}
+    else std::puts("skip the hook form through the padding above: this function has none");}}
+  // Every function Nickel uses hooked by another program at once (a client that hooks the same game functions).
+  {struct Saved{uint32_t rva;uint8_t bytes[5];};std::vector<Saved> saved;bool writable=true;const int32_t rel=0x40000000;
+   for(const auto& f:kSignatureFunctions){uint8_t* at=ref+f.ref;if(f.size<5||at[0]==0xe9)continue;   // too short for a jump, or the game's own jump
+    if(!Writable(at,5)){writable=false;break;}Saved keep{f.ref,{}};memcpy(keep.bytes,at,5);saved.push_back(keep);at[0]=0xe9;memcpy(at+1,&rel,4);}
+   const unsigned hooked=(unsigned)saved.size();const AdaptedBuild all=Timed(ref,"1.26.62.1, every used function hooked");
+   Check(writable&&hooked>300&&unmoved(all)&&all.hooked==hooked&&all.dataFound==same.dataFound,"every function Nickel uses hooked by another program ("+std::to_string(hooked)+"): all found where they are, every data address read"+(all.error.empty()?"":" ("+all.error+")"));
+   for(const auto& keep:saved)memcpy(ref+keep.rva,keep.bytes,5);}
+  Check(unmoved(Timed(ref,"1.26.62.1, restored"))&&Timed(ref,"1.26.62.1, restored again").hooked==0,"the restored copy adapts again, with no hook left");
   FreeLibrary((HMODULE)((uintptr_t)ref|2));
  }
  if(uint8_t* image=MapImage(root+L"mc-1.26.63/Minecraft.Windows.exe")){SameAsProfile(Timed(image,"1.26.63.1"),1,kPoints_1_26_63_1,kData_1_26_63_1,"1.26.63.1");FreeLibrary((HMODULE)((uintptr_t)image|2));}

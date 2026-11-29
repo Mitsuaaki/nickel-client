@@ -51,10 +51,9 @@ public static class NativeLoader
    if(string.Equals(module.ModuleName,"Nickel.Overlay.dll",StringComparison.OrdinalIgnoreCase))
    {if(!string.Equals(module.FileName,file,StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("A different Nickel build is already loaded. Restart Minecraft before loading this build.");return new(verified,WaitForRenderer(verified.Pid,1500));}
   cancellation.ThrowIfCancellationRequested();
-  // Even with an explicit PID, never load Nickel into a process that already hosts another injected client
-  // (manually mapped code does not appear in process.Modules).
-  if(MinecraftConnection.ForeignCode(verified.Pid)!=0)
-   throw new InvalidOperationException("Another injected client is present, or its absence could not be verified. Use a separate Minecraft instance.");
+  // Another client already loaded in this Minecraft (Flarial, ...) is not a refusal: the overlay recognises the game
+  // functions that client hooked and puts its own hooks on top of them (native/game_resolve.hpp ForeignJump,
+  // native/game_read.hpp HookTargetIs).
   using var handle=OpenProcess(0x43A,false,verified.Pid);if(handle.IsInvalid)throw new Win32Exception(Marshal.GetLastWin32Error(),"Windows refused to load the component into Minecraft.");
   var path=new StringBuilder(32768);uint size=(uint)path.Capacity;if(!QueryFullProcessImageName(handle,0,path,ref size)||!MinecraftConnection.SameFile(path.ToString(),verified.ImagePath)||!verified.IsAlive)throw new InvalidOperationException("Minecraft changed during loading. Try again.");
   var localKernel=GetModuleHandle("kernel32.dll");var localLoad=GetProcAddress(localKernel,"LoadLibraryW");if(localLoad==IntPtr.Zero)throw new Win32Exception(Marshal.GetLastWin32Error());

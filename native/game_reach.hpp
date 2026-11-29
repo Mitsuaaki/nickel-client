@@ -79,7 +79,7 @@ inline int InstallPickRangeHook(void (*log)(const char*)) {
  static int state = 0; if (state) return state; state = -1;
  uintptr_t base{}; uint32_t size{}; if (!Supported(&base, &size)) return state;
  const uint8_t expected[8] = { 0x56, 0x57, 0x48, 0x83, 0xec, 0x28, 0x8b, 0x02 };
- if (!CodeIs(base + Rva(0x376f1a0), expected, 8)) { if (log) log("Reach: unexpected code at getPickRange, no hook installed"); return state; }
+ if (!HookTargetIs(base + Rva(0x376f1a0), expected, 8)) { if (log) log("Reach: unexpected code at getPickRange, no hook installed"); return state; }
  void* target = reinterpret_cast<void*>(base + Rva(0x376f1a0));
  if (MH_CreateHook(target, reinterpret_cast<void*>(PickRangeDetour), reinterpret_cast<void**>(&pickRangeOriginal)) != MH_OK || MH_EnableHook(target) != MH_OK) { if (log) log("Reach: getPickRange hook not installed"); return state; }
  if (log) log("Reach: getPickRange hook installed");

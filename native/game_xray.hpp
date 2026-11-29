@@ -86,7 +86,7 @@ inline int InstallXrayHooks(void(*log)(const char*)){
   {0x68b0ac0,{0x41,0x57,0x41,0x56,0x41,0x54,0x56,0x57,0x55,0x53,0x48,0x83},(void*)XrayLightDetour,(void**)&xrayLightOriginal},
   {0x791f170,{0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x55,0x53},(void*)XrayVis0,(void**)&xrayVisOriginal[0]},
   {0x6b1c3e0,{0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53},(void*)XrayVis1,(void**)&xrayVisOriginal[1]}};
- for(const auto& h:hooks)if(!CodeIs(base+Rva(h.rva),h.bytes,12)){if(log)log("Xray: unexpected game code");return status;}
+ for(const auto& h:hooks)if(!HookTargetIs(base+Rva(h.rva),h.bytes,12)){if(log)log("Xray: unexpected game code");return status;}
  size_t created=0;auto rollback=[&](const char* why){for(size_t i=0;i<created;++i)MH_RemoveHook((void*)(base+Rva(hooks[i].rva)));if(log)log(why);return status;};
  for(const auto& h:hooks){if(MH_CreateHook((void*)(base+Rva(h.rva)),h.detour,h.original)!=MH_OK)return rollback("Xray: could not create hooks");++created;}
  for(const auto& h:hooks)if(MH_QueueEnableHook((void*)(base+Rva(h.rva)))!=MH_OK)return rollback("Xray: could not queue hooks");

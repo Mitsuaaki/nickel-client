@@ -330,7 +330,7 @@ inline void SafeWalkDetour(uint64_t a,uint64_t flags,uint64_t c,uint64_t d,const
 inline int InstallSafeWalkHook(void(*log)(const char*)){
  static int state=0;if(state)return state;state=-1;uintptr_t base{};uint32_t size{};if(!Supported(&base,&size))return state;
  const uint8_t bytes[16]={0x41,0x57,0x41,0x56,0x56,0x57,0x53,0x48,0x81,0xec,0xb0,0x00,0x00,0x00,0x44,0x0f};
- if(!CodeIs(base+Rva(0xb3298f0),bytes,16)){if(log)log("Safe Walk: unexpected code at the sneak movement function, no hook installed");return state;}
+ if(!HookTargetIs(base+Rva(0xb3298f0),bytes,16)){if(log)log("Safe Walk: unexpected code at the sneak movement function, no hook installed");return state;}
  void* target=(void*)(base+Rva(0xb3298f0));
  if(MH_CreateHook(target,(void*)SafeWalkDetour,(void**)&safeWalkOriginal)!=MH_OK){if(log)log("Safe Walk: hook not created");return state;}
  if(MH_EnableHook(target)!=MH_OK){MH_RemoveHook(target);if(log)log("Safe Walk: hook not enabled");return state;}
@@ -373,7 +373,7 @@ inline void JesusDetour(uint64_t a,uint64_t b,uint64_t c,const void* d,uint64_t 
 inline int InstallJesusHook(void(*log)(const char*)){
  static int state=0;if(state)return state;state=-1;uintptr_t base{};uint32_t size{};if(!Supported(&base,&size))return state;
  const uint8_t bytes[16]={0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0x48,0x81,0xec,0xd8};
- if(!CodeIs(base+Rva(0x360a1f0),bytes,16)){if(log)log("Jesus: unexpected code at the collision shapes function, no hook installed");return state;}
+ if(!HookTargetIs(base+Rva(0x360a1f0),bytes,16)){if(log)log("Jesus: unexpected code at the collision shapes function, no hook installed");return state;}
  void* target=(void*)(base+Rva(0x360a1f0));
  if(MH_CreateHook(target,(void*)JesusDetour,(void**)&jesusOriginal)!=MH_OK){if(log)log("Jesus: hook not created");return state;}
  if(MH_EnableHook(target)!=MH_OK){MH_RemoveHook(target);if(log)log("Jesus: hook not enabled");return state;}

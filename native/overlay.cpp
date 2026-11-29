@@ -455,7 +455,7 @@ void PublishBuildStatus(bool ok,const std::string& detail){
 DWORD WINAPI Worker(void*){
  HMODULE pinned{};GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_PIN,(LPCWSTR)&Worker,&pinned);
  wchar_t path[32768]{};GetModuleFileNameW(ownModule,path,32768);directory=path;directory=directory.substr(0,directory.find_last_of(L"\\/"));logFile.open(std::filesystem::path(directory+L"\\overlay.log"),std::ios::app);Log("Overlay component started; no gameplay adapters enabled");{uintptr_t gameBase{};uint32_t gameSize{};const bool validated=game::Supported(&gameBase,&gameSize);   // before any game hook: checks the loaded code too
- const std::string buildLine=validated?std::string("Game build: ")+game::CurrentProfile().name+(game::currentBuild==game::kAdaptedBuild?", Nickel's game functions found and verified":", code verified"):"Game build: game features stay off: "+game::buildRefusal;
+ const std::string buildLine=validated?std::string("Game build: ")+game::CurrentProfile().name+(game::currentBuild==game::kAdaptedBuild?", Nickel's game functions found and verified":", code verified")+(game::sharedFunctions?", "+std::to_string(game::sharedFunctions)+" of them already hooked by another program (shared)":std::string()):"Game build: game features stay off: "+game::buildRefusal;
  Log(buildLine.c_str());PublishBuildStatus(validated,validated?game::CurrentProfile().name:game::buildRefusal);}DecodeLogo();
  game::faultLog=Log;   // fault boundaries report from the first hook on, before the menu sets its own log
  auto eventName=L"Local\\NickelOverlay.Rendered."+std::to_wstring(GetCurrentProcessId());readyEvent=CreateEventW(nullptr,TRUE,FALSE,eventName.c_str());

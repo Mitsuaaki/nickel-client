@@ -40,6 +40,26 @@ inline bool CodeIs(uintptr_t address,const uint8_t* expected,int count){
   for(unsigned k=0;k<len&&at+(int)k<count;++k)if(((int)k<skipFrom||(int)k>=skipTo)&&now[at+k]!=expected[at+k])return false;
   at+=(int)len;}
  return true;}
+// CodeIs for the target of a MinHook hook: also true when another program (a second client loaded in the same game)
+// already hooked the function, that is when the code starts with a jump out of the game (ForeignJump), the rest of the
+// instructions that jump cut into is the expected code or filler (nop, int3), and the expected bytes after them are
+// there. MinHook then hooks on top of it: Nickel's detour runs first and its "original" continues into the other
+// program's hook, which calls the game. Not for a site Nickel writes bytes to (a patch): the other program's jump
+// would be overwritten.
+inline bool HookTargetIs(uintptr_t address,const uint8_t* expected,int count){
+ if(CodeIs(address,expected,count))return true;
+ if(count<=0||count>64)return false;
+ static uintptr_t image=0;static uint32_t imageSize=0;
+ if(!image){const auto base=(uintptr_t)GetModuleHandleW(nullptr);auto dos=(const IMAGE_DOS_HEADER*)base;auto nt=(const IMAGE_NT_HEADERS64*)(base+dos->e_lfanew);imageSize=nt->OptionalHeader.SizeOfImage;image=base;}
+ uint8_t now[5+64]{};if(!ReadBytes(address-5,now,5+(count<16?16:count)))return false;
+ const unsigned jump=ForeignJump(now+5,address,image,imageSize);if(!jump)return false;
+ if((int)jump>=count)return true;   // every expected byte is under the jump; the address itself comes from a verified build
+ uint8_t padded[64+16]{};memcpy(padded,expected,(size_t)count);
+ const uint32_t end=InstructionEnd(padded,sizeof padded,jump);if(!end)return false;
+ // what is left of the cut instructions: the expected bytes (relative fields aside in a translated build) or filler
+ const std::vector<uint8_t> mask=currentBuild>0?SignatureMask(padded,sizeof padded):std::vector<uint8_t>(sizeof padded,1);
+ for(uint32_t i=jump;i<end&&(int)i<count;++i)if(mask[i]&&now[5+i]!=expected[i]&&now[5+i]!=0x90&&now[5+i]!=0xCC)return false;
+ return (int)end>=count||CodeIs(address+end,expected+end,count-(int)end);}
 inline constexpr uint32_t Fnv(const char* text){uint32_t value=2166136261u;for(;*text;++text)value=(value^(uint8_t)*text)*16777619u;return value;}
 
 // Hash table of the registry's component storages: buckets at +0x48/+0x50, 0x20-byte nodes at +0x68/+0x70.
@@ -68,6 +88,8 @@ inline bool LocalActor(uintptr_t registry,uint32_t entity,uintptr_t* actor){
 }
 // Why game features stay off ("" while they work), set by the first Supported() call.
 inline std::string buildRefusal;
+// Game functions Nickel uses that another program (a second client) had already hooked when Nickel started.
+inline unsigned sharedFunctions=0;
 // Active only in Minecraft.Windows.exe holding a validated build (game_build.hpp: version resource, section layout and
 // loaded code), or a build of a version in AdaptableVersion() whose functions game_resolve.hpp finds: any
 // installation is accepted (Microsoft Store / Xbox app, LeviLauncher, other launchers, copies changed elsewhere), and
@@ -83,7 +105,7 @@ inline bool Supported(uintptr_t* base,uint32_t* size){
    if(!GameVersion((HMODULE)image,version))buildRefusal="the game has no version information";
    else if(!forceAdapt&&(currentBuild=MatchBuild((const uint8_t*)image,version))>=0)state=1;
    else if(!AdaptableVersion(version)){char text[160];snprintf(text,sizeof text,"Minecraft %u.%u.%u is not supported (Nickel supports 1.26.60 and later)",version[0],version[1],version[2]);buildRefusal=text;}
-   else{AdaptedBuild adapted=AdaptBuild((const uint8_t*)image);const std::string error=adapted.error;
+   else{AdaptedBuild adapted=AdaptBuild((const uint8_t*)image);const std::string error=adapted.error;sharedFunctions=adapted.hooked;
     if(UseAdaptedBuild((const uint8_t*)image,version,std::move(adapted)))state=1;else buildRefusal=error;}}}
  *base=image;*size=imageSize;return state==1;
 }

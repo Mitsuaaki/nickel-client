@@ -167,7 +167,7 @@ inline int InstallMapHooks(void(*log)(const char*)){
  const Hook hooks[2]={
   {0x2323c10,{0x55,0x56,0x57,0x53,0x48,0x81,0xec,0xb8,0x00,0x00,0x00,0x48,0x8d,0xac,0x24,0x80},(void*)TickDetour,(void**)&tickOriginal},
   {0x5cf63d0,{0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0x48,0x81,0xec,0x88},(void*)SetBlockDetour,(void**)&setBlockOriginal}};
- for(auto& hook:hooks)if(!CodeIs(base+Rva(hook.rva),hook.bytes,16)){if(log)log("MiniMap: unexpected bytes at a terrain hook target, no terrain hook installed");return state;}
+ for(auto& hook:hooks)if(!HookTargetIs(base+Rva(hook.rva),hook.bytes,16)){if(log)log("MiniMap: unexpected bytes at a terrain hook target, no terrain hook installed");return state;}
  // all or nothing: on a failure, hooks never enabled are removed and enabled ones are only disabled (their
  // trampolines stay valid for a thread that may already be inside the detour)
  int created=0,enabled=0;for(auto& hook:hooks){if(MH_CreateHook((void*)(base+Rva(hook.rva)),hook.detour,hook.original)!=MH_OK)break;++created;}
