@@ -135,6 +135,11 @@ if(Python3_FOUND)
   add_test(NAME game_builds_in_step COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/check_game_builds.py)
   add_test(NAME game_builds_scan COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/check_game_builds_test.py)
   add_test(NAME boundary_checks COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/check_boundaries.py)
+  if(TARGET nickel_overlay)
+    # Nothing imported from d3d12.dll, nothing bound by ordinal: an overlay that imports D3D12CreateDevice the way
+    # d3d12.lib binds it (ordinal 101) does not load next to a d3d12.dll that is not the Windows one
+    add_test(NAME overlay_imports_checks COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/check_overlay_imports.py $<TARGET_FILE:nickel_overlay>)
+  endif()
 endif()
 # Game build gate: version, header facts, section layout and loaded-code hash of the validated builds
 # (native/game_build.hpp); needs only Windows headers, so it is always built.
