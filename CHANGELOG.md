@@ -11,6 +11,14 @@ record. Do not add a handwritten entry here for each change.
 
 ## 1.3.1-beta
 
+### Other clients
+
+- Nickel works next to another client loaded in the same game (Flarial, for example). Load the other client first,
+  then Nickel: both menus open and Nickel's modules work. Before, the launcher refused such a game or Nickel kept its
+  game modules off.
+- If the other client is ejected while you play, the Nickel modules that share game functions with it stop until
+  Minecraft restarts.
+
 ### Fixes
 
 - Nickel loads again for players who got "The ordinal 101 could not be located in the dynamic link library
