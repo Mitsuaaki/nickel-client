@@ -25,10 +25,11 @@ public sealed class MinecraftConnection : IDisposable
   // With several instances running, NICKEL_TARGET_PID selects the target process.
   if(int.TryParse(Environment.GetEnvironmentVariable("NICKEL_TARGET_PID"),out var targetPid)&&targetPid>0)
   {var kept=processes.Where(p=>p.Id==targetPid).ToArray();foreach(var other in processes)if(!kept.Contains(other))other.Dispose();processes=kept;}
-  // With several Minecraft instances open, skip those that already contain another injected client (large private
-  // executable regions) to avoid a double injection.
+  // With several Minecraft instances open and no NICKEL_TARGET_PID, the only one without a manually mapped client
+  // (large private executable regions) is taken, when there is exactly one; otherwise the player closes the extra
+  // instances. A single instance is used whatever else is loaded in it.
   else if(processes.Length>1)
-  {var kept=processes.Where(p=>ForeignCode(p.Id)==0).ToArray();foreach(var other in processes)if(!kept.Contains(other))other.Dispose();processes=kept;}
+  {var clean=processes.Where(p=>ForeignCode(p.Id)==0).ToArray();if(clean.Length==1){foreach(var other in processes)if(other!=clean[0])other.Dispose();processes=clean;}}
   try
   {
    if(processes.Length!=1)throw new InvalidOperationException(processes.Length==0?"Start Minecraft before connecting.":"Close extra Minecraft instances, then try again.");
@@ -46,9 +47,10 @@ public sealed class MinecraftConnection : IDisposable
     if(!SameFile(path,actual.ToString()))throw new InvalidOperationException("Minecraft changed during connection. Try again.");
     if(GameBuilds.Check(actual.ToString(),GameBuilds.Validated,out var build,out _) is string refusal)throw new InvalidOperationException(refusal);
     // A tested build whose running code is still that build's loads with its profile. Any other build of a supported
-    // version (a launcher's copy, code patched at start-up by another program, a hotfix) loads too: the overlay then
-    // looks for every game function Nickel uses and keeps game features off when one differs (native/game_resolve.hpp),
-    // which the launcher shows after loading (NativeLoader.GameStatus).
+    // version (a launcher's copy, code patched at start-up by another program, a game another client already hooked, a
+    // hotfix) loads too: the overlay then looks for every game function Nickel uses, shares the ones another client
+    // hooked, and keeps game features off when one differs (native/game_resolve.hpp), which the launcher shows after
+    // loading (NativeLoader.GameStatus).
     var loaded=false;foreach(ProcessModule m in process.Modules)if(string.Equals(m.ModuleName,"Nickel.Overlay.dll",StringComparison.OrdinalIgnoreCase))loaded=true;
     var exact=build!=null&&(loaded||GameBuilds.MemoryCodeMatches(opened,(ulong)module.BaseAddress.ToInt64(),build));
     cancellation.ThrowIfCancellationRequested();

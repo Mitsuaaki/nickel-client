@@ -97,7 +97,7 @@ inline int InstallEvents(void(*log)(const char*)){
   {0x23a7320,{0x4c,0x89,0xc1,0x4d,0x8b,0x01,0x48,0x8b,0x01,0x48,0x8b,0x80,0xd8,0x06,0x00,0x00},(void*)ActorEventDetour,(void**)&actorEventOriginal},
   {0x23a6fb0,{0x4c,0x89,0xc1,0x4d,0x8b,0x01,0x48,0x8b,0x01,0x48,0x8b,0x80,0x98,0x07,0x00,0x00},(void*)StartGameDetour,(void**)&startGameOriginal},
   {0x23a7260,{0x4c,0x89,0xc1,0x4d,0x8b,0x01,0x48,0x8b,0x01,0x48,0x8b,0x80,0x08,0x07,0x00,0x00},(void*)LevelEventDetour,(void**)&levelEventOriginal}};
- for(auto& hook:hooks)if(!CodeIs(base+Rva(hook.rva),hook.bytes,16)){if(log)log("Game events: unexpected bytes at a hook target, no game hook installed");return state;}
+ for(auto& hook:hooks)if(!HookTargetIs(base+Rva(hook.rva),hook.bytes,16)){if(log)log("Game events: unexpected bytes at a hook target, no game hook installed");return state;}
  // all or nothing: on a failure, hooks never enabled are removed and enabled ones are only disabled (their
  // trampolines stay valid for a thread that may already be inside the detour)
  int created=0,enabled=0;for(auto& hook:hooks){if(MH_CreateHook((void*)(base+Rva(hook.rva)),hook.detour,hook.original)!=MH_OK)break;++created;}

@@ -24,7 +24,11 @@ Nickel.exe (desktop/, WPF)
 
 ## Loading
 
-The launcher only loads into the supported game version and refuses when another client is already loaded. Once
+The launcher only loads into the supported game version. Another client already loaded in the game is accepted: a
+game function it hooked is recognised by the jump it wrote there, at the start of the function or inside it
+(`ForeignJump`, native/game_resolve.hpp), and Nickel's
+hook goes on top of it (`HookTargetIs`, native/game_read.hpp), so one call runs Nickel's detour, then the other
+client's, then the game. Once
 loaded, the overlay hooks the swap chain to draw, then installs game hooks lazily: a hook is placed the first time a
 module that needs it is enabled, so an unused feature never touches the game.
 

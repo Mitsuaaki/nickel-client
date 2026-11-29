@@ -98,7 +98,7 @@ inline int InstallFreeLookHooks(void(*log)(const char*)){
  const Hook hooks[]={
   {0x879010,{0x55,0x41,0x56,0x56,0x57,0x53,0x48,0x81,0xec,0xc0,0x00,0x00,0x00,0x48,0x8d,0xac},(void*)FreeLookGameUpdateDetour,(void**)&freeLookGameUpdateOriginal},
   {0x6f31ff0,{0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x55,0x53,0x48,0x81,0xec,0xd8},(void*)FreeLookCameraDetour,(void**)&freeLookCameraOriginal}};
- for(const auto& hook:hooks){if((uint64_t)hook.rva+16>size)return status;if(!CodeIs(base+Rva(hook.rva),hook.bytes,16)){if(log)log("Free Look: unexpected game code; hooks not installed");return status;}}
+ for(const auto& hook:hooks){if((uint64_t)hook.rva+16>size)return status;if(!HookTargetIs(base+Rva(hook.rva),hook.bytes,16)){if(log)log("Free Look: unexpected game code; hooks not installed");return status;}}
  size_t created=0;auto rollback=[&](const char* why){for(size_t i=0;i<created;++i)MH_RemoveHook((void*)(base+Rva(hooks[i].rva)));if(log)log(why);return status;};
  for(const auto& hook:hooks){if(MH_CreateHook((void*)(base+Rva(hook.rva)),hook.detour,hook.original)!=MH_OK)return rollback("Free Look: could not create hooks");++created;}
  for(const auto& hook:hooks)if(MH_QueueEnableHook((void*)(base+Rva(hook.rva)))!=MH_OK)return rollback("Free Look: could not queue hooks");

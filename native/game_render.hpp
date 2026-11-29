@@ -233,7 +233,7 @@ inline void ScreenDetour(void* view,void* ui){screenViewCurrent=view;ReadScreenN
 // 1: hook installed; -1: refused. Only tried once.
 inline int InstallScreenHook(void(*log)(const char*)){
  static int state=0;if(state)return state;state=-1;uintptr_t base{};uint32_t size{};if(!Supported(&base,&size)){if(log)log("Armor HUD: not the supported Minecraft image, no hook installed");return state;}
- const uint8_t expected[16]={0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0xb8,0x38,0x12,0x00};if(!CodeIs(base+Rva(0x4cb3430),expected,16)){if(log)log("Armor HUD: unexpected bytes at the screen render function, no hook installed");return state;}
+ const uint8_t expected[16]={0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0xb8,0x38,0x12,0x00};if(!HookTargetIs(base+Rva(0x4cb3430),expected,16)){if(log)log("Armor HUD: unexpected bytes at the screen render function, no hook installed");return state;}
  if(MH_CreateHook((void*)(base+Rva(0x4cb3430)),(void*)ScreenDetour,(void**)&screenOriginal)!=MH_OK||MH_EnableHook((void*)(base+Rva(0x4cb3430)))!=MH_OK){if(log)log("Armor HUD: MinHook could not install the screen hook");return state;}
  if(log)log("Armor HUD: screen render hook installed");state=1;return state;
 }

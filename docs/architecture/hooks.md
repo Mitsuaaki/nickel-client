@@ -8,6 +8,9 @@ How the overlay attaches to game functions safely.
   any hook is considered.
 - Each `Install…Hook` function verifies the target's prologue bytes, creates the MinHook entry and enables it. On
   unexpected bytes it logs the reason and returns `-1`; the feature stays off instead of patching the wrong code.
+- A hook target is checked with `HookTargetIs`: a function that starts with another client's hook (a jump out of the
+  game) is accepted when the code after that jump is the expected one, and MinHook puts Nickel's hook on top of it.
+  A site Nickel writes bytes to (a patch) is checked with `CodeIs`, which accepts the game's own code only.
 - `Install…` functions are idempotent: they return the cached state (`1` installed, `-1` refused) on later calls.
 - One function, one hook. Features attach callbacks to a shared detour, for example the game-update detour in
   `game_free_look.hpp` calls the rotation manager, Combat and Discord callbacks in a fixed order.
