@@ -9993,7 +9993,7 @@ window.NICKEL_CATALOG = {
   {
    "id": "auto_block_reset",
    "name": "Auto Block Reset",
-   "description": "Places a block directly beneath you",
+   "description": "Places a block under you once while you are in the air, then turns itself off",
    "category": "Utility",
    "settings": [
     {

@@ -229,7 +229,7 @@ struct ActionModules{std::mutex guard;
  struct Pot{bool request=false;bool silent=false,doublePot=false;int switchDelay=50,switchBack=0,doubleHealth=4;}pot;
  struct Spear{bool request=false;bool silent=false;float low=50,high=100;}spear;
  struct Wind{bool request=false;bool silent=false;float aim=1,low=50,high=100;int throwDelay=0;}wind;std::atomic<bool> windAiming{false};
- struct Abr{bool request=false;bool silentRotate=true,ghost=true;int switchBack=50,maxStack=1;}abr;std::atomic<bool> abrDone{false};
+ struct Abr{bool request=false;bool silentRotate=true,ghost=true;int switchBack=50,maxStack=1;}abr;std::atomic<bool> abrDone{false};std::atomic<int> abrWhy{0};   // why it stopped without placing: 1 the player cannot act, 2 no free cell under the feet
  struct Pearl{bool request=false;bool upward=true,silentAim=true,silentUse=false;float aim=1;int chargeDelay=0;}pearl;std::atomic<bool> pearlActive{false},pearlDone{false};float pearlTarget[2]{};
  std::atomic<bool> potDone{false},spearDone{false},windDone{false};std::atomic<unsigned> cancelMask{0};};
 inline ActionModules& ActionMods(){static auto* m=new ActionModules;return *m;}
@@ -341,14 +341,14 @@ inline void PearlCatchTick(){static volatile long stopped_=0;if(!game::FeatureSt
 // predicate, enough blocks, rotation (Silent Rotate), one placement per cell, Switch Back Delay, switch
 // back, 50 ms with Silent Rotate. Ghost Place = silent switch. On finish the module turns itself off.
 inline void AutoBlockResetStart(const ActionModules::Abr& s){auto& m=ActionMods();Context c{};
- if(!Local(&c)||!AbrCanAct(c.actor)){RotOnce(9,"Auto Block Reset: player cannot act, stopped");m.abrDone=true;return;}
+ if(!Local(&c)||!AbrCanAct(c.actor)){RotOnce(9,"Auto Block Reset: player cannot act, stopped");m.abrWhy=1;m.abrDone=true;return;}
  uintptr_t render{},offsets{};float feet[3]{},lift{};if(!Element(c.registry,c.entity,"RenderPositionComponent",12,&render)||!Read(render,&feet[0])||!Read(render+4,&feet[1])||!Read(render+8,&feet[2])||!Element(c.registry,c.entity,"OffsetsComponent",0x44,&offsets)||!Read(offsets,&lift)){m.abrDone=true;return;}
  feet[1]-=lift;const float reach=AbrReach(c,c.actor);const int x=(int)floorf(feet[0]),y=(int)floorf(feet[1]),z=(int)floorf(feet[2]);const uint64_t region=ActorRegion(c);
  std::vector<AbrPlace> cells;
  for(int n=s.maxStack;n>=1&&cells.empty();--n){const int32_t start[3]={x,y-n,z};AbrPlace first{};if(!AbrFind(c,c.actor,start,reach,&first))continue;
   bool clear=true;for(int k=y-n;k<y;++k){const int32_t at[3]={x,k,z};if(!BlockReplaceable(RegionBlock(c,region,at))){clear=false;break;}AbrPlace cell{};memcpy(cell.pos,at,12);cells.push_back(cell);}
   if(!clear)cells.clear();}
- if(cells.empty()){if(actionLog){const int32_t b1[3]={x,y-1,z},b2[3]={x,y-2,z};uint8_t f1a{},f1b{},f2a{},f2b{};BlockFlags(RegionBlock(c,region,b1),&f1a,&f1b);BlockFlags(RegionBlock(c,region,b2),&f2a,&f2b);char l[200];snprintf(l,sizeof(l),"Auto Block Reset: no place below (reach %.2f, feet %.2f %.2f %.2f, below %02x/%02x, next %02x/%02x)",reach,feet[0],feet[1],feet[2],f1a,f1b,f2a,f2b);actionLog(l);}m.abrDone=true;return;}
+ if(cells.empty()){if(actionLog){const int32_t b1[3]={x,y-1,z},b2[3]={x,y-2,z};uint8_t f1a{},f1b{},f2a{},f2b{};BlockFlags(RegionBlock(c,region,b1),&f1a,&f1b);BlockFlags(RegionBlock(c,region,b2),&f2a,&f2b);char l[200];snprintf(l,sizeof(l),"Auto Block Reset: no place below (reach %.2f, feet %.2f %.2f %.2f, below %02x/%02x, next %02x/%02x)",reach,feet[0],feet[1],feet[2],f1a,f1b,f2a,f2b);actionLog(l);}m.abrWhy=2;m.abrDone=true;return;}
  ActionSequence q;q.module=kAutoBlockReset;q.silent=s.ghost?1:0;q.rotation=s.silentRotate;
  q.conditions.push_back([](uintptr_t,int64_t start){const double e=ActionMs(start);return e<6000.0||e==6000.0;});
  q.steps.push_back(StepPredicate([](uintptr_t a){return AbrCanAct(a);}));q.steps.push_back(StepFindBlock((int)cells.size()));q.steps.push_back(StepAbrRotate(s.silentRotate));

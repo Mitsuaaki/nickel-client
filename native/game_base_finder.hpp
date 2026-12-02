@@ -93,7 +93,7 @@ struct BfTrail{BfSeg seg;uint64_t id=0;bool recorded=false,hidden=false;};
 struct BfState{uint64_t level=0,region=0;int dim=0,radius=-1;std::vector<std::string> custom;bool agesOn=false,trailsOn=false;std::unordered_map<uint64_t,BfEntry> entries;std::vector<BfSignal> signals;
  std::vector<std::pair<int,int>> offsets;uint64_t gen=0;std::unordered_map<uint64_t,BfChunk> chunks;std::vector<uint64_t> inRange;size_t robin=0;int period=1,countdown=0;
  std::unordered_map<uint64_t,BfResult> results;std::set<uint64_t> toAggregate,toScore;double purge=0,resync=0;bool scoringSet=false;bool sig[12]{};bool skip=true;int baseScore=12,stash=8;
- std::unordered_map<uint64_t,BfFind> finds;std::unordered_map<uint64_t,uint8_t> ages;std::vector<BfSeg> pass;std::vector<BfTrail> trails;uint64_t dbVersion=0;};
+ std::unordered_map<uint64_t,BfFind> finds;std::unordered_map<uint64_t,uint8_t> ages;std::vector<BfSeg> pass;std::vector<BfTrail> trails;uint64_t dbVersion=0;double noticeFrom=0;int noticeSent=0,noticeHeld=0;};
 inline BfState& BfData(){static auto* s=new BfState;return *s;}
 inline uint16_t BfSignalId(BfState& st,const std::string& name,uint8_t signal,uint8_t weight,uint16_t mask){for(size_t i=0;i<st.signals.size();++i)if(st.signals[i].name==name&&st.signals[i].signal==signal)return (uint16_t)i;
  st.signals.push_back({name,signal,weight,mask});return (uint16_t)(st.signals.size()-1);}
@@ -176,6 +176,12 @@ inline bool BfDbSubmit(BfDbEntry e,uint64_t* id){auto& d=BaseDb();std::lock_guar
  e.id=d.next++;e.time=BfNowS();d.entries.push_back(e);++d.version;*id=e.id;return true;}
 inline uint8_t BfDbAge(int dim,uint64_t key,uint8_t age){auto& d=BaseDb();std::lock_guard<std::mutex> l(d.guard);auto& m=d.ages[std::clamp(dim,0,2)];auto f=m.find(key);
  if(f==m.end()){m[key]=age;++d.version;return age;}if(f->second==0&&age){f->second=age;++d.version;}return f->second;}
+// Chat lines are limited to 4 per 10 s; the rest is counted and announced in one line. Where every chunk scores as a
+// base (a server lobby built of concrete, wool and glass) a line per find would fill the chat for minutes.
+inline void BfNotify(const Context& c,BfState& st,const std::string& text){const double now=BfNowS();if(now-st.noticeFrom>=10.0){st.noticeFrom=now;st.noticeSent=0;}
+ if(st.noticeSent<4){++st.noticeSent;ClientMessage(c,text);}else ++st.noticeHeld;}
+inline void BfNotifyHeld(const Context& c,BfState& st){if(!st.noticeHeld||BfNowS()-st.noticeFrom<10.0)return;
+ ClientMessage(c,std::string("\xc2\xa7""7")+std::to_string(st.noticeHeld)+" more finds nearby (shown in the world and on the MiniMap)");st.noticeHeld=0;}
 inline void BfResetAnalysis(BfState& st){for(auto& e:st.chunks){e.second.read=false;e.second.subs.clear();}st.results.clear();st.toAggregate.clear();st.toScore.clear();st.finds.clear();}
 inline void BfResetAll(BfState& st){st.chunks.clear();st.inRange.clear();st.robin=0;st.results.clear();st.toAggregate.clear();st.toScore.clear();st.finds.clear();st.ages.clear();st.pass.clear();st.trails.clear();
  st.entries.clear();st.signals.clear();st.radius=-1;st.countdown=0;}
@@ -237,7 +243,7 @@ inline void BaseFinderWork(){auto& s=BaseFinder();auto& st=BfData();BfConfig cfg
    const int pr=s.weight+(s.signal==0?100:0);if(pr>best){best=pr;bx=p.x;by=p.y;bz=p.z;}}
   BfDbEntry e{};e.type=type;e.dim=st.dim;e.cx=cx;e.cz=cz;e.x=bx;e.y=by;e.z=bz;uint64_t id{};const bool isNew=BfDbSubmit(e,&id);
   BfFind& f=st.finds[key];f.id=id;f.type=type;f.score=score;f.storage=storage;f.ymin=r.ymin;f.ymax=r.ymax;f.x=bx;f.y=by;f.z=bz;f.lines=lines;f.spots=spots;
-  if(isNew){if(cfg.notify)ClientMessage(c,std::string("\xc2\xa7""7")+BfKindName(type)+" found at "+std::to_string(bx)+" "+std::to_string(by)+" "+std::to_string(bz)+": "+BfSummary(lines));
+  if(isNew){if(cfg.notify)BfNotify(c,st,std::string("\xc2\xa7""7")+BfKindName(type)+" found at "+std::to_string(bx)+" "+std::to_string(by)+" "+std::to_string(bz)+": "+BfSummary(lines));
    if(cfg.autoWaypoint){std::lock_guard<std::mutex> l(s.guard);s.waypointRequests.push_back({bx,by,bz,st.dim});s.waypointNames.push_back(std::string(BfKindName(type))+" "+std::to_string(bx)+" "+std::to_string(bz));}}}
  // trails: merge and record
  for(auto& sg:st.pass){BfTrail* hit=nullptr;for(auto& t:st.trails){const BfSeg& o=t.seg;if(o.type==sg.type&&o.axis==sg.axis&&std::abs(o.perp-sg.perp)<3&&std::abs(o.y-sg.y)<4&&sg.begin<=o.end+32&&o.begin<=sg.end+32){hit=&t;break;}}
@@ -245,8 +251,9 @@ inline void BaseFinderWork(){auto& s=BaseFinder();auto& st=BfData();BfConfig cfg
   const BfSeg& t=hit->seg;if(t.end-t.begin+1>=cfg.trailLength&&!hit->recorded){const int x1=t.axis==0?t.begin:t.perp,z1=t.axis==0?t.perp:t.begin,x2=t.axis==0?t.end:t.perp,z2=t.axis==0?t.perp:t.end;
    BfDbEntry e{};e.type=3;e.dim=st.dim;e.cx=x1>>4;e.cz=z1>>4;e.x=x1;e.y=t.y;e.z=z1;e.x2=x2;e.z2=z2;uint64_t id{};const bool isNew=BfDbSubmit(e,&id);hit->id=id;
    if(isNew){hit->recorded=true;hit->hidden=false;static const char* names[4]={"dirt_path","rail_line","ice_road","nether_tunnel"};
-    if(cfg.notify)ClientMessage(c,std::string("\xc2\xa7""7")+BfPretty(names[t.type&3])+" found, "+std::to_string(t.end-t.begin+1)+" blocks from "+std::to_string(x1)+" "+std::to_string(z1)+" to "+std::to_string(x2)+" "+std::to_string(z2));}
+    if(cfg.notify)BfNotify(c,st,std::string("\xc2\xa7""7")+BfPretty(names[t.type&3])+" found, "+std::to_string(t.end-t.begin+1)+" blocks from "+std::to_string(x1)+" "+std::to_string(z1)+" to "+std::to_string(x2)+" "+std::to_string(z2));}
    else hit->recorded=true;}}
+ if(cfg.notify)BfNotifyHeld(c,st);else st.noticeHeld=0;
  st.pass.clear();BfPublish(st);}
 inline void BaseFinderTick(){auto& s=BaseFinder();if(s.fault)return;__try{BaseFinderWork();}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&s.fault,1);}}
 inline void BaseFinderSetBlock(uint64_t sub,uint64_t block){auto& s=BaseFinder();if(s.fault)return;bool ages;{std::lock_guard<std::mutex> l(s.guard);if(!s.cfg.enabled)return;ages=s.cfg.chunkAges;}

@@ -573,6 +573,8 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
    float a=span>0?(float)((setting.number-setting.minimum)/span):0,b=span>0?(float)((high-setting.minimum)/span):0;auto& grabbed=animation["grab"+m.id+setting.id];
    Hit("##range",R(24,25),ImVec2(250*s,20*s));
    if(ImGui::IsItemActivated()){float pick=(io.MousePos.x-R(31,0).x)/(236*s);grabbed=std::fabs(pick-a)<=std::fabs(pick-b)?0.f:1.f;}
+   // both knobs on the same value: the drag direction picks the knob, otherwise the low one could never leave the minimum
+   if(ImGui::IsItemActive()&&span>0&&setting.number==high){const float pick=(io.MousePos.x-R(31,0).x)/(236*s);if(pick>a+.004f)grabbed=1.f;else if(pick<a-.004f)grabbed=0.f;}
    if(ImGui::IsItemActive()&&span>0){float pick=std::clamp((io.MousePos.x-R(31,0).x)/(236*s),0.f,1.f);double next=setting.minimum+pick*span;if(setting.step>0)next=setting.minimum+std::round((next-setting.minimum)/setting.step)*setting.step;next=std::clamp(next,setting.minimum,setting.maximum);
     if(grabbed<.5f)setting.number=std::min(next,high);else{high=std::max(next,setting.number);setting.text=std::to_string(high);}Save(m,&setting);a=(float)((setting.number-setting.minimum)/span);b=(float)((high-setting.minimum)/span);}
    d->AddRectFilled(R(31,33),R(267,37),Rgba(255,255,255,.13f*opacity),0);d->AddRectFilled(R(31+236*a,33),R(31+236*b,37),AccDeep(opacity),0);d->AddCircleFilled(R(31+236*a,35),7*s,Rgba(238,241,255,opacity));d->AddCircleFilled(R(31+236*b,35),7*s,Rgba(238,241,255,opacity));
@@ -1338,7 +1340,9 @@ void DrawHud(ImTextureID logo){
      if(aon&&!awas){std::lock_guard<std::mutex> lock(am.guard);am.abr.request=true;am.abr.silentRotate=Flag(*abrm,"silent_rotate",true);am.abr.ghost=Flag(*abrm,"ghost_place",true);
       auto sb=Find(*abrm,"switch_back_delay");am.abr.switchBack=sb?(int)sb->number:50;auto ms=Find(*abrm,"max_stack");am.abr.maxStack=ms?(int)ms->number:1;}
      if(!aon&&awas)game::ActionCancelRequest(game::kAutoBlockReset);   // cancel the pending action on disable
-     awas=aon;if(aon){wantActions=true;wantRotations=true;}if(am.abrDone.exchange(false)&&abrm&&abrm->enabled){abrm->enabled=false;Save(*abrm);awas=false;game::ActionCancelRequest(game::kAutoBlockReset);}}
+     awas=aon;if(aon){wantActions=true;wantRotations=true;}if(am.abrDone.exchange(false)&&abrm&&abrm->enabled){abrm->enabled=false;Save(*abrm);awas=false;game::ActionCancelRequest(game::kAutoBlockReset);
+      // one-shot module: say why it switched itself off when it placed nothing
+      const int why=am.abrWhy.exchange(0);if(why&&notices.size()<16)notices.push_back({5,"Auto Block Reset",why==2?"No empty space under you: use it while in the air":"You cannot place blocks right now"});}}
     {static Module* pearl=ModuleById("pearl_catch");static bool pwas=false;const bool pon=pearl&&pearl->enabled;game::Rotations().enabled[game::kRotPearlCatch]=pon;
      if(pon){std::lock_guard<std::mutex> lock(am.guard);if(!pwas){am.pearl.request=true;auto md=Find(*pearl,"aim_mode");am.pearl.upward=!md||md->text!="CurrentAim";am.pearl.silentUse=Flag(*pearl,"silent_use",false);
        auto cd=Find(*pearl,"charge_delay");am.pearl.chargeDelay=cd?(int)cd->number:0;}am.pearl.silentAim=Flag(*pearl,"silent_aim",true);auto a=Find(*pearl,"aim_speed");am.pearl.aim=a?(float)a->number/100.f:1.f;}
@@ -2136,7 +2140,7 @@ void DrawHud(ImTextureID logo){
      const bool labels=Flag(*bfm,"labels",true),highlight=Flag(*bfm,"highlight_blocks",true),tracer=Flag(*bfm,"tracer",false);const float hiRange=num(*bfm,"highlight_range",48);
      static const int edges[12][2]={{0,1},{1,3},{3,2},{2,0},{4,5},{5,7},{7,6},{6,4},{0,4},{1,5},{2,6},{3,7}};
      auto P=[&](const float* lo,const float* hi,int k,float* out){out[0]=k&1?hi[0]:lo[0];out[1]=k&4?hi[1]:lo[1];out[2]=k&2?hi[2]:lo[2];};
-     int aimed=-1;float aimedD=1e30f;
+     int aimed=-1;float aimedD=1e30f;int hiLeft=600;   // highlighted blocks per frame: a built-up area holds tens of thousands
      for(size_t i=0;i<finds.size();++i){const auto& f=finds[i];const float lo[3]={(float)f.cx*16,(float)f.ymin,(float)f.cz*16},hi[3]={lo[0]+16,(float)f.ymax+1,lo[2]+16};float mnx=1e9f,mny=1e9f,mxx=-1e9f,mxy=-1e9f;bool ok=true;
       for(int k=0;k<8;++k){float q[3];P(lo,hi,k,q);const Clip c=clip(q[0],q[1],q[2]);if(c.w<=0){ok=false;break;}const ImVec2 v=toScreen(c);mnx=std::min(mnx,v.x);mny=std::min(mny,v.y);mxx=std::max(mxx,v.x);mxy=std::max(mxy,v.y);}
       if(!ok||W/2<mnx||W/2>mxx||H/2<mny||H/2>mxy)continue;const float dx=(lo[0]+hi[0])/2-origin[0],dy=(lo[1]+hi[1])/2-origin[1],dz=(lo[2]+hi[2])/2-origin[2],dd=dx*dx+dy*dy+dz*dz;if(dd<aimedD){aimedD=dd;aimed=(int)i;}}
@@ -2145,7 +2149,7 @@ void DrawHud(ImTextureID logo){
        const float t=.16f;const float a2[3]={a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t},b2[3]={b[0]+(a[0]-b[0])*t,b[1]+(a[1]-b[1])*t,b[2]+(a[2]-b[2])*t};const float th=(isAimed?3.f:2.f)*sc;
        line(a[0],a[1],a[2],a2[0],a2[1],a2[2],std::array<float,4>{col.x,col.y,col.z,1},th,false);line(b[0],b[1],b[2],b2[0],b2[1],b2[2],std::array<float,4>{col.x,col.y,col.z,1},th,false);}
       if(isAimed){game::WorldBox box{};memcpy(box.low,lo,12);memcpy(box.high,hi,12);box.color[0]=col.x;box.color[1]=col.y;box.color[2]=col.z;box.color[3]=18/255.f;box.depth=false;worldFrame.boxes.push_back(box);}
-      if(highlight)for(auto& p:f.spots){const float cx=p[0]+.5f-origin[0],cy=p[1]+.5f-origin[1],cz=p[2]+.5f-origin[2];if(cx*cx+cy*cy+cz*cz>hiRange*hiRange)continue;const float bl[3]={(float)p[0],(float)p[1],(float)p[2]},bh[3]={bl[0]+1,bl[1]+1,bl[2]+1};
+      if(highlight)for(auto& p:f.spots){const float cx=p[0]+.5f-origin[0],cy=p[1]+.5f-origin[1],cz=p[2]+.5f-origin[2];if(cx*cx+cy*cy+cz*cz>hiRange*hiRange)continue;if(--hiLeft<0)break;const float bl[3]={(float)p[0],(float)p[1],(float)p[2]},bh[3]={bl[0]+1,bl[1]+1,bl[2]+1};
        for(auto& e:edges){float a[3],b[3];P(bl,bh,e[0],a);P(bl,bh,e[1],b);line(a[0],a[1],a[2],b[0],b[1],b[2],std::array<float,4>{hiC.x,hiC.y,hiC.z,hiC.w},1.5f,false);}}
       if(tracer){const Clip c=clip((lo[0]+hi[0])/2,(lo[1]+hi[1])/2,(lo[2]+hi[2])/2);if(c.w>0)d->AddLine(ImVec2(W/2,H/2),toScreen(c),ImGui::ColorConvertFloat4ToU32(ImVec4(col.x,col.y,col.z,1)),1.5f);}
       const float ddx=f.x-origin[0],ddy=f.y-origin[1],ddz=f.z-origin[2];char away[32];snprintf(away,sizeof(away),"%.0fm",std::sqrt(ddx*ddx+ddy*ddy+ddz*ddz));
