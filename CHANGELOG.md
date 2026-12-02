@@ -9,6 +9,16 @@ Nickel's change history comes from its commits and, once published, its releases
 Write a short imperative commit or PR title describing the resulting behavior; release notes are written from that
 record. Do not add a handwritten entry here for each change.
 
+## 1.3.2-beta
+
+### Fixes
+
+- Base Finder no longer fills the chat or drops the frame rate in built-up places such as server lobbies: at most four
+  chat lines every ten seconds, then one line that counts the rest, and a cap on the blocks highlighted at once.
+- Two-point sliders (Kill Aura, Auto Clicker and others) can be moved again when both points sit on the same value.
+- Auto Block Reset tells you why it switched itself off when it placed nothing. It acts once, while you are in the
+  air, then turns itself off.
+
 ## 1.3.1-beta
 
 ### Other clients
