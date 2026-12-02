@@ -22,7 +22,7 @@ public partial class MainWindow : Window
  private static readonly IEasingFunction CubicOut = Frozen(new CubicEase { EasingMode = EasingMode.EaseOut });
  private static readonly IEasingFunction QuadraticIn = Frozen(new QuadraticEase { EasingMode = EasingMode.EaseIn });
  private static readonly string[] PageNames = { "Home", "Settings", "Credits" };
- internal const string GitHubUrl = "https://github.com/crossthepath/nickel-client", DiscordUrl = "https://discord.gg/pn2FdFhY9j", WebsiteUrl = "https://nickelclient.com";
+ internal const string GitHubUrl = "https://github.com/Mitsuaaki/nickel-client", DiscordUrl = "https://discord.gg/pn2FdFhY9j", WebsiteUrl = "https://nickelclient.com";
  private static void OpenLink(string url) { try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose(); } catch { } }
 
  private readonly bool review;
@@ -438,7 +438,7 @@ public partial class MainWindow : Window
   list.Children.Add(Section("Project"));
   list.Children.Add(Row("Nickel Client", "Launcher and in-game menu for Minecraft Bedrock.", null, true));
   list.Children.Add(Section("Made by"));
-  list.Children.Add(Row("Created by", "crossthepath", ActionButton("GitHub", "github", () => OpenLink(GitHubUrl))));
+  list.Children.Add(Row("Created by", "Mitsuaaki", ActionButton("GitHub", "github", () => OpenLink(GitHubUrl))));
   list.Children.Add(Row("Contact", "Questions, bugs and ideas on the Discord server.", ActionButton("Discord", "discord", () => OpenLink(DiscordUrl)), true));
   page.Children.Add(Panel_(132, new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden }));
   return page;

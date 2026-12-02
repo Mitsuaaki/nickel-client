@@ -7,7 +7,7 @@ namespace Nickel.Desktop;
 
 /// <summary>
 /// Updates the launcher. The signed release manifest (ReleaseTrust.cs) is read from nickelclient.com and from the
-/// latest GitHub release of crossthepath/nickel-client; the newest manifest that verifies against the pinned key, is
+/// latest GitHub release of Mitsuaaki/nickel-client; the newest manifest that verifies against the pinned key, is
 /// on an accepted channel and is newer than this launcher is offered. The EXE is downloaded over HTTPS from the
 /// project's hosts (every redirect hop checked) into the launcher's folder, checked against the manifest's size and
 /// SHA-256 while a handle keeps it from being replaced, swapped with the running EXE (renamed to .old, deleted on the
@@ -20,7 +20,7 @@ public static class Updater
  /// <summary>Shown next to the name in the launcher and in the in-game menu.</summary>
  public const string Label = "V1 Beta";
  private const string Site = "https://nickelclient.com/release/";
- private const string GitHub = "https://github.com/crossthepath/nickel-client/releases/";
+ private const string GitHub = "https://github.com/Mitsuaaki/nickel-client/releases/";
  private static readonly TimeSpan DownloadLimit = TimeSpan.FromMinutes(10), StallLimit = TimeSpan.FromSeconds(60);
  public sealed record Release(ReleaseManifest Manifest, string[] Urls)
  {

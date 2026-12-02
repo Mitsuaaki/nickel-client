@@ -16,7 +16,7 @@ animated look with six themes.
 
 [![Download](https://img.shields.io/badge/Download-Nickel.exe-FF8A3D?logo=windows&logoColor=white)](https://nickelclient.com/download)
 [![Website](https://img.shields.io/badge/Website-nickelclient.com-0F0F14)](https://nickelclient.com)
-[![Release](https://img.shields.io/github/v/release/crossthepath/nickel-client?include_prereleases&label=Release&color=FF8A3D)](https://github.com/crossthepath/nickel-client/releases/latest)
+[![Release](https://img.shields.io/github/v/release/Mitsuaaki/nickel-client?include_prereleases&label=Release&color=FF8A3D)](https://github.com/Mitsuaaki/nickel-client/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-Join%20us-5865F2?logo=discord&logoColor=white)](https://discord.gg/pn2FdFhY9j)
 [![License](https://img.shields.io/badge/License-GPL--3.0-23232C)](LICENSE)
 
@@ -30,7 +30,7 @@ animated look with six themes.
 ## Download
 
 Download **`Nickel.exe`** from [nickelclient.com](https://nickelclient.com/download) or from the
-[latest release](https://github.com/crossthepath/nickel-client/releases/latest). It is one file; it needs the
+[latest release](https://github.com/Mitsuaaki/nickel-client/releases/latest). It is one file; it needs the
 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0), which Windows offers to install on the first
 start when it is missing:
 
@@ -53,7 +53,7 @@ You only need the next section to change Nickel or build it yourself.
 To build from source, you need Visual Studio 2022 with the C++ workload, CMake 3.20+, the .NET 8 SDK and Python 3.
 
 ```sh
-git clone --recursive https://github.com/crossthepath/nickel-client.git
+git clone --recursive https://github.com/Mitsuaaki/nickel-client.git
 cd nickel-client
 powershell -ExecutionPolicy Bypass -File tools/build_desktop.ps1 -OutputFolder dist/Nickel
 ```

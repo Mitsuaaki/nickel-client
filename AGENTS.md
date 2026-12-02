@@ -38,7 +38,7 @@ human contributors and to coding agents alike.
 ## Build and tests
 
 ```sh
-git clone --recursive https://github.com/crossthepath/nickel-client.git
+git clone --recursive https://github.com/Mitsuaaki/nickel-client.git
 cmake -S . -B build -DNICKEL_ENABLE_RENDERER_TESTS=ON
 cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure

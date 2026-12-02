@@ -45,7 +45,7 @@ Check("channel: unknown or differently cased channels are refused", () =>
 // ---- download sources: HTTPS, the project's hosts, no user info
 Check("source: the project's HTTPS hosts are allowed", () => new[] {
  "https://nickelclient.com/release/release-manifest.json", "https://nickelclient.com/download",
- "https://github.com/crossthepath/nickel-client/releases/latest/download/release-manifest.json",
+ "https://github.com/Mitsuaaki/nickel-client/releases/latest/download/release-manifest.json",
  "https://objects.githubusercontent.com/x", "https://release-assets.githubusercontent.com/x", "https://GitHub.com/x" }.All(u => ReleaseTrust.AllowedSource(new Uri(u))));
 Check("source: other schemes are refused", () => !new[] {
  "http://nickelclient.com/download", "http://github.com/x", "ftp://github.com/x", "file:///C:/Nickel.exe", "wss://github.com/x" }.Any(u => ReleaseTrust.AllowedSource(new Uri(u))));
