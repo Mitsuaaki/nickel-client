@@ -229,10 +229,17 @@ struct ActionModules{std::mutex guard;
  struct Pot{bool request=false;bool silent=false,doublePot=false;int switchDelay=50,switchBack=0,doubleHealth=4;}pot;
  struct Spear{bool request=false;bool silent=false;float low=50,high=100;}spear;
  struct Wind{bool request=false;bool silent=false;float aim=1,low=50,high=100;int throwDelay=0;}wind;std::atomic<bool> windAiming{false};
- struct Abr{bool request=false;bool silentRotate=true,ghost=true;int switchBack=50,maxStack=1;}abr;std::atomic<bool> abrDone{false};std::atomic<int> abrWhy{0};   // why it stopped without placing: 1 the player cannot act, 2 no free cell under the feet
+ struct Abr{bool request=false;bool silentRotate=true,ghost=true;int switchBack=50,maxStack=1;}abr;std::atomic<bool> abrDone{false};std::atomic<int> abrWhy{0};   // why it stopped without placing: 1 the player cannot act, 2 no free cell under the feet, 3 no block in the hotbar, 4 interrupted
  struct Pearl{bool request=false;bool upward=true,silentAim=true,silentUse=false;float aim=1;int chargeDelay=0;}pearl;std::atomic<bool> pearlActive{false},pearlDone{false};float pearlTarget[2]{};
- std::atomic<bool> potDone{false},spearDone{false},windDone{false};std::atomic<unsigned> cancelMask{0};};
+ std::atomic<bool> potDone{false},spearDone{false},windDone{false};std::atomic<unsigned> cancelMask{0};
+ // Why a one-shot module ended without doing its action, by ActionModuleId: 1 the action was interrupted, 2 the item is
+ // not in the hotbar, 3 the player is not standing on the ground. Read (and cleared) by the menu when the module ends.
+ std::atomic<int> why[8]{};
+ // Auto Block Reset waits for a place under the feet (game thread only): the key can be pressed before the jump.
+ bool abrWaiting=false;int64_t abrWaitFrom=0;Abr abrWaitFor;};
 inline ActionModules& ActionMods(){static auto* m=new ActionModules;return *m;}
+// A sequence that ended early (result 1) keeps the reason already recorded, or records "interrupted".
+inline void ActionWhyEnded(int module,int result){if(!result)return;int none=0;ActionMods().why[module].compare_exchange_strong(none,1);}
 
 // ---- Auto Block Reset
 // Limitations: the placement search has no line-of-sight check, and the input mode passed to the reach
@@ -290,30 +297,33 @@ enum ActionModuleId{kThrowPot=1,kSpearDash=2,kAutoBlockReset=3,kWindCharge=4,kPe
 inline void ActionCancelRequest(int module){ActionMods().cancelMask|=1u<<module;}   // module turned off on the menu thread; handled on the game thread
 
 // Throw Pot
-inline void ThrowPotStart(const ActionModules::Pot& s){ActionSequence q;q.module=kThrowPot;q.silent=s.silent?1:0;
+inline void ThrowPotStart(const ActionModules::Pot& s){{Context c{};if(!Local(&c)||!ActionHasItem(c,c.actor,"splash_potion")){ActionMods().why[kThrowPot]=2;ActionMods().potDone=true;return;}}
+ ActionSequence q;q.module=kThrowPot;q.silent=s.silent?1:0;
  q.steps.push_back(StepFindName("splash_potion"));if(s.switchDelay>0)q.steps.push_back(StepWait((double)s.switchDelay));q.steps.push_back(StepUse());
  if(s.doublePot){float health{},maximum{};if(ReadHealth(&health,&maximum)&&health<=(float)s.doubleHealth){q.steps.push_back(StepFindOther("splash_potion"));
    if(s.switchDelay>0)q.steps.push_back(StepWait((double)s.switchDelay));q.steps.push_back(StepUse());}}
  if(s.switchBack>0)q.steps.push_back(StepWait((double)s.switchBack));q.steps.push_back(StepSwitchBack());
- q.done=[](int){ActionMods().potDone=true;};ActionSubmit(std::move(q));}
+ q.done=[](int r){ActionWhyEnded(kThrowPot,r);ActionMods().potDone=true;};ActionSubmit(std::move(q));}
 // Spear Dash
-inline void SpearDashStart(const ActionModules::Spear& s){ActionSequence q;q.module=kSpearDash;q.silent=s.silent?1:0;
+inline void SpearDashStart(const ActionModules::Spear& s){{Context c{};int slot{};if(!Local(&c)||!ActionFind(c,c.actor,[](uint64_t k){return ActionNameHas(k,"spear");},&slot)){ActionMods().why[kSpearDash]=2;ActionMods().spearDone=true;return;}}
+ ActionSequence q;q.module=kSpearDash;q.silent=s.silent?1:0;
  q.steps.push_back(StepFindPart("spear"));q.steps.push_back(StepSpearLunge());const float delay=ActionRandom(s.low,s.high);
  if(delay>0)q.steps.push_back(StepWait((double)delay));q.steps.push_back(StepSwitchBack());
- q.done=[](int){ActionMods().spearDone=true;};ActionSubmit(std::move(q));}
+ q.done=[](int r){ActionWhyEnded(kSpearDash,r);ActionMods().spearDone=true;};ActionSubmit(std::move(q));}
 
 // Wind Charge: requires being on the ground with a charge in the hotbar; aims down every tick.
 // Sequence: predicate (on ground + charge), rotation reached within 1 deg, find, jump, Throw Delay, use
 // (rotation within 0.01 deg), Switch Back Delay, switch back. On finish the module turns itself off, which
 // clears the aim.
 inline void WindChargeStart(const ActionModules::Wind& s){auto& m=ActionMods();Context c{};
- if(!Local(&c)||!ActionOnGround(c.actor)||!ActionHasItem(c,c.actor,"wind_charge")){RotOnce(6,"Wind Charge: not on ground or no charge, stopped");m.windDone=true;return;}RotOnce(7,"Wind Charge: sequence submitted");
+ if(!Local(&c)||!ActionOnGround(c.actor)||!ActionHasItem(c,c.actor,"wind_charge")){RotOnce(6,"Wind Charge: not on ground or no charge, stopped");
+  m.why[kWindCharge]=Local(&c)&&!ActionHasItem(c,c.actor,"wind_charge")?2:3;m.windDone=true;return;}RotOnce(7,"Wind Charge: sequence submitted");
  m.windAiming=true;ActionSequence q;q.module=kWindCharge;q.silent=s.silent?1:0;
  q.steps.push_back(StepPredicate([](uintptr_t a){Context k{};return ActionOnGround(a)&&Client(&k)&&ActionHasItem(k,a,"wind_charge");}));
  q.steps.push_back(StepRotationReady(kWindCharge,1.f));q.steps.push_back(StepFindName("wind_charge"));q.steps.push_back(StepJump());
  if(s.throwDelay>0)q.steps.push_back(StepWait((double)s.throwDelay));q.rotation=true;q.steps.push_back(StepUse(kWindCharge));
  const float back=ActionRandom(s.low,s.high);if(back>0)q.steps.push_back(StepWait((double)back));q.steps.push_back(StepSwitchBack());
- q.done=[](int){ActionMods().windDone=true;};ActionSubmit(std::move(q));}
+ q.done=[](int r){ActionWhyEnded(kWindCharge,r);ActionMods().windDone=true;};ActionSubmit(std::move(q));}
 inline void WindChargeTickWork(){auto& m=ActionMods();if(!m.windAiming)return;Context c{};if(!Local(&c))return;float p{},y{};if(!RotRead(c.actor,&p,&y))return;
  RotRequest r;r.module=kRotWindCharge;r.yaw=y;r.pitch=90.f;r.mode=2;r.priority=3;float aim{};{std::lock_guard<std::mutex> lock(m.guard);aim=m.wind.aim;}r.maxStep=aim*90.f;r.hasMax=true;
  r.predicate=[](uintptr_t){return ActionMods().windAiming.load();};RotSubmit(std::move(r));}
@@ -323,14 +333,14 @@ inline void WindChargeTick(){if(ActionMods().windAiming)RotOnce(4,"Wind Charge: 
 // 50 ms, rotation reached, wind charge, aim released, switch back. Aim every tick: mode 2 (Silent Aim) or
 // 0, priority 3, step Aim Speed x 90.
 inline void PearlCatchStart(const ActionModules::Pearl& s){auto& m=ActionMods();Context c{};
- if(!Local(&c)||!ActionHasItem(c,c.actor,"ender_pearl")||!ActionHasItem(c,c.actor,"wind_charge")){RotOnce(8,"Pearl Catch: no player, pearl or wind charge, stopped");m.pearlDone=true;return;}
+ if(!Local(&c)||!ActionHasItem(c,c.actor,"ender_pearl")||!ActionHasItem(c,c.actor,"wind_charge")){RotOnce(8,"Pearl Catch: no player, pearl or wind charge, stopped");m.why[kPearlCatch]=2;m.pearlDone=true;return;}
  float p{},y{};if(!RotRead(c.actor,&p,&y)){m.pearlDone=true;return;}m.pearlTarget[0]=y;m.pearlTarget[1]=s.upward?-90.f:p;m.pearlActive=true;
  ActionSequence q;q.module=kPearlCatch;q.silent=s.silentUse?1:0;q.rotation=true;
  q.steps.push_back(StepRotationReady(kPearlCatch,0.01f));q.steps.push_back(StepFindName("ender_pearl"));q.steps.push_back(StepUse(kPearlCatch));
  if(s.chargeDelay>0)q.steps.push_back(StepWait(s.chargeDelay*50.0));
  q.steps.push_back(StepRotationReady(kPearlCatch,0.01f));q.steps.push_back(StepFindName("wind_charge"));q.steps.push_back(StepUse(kPearlCatch));
  q.steps.push_back([](ActionCtx&){ActionMods().pearlActive=false;RotRelease(kPearlCatch);return 1;});q.steps.push_back(StepSwitchBack());
- q.done=[](int){ActionMods().pearlDone=true;};ActionSubmit(std::move(q));}
+ q.done=[](int r){ActionWhyEnded(kPearlCatch,r);ActionMods().pearlDone=true;};ActionSubmit(std::move(q));}
 inline void PearlCatchTickWork(){auto& m=ActionMods();if(!m.pearlActive)return;Context c{};if(!Local(&c))return;bool silent{};float aim{};{std::lock_guard<std::mutex> lock(m.guard);silent=m.pearl.silentAim;aim=m.pearl.aim;}
  RotRequest r;r.module=kRotPearlCatch;r.yaw=m.pearlTarget[0];r.pitch=m.pearlTarget[1];r.mode=silent?2:0;r.priority=3;r.maxStep=aim*90.f;r.hasMax=true;
  r.predicate=[](uintptr_t){return ActionMods().pearlActive.load();};RotSubmit(std::move(r));}
@@ -340,21 +350,23 @@ inline void PearlCatchTick(){static volatile long stopped_=0;if(!game::FeatureSt
 // cell at y-n must be placeable and the cells up to y-1 replaceable. Sequence: 6000 ms timeout, can-act
 // predicate, enough blocks, rotation (Silent Rotate), one placement per cell, Switch Back Delay, switch
 // back, 50 ms with Silent Rotate. Ghost Place = silent switch. On finish the module turns itself off.
-inline void AutoBlockResetStart(const ActionModules::Abr& s){auto& m=ActionMods();Context c{};
- if(!Local(&c)||!AbrCanAct(c.actor)){RotOnce(9,"Auto Block Reset: player cannot act, stopped");m.abrWhy=1;m.abrDone=true;return;}
- uintptr_t render{},offsets{};float feet[3]{},lift{};if(!Element(c.registry,c.entity,"RenderPositionComponent",12,&render)||!Read(render,&feet[0])||!Read(render+4,&feet[1])||!Read(render+8,&feet[2])||!Element(c.registry,c.entity,"OffsetsComponent",0x44,&offsets)||!Read(offsets,&lift)){m.abrDone=true;return;}
+// Returns false when there is no place under the feet yet and `last` is not set: the caller tries again next frame.
+inline bool AutoBlockResetStart(const ActionModules::Abr& s,bool last){auto& m=ActionMods();Context c{};
+ if(!Local(&c)||!AbrCanAct(c.actor)){RotOnce(9,"Auto Block Reset: player cannot act, stopped");m.abrWhy=1;m.abrDone=true;return true;}
+ {int slot{};if(!ActionFind(c,c.actor,[](uint64_t k){return BlockStack(k);},&slot)){m.abrWhy=3;m.abrDone=true;return true;}}
+ uintptr_t render{},offsets{};float feet[3]{},lift{};if(!Element(c.registry,c.entity,"RenderPositionComponent",12,&render)||!Read(render,&feet[0])||!Read(render+4,&feet[1])||!Read(render+8,&feet[2])||!Element(c.registry,c.entity,"OffsetsComponent",0x44,&offsets)||!Read(offsets,&lift)){m.abrWhy=1;m.abrDone=true;return true;}
  feet[1]-=lift;const float reach=AbrReach(c,c.actor);const int x=(int)floorf(feet[0]),y=(int)floorf(feet[1]),z=(int)floorf(feet[2]);const uint64_t region=ActorRegion(c);
  std::vector<AbrPlace> cells;
  for(int n=s.maxStack;n>=1&&cells.empty();--n){const int32_t start[3]={x,y-n,z};AbrPlace first{};if(!AbrFind(c,c.actor,start,reach,&first))continue;
   bool clear=true;for(int k=y-n;k<y;++k){const int32_t at[3]={x,k,z};if(!BlockReplaceable(RegionBlock(c,region,at))){clear=false;break;}AbrPlace cell{};memcpy(cell.pos,at,12);cells.push_back(cell);}
   if(!clear)cells.clear();}
- if(cells.empty()){if(actionLog){const int32_t b1[3]={x,y-1,z},b2[3]={x,y-2,z};uint8_t f1a{},f1b{},f2a{},f2b{};BlockFlags(RegionBlock(c,region,b1),&f1a,&f1b);BlockFlags(RegionBlock(c,region,b2),&f2a,&f2b);char l[200];snprintf(l,sizeof(l),"Auto Block Reset: no place below (reach %.2f, feet %.2f %.2f %.2f, below %02x/%02x, next %02x/%02x)",reach,feet[0],feet[1],feet[2],f1a,f1b,f2a,f2b);actionLog(l);}m.abrWhy=2;m.abrDone=true;return;}
+ if(cells.empty()){if(!last)return false;if(actionLog){const int32_t b1[3]={x,y-1,z},b2[3]={x,y-2,z};uint8_t f1a{},f1b{},f2a{},f2b{};BlockFlags(RegionBlock(c,region,b1),&f1a,&f1b);BlockFlags(RegionBlock(c,region,b2),&f2a,&f2b);char l[200];snprintf(l,sizeof(l),"Auto Block Reset: no place below (reach %.2f, feet %.2f %.2f %.2f, below %02x/%02x, next %02x/%02x)",reach,feet[0],feet[1],feet[2],f1a,f1b,f2a,f2b);actionLog(l);}m.abrWhy=2;m.abrDone=true;return true;}
  ActionSequence q;q.module=kAutoBlockReset;q.silent=s.ghost?1:0;q.rotation=s.silentRotate;
  q.conditions.push_back([](uintptr_t,int64_t start){const double e=ActionMs(start);return e<6000.0||e==6000.0;});
  q.steps.push_back(StepPredicate([](uintptr_t a){return AbrCanAct(a);}));q.steps.push_back(StepFindBlock((int)cells.size()));q.steps.push_back(StepAbrRotate(s.silentRotate));
  for(auto& cell:cells)q.steps.push_back(StepAbrPlace(cell,reach,s.silentRotate));
  if(s.switchBack>0)q.steps.push_back(StepWait((double)s.switchBack));q.steps.push_back(StepSwitchBack());if(s.silentRotate)q.steps.push_back(StepWait(50.0));
- RotOnce(11,"Auto Block Reset: sequence submitted");q.done=[](int){ActionMods().abrDone=true;};ActionSubmit(std::move(q));}
+ RotOnce(11,"Auto Block Reset: sequence submitted");q.done=[](int r){if(r){int none=0;ActionMods().abrWhy.compare_exchange_strong(none,4);}ActionMods().abrDone=true;};ActionSubmit(std::move(q));return true;}
 
 
 // ---- Nuker (level tick): around the feet block (position - OffsetsComponent[0], floored), x and z in
@@ -458,7 +470,10 @@ inline void(*volatile actionCombatFrame)()=nullptr;   // Combat modules that sub
 inline void ActionGameUpdateWork(){auto& m=ActionMods();ActionModules::Pot pot{};ActionModules::Spear spear{};bool doPot=false,doSpear=false;
  ActionModules::Wind wind{};bool doWind=false;ActionModules::Pearl pearl{};bool doPearl=false;ActionModules::Abr abr{};bool doAbr=false;
  {std::lock_guard<std::mutex> lock(m.guard);if(m.pot.request){m.pot.request=false;pot=m.pot;doPot=true;}if(m.spear.request){m.spear.request=false;spear=m.spear;doSpear=true;}if(m.wind.request){m.wind.request=false;wind=m.wind;doWind=true;}if(m.pearl.request){m.pearl.request=false;pearl=m.pearl;doPearl=true;}if(m.abr.request){m.abr.request=false;abr=m.abr;doAbr=true;}}
- for(unsigned bits=m.cancelMask.exchange(0),i=0;bits;bits>>=1,++i)if(bits&1)ActionCancel((int)i);
- if(doPot)ThrowPotStart(pot);if(doSpear)SpearDashStart(spear);if(doWind)WindChargeStart(wind);if(doPearl)PearlCatchStart(pearl);if(doAbr)AutoBlockResetStart(abr);if(auto f=actionCombatFrame)f();ActionFrame();}
+ for(unsigned bits=m.cancelMask.exchange(0),i=0;bits;bits>>=1,++i)if(bits&1){ActionCancel((int)i);if(i==kAutoBlockReset)m.abrWaiting=false;}
+ if(doPot)ThrowPotStart(pot);if(doSpear)SpearDashStart(spear);if(doWind)WindChargeStart(wind);if(doPearl)PearlCatchStart(pearl);
+ // Auto Block Reset: pressed on the ground or too high, it waits up to 1.5 s for a place under the feet (press, then jump)
+ if(doAbr){m.abrWaiting=true;m.abrWaitFrom=ActionNs();m.abrWaitFor=abr;}
+ if(m.abrWaiting&&AutoBlockResetStart(m.abrWaitFor,ActionMs(m.abrWaitFrom)>=1500.0))m.abrWaiting=false;if(auto f=actionCombatFrame)f();ActionFrame();}
 inline void ActionGameUpdate(){if(Planner().fault)return;unsigned long code=0;__try{ActionGameUpdateWork();}__except(code=GetExceptionCode(),EXCEPTION_EXECUTE_HANDLER){Planner().fault=true;ActionFaultLog("update",code);}}
 }

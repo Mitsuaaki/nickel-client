@@ -271,7 +271,7 @@ window.NICKEL_CATALOG = {
     {
      "id": "hold_click",
      "name": "Hold Click",
-     "description": "Only help while you hold attack",
+     "description": "Only help while you hold or click attack",
      "kind": "bool",
      "minimum": 0,
      "maximum": 1,
@@ -9695,7 +9695,7 @@ window.NICKEL_CATALOG = {
   {
    "id": "throw_pot",
    "name": "Throw Pot",
-   "description": "Throws a hotbar splash potion",
+   "description": "Throws a hotbar splash potion once, then turns itself off",
    "category": "Utility",
    "settings": [
     {
@@ -9783,7 +9783,7 @@ window.NICKEL_CATALOG = {
   {
    "id": "pearl_catch",
    "name": "Pearl Catch",
-   "description": "Redirects a pearl with a wind charge",
+   "description": "Throws a pearl and redirects it with a wind charge once, then turns itself off",
    "category": "Utility",
    "settings": [
     {
@@ -9874,7 +9874,7 @@ window.NICKEL_CATALOG = {
   {
    "id": "wind_charge",
    "name": "Wind Charge",
-   "description": "Uses wind charges for higher jumps",
+   "description": "Jumps on a wind charge once, then turns itself off",
    "category": "Utility",
    "settings": [
     {
@@ -9946,7 +9946,7 @@ window.NICKEL_CATALOG = {
   {
    "id": "spear_dash",
    "name": "Spear Dash",
-   "description": "Swings a hotbar spear to dash with Lunge",
+   "description": "Swings a hotbar spear to dash with Lunge once, then turns itself off",
    "category": "Utility",
    "settings": [
     {
@@ -9993,7 +9993,7 @@ window.NICKEL_CATALOG = {
   {
    "id": "auto_block_reset",
    "name": "Auto Block Reset",
-   "description": "Places a block under you once while you are in the air, then turns itself off",
+   "description": "Places a block under you at your next jump, then turns itself off",
    "category": "Utility",
    "settings": [
     {
