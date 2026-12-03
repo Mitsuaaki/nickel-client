@@ -9,6 +9,18 @@ Nickel's change history comes from its commits and, once published, its releases
 Write a short imperative commit or PR title describing the resulting behavior; release notes are written from that
 record. Do not add a handwritten entry here for each change.
 
+## 1.3.3-beta
+
+### Fixes
+
+- Throw Pot, Spear Dash, Wind Charge, Pearl Catch and Auto Block Reset do one action, then turn themselves off. They
+  now tell you why when they did nothing (the item is not in your hotbar, you are not on the ground), instead of
+  switching off silently.
+- Auto Block Reset no longer needs to be pressed at the exact top of a jump: press its key, then jump, and it places
+  the block as soon as there is room under you (it waits up to 1.5 seconds).
+- Aim Assist with Hold Click keeps helping between two clicks. Before, it only helped while the attack button was
+  physically held down, so it worked part of the time for players who click.
+
 ## 1.3.2-beta
 
 ### Fixes
