@@ -9,6 +9,14 @@ Nickel's change history comes from its commits and, once published, its releases
 Write a short imperative commit or PR title describing the resulting behavior; release notes are written from that
 record. Do not add a handwritten entry here for each change.
 
+## 1.3.4-beta
+
+### Fixes
+
+- Aim Assist keeps its locked target while another module turns your view for a moment (Auto Block Reset looking down
+  to place its block, Kill Aura turning to hit). Before, it dropped the target and only helped again once the target
+  was back inside the FOV, so it seemed to switch off at random.
+
 ## 1.3.3-beta
 
 ### Fixes
