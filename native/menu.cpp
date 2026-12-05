@@ -1833,7 +1833,10 @@ void DrawHud(ImTextureID logo){
     if(on){auto num=[&](const char* id,float d){auto st=Find(*hb,id);return st?(float)st->number:d;};
      k.width=num("width",.4f);k.height=num("height",.4f);k.playersOnly=Flag(*hb,"players_only",true);k.render=Flag(*hb,"render",false);
      auto color=Find(*hb,"color");const ImVec4 c=color&&color->kind=="color"&&color->text.size()==9?ParseColor(color->text):ImVec4(1,1,1,1);k.color[0]=c.x;k.color[1]=c.y;k.color[2]=c.z;k.color[3]=c.w;}}
-   if(on||pierce)game::InstallHitboxHook(WriteLog);
+   // The enlarged boxes are still drawn when the pick hook was refused (the game function does not look as expected:
+   // another client changed it, or the game file is modified), so say once per activation that hits will not use them.
+   {static bool told=false;if(!on&&!pierce)told=false;else if(game::InstallHitboxHook(WriteLog)==-1&&!told&&notices.size()<16){told=true;
+     notices.push_back({5,on?"Hitbox":"Piercing","Not available in this game: another client or a modified game changed the function it needs"});}}
    game::PiercingPatch(pierce,WriteLog);}   // through blocks: the game's block/entity choice is bypassed while Piercing is on
   // Criticals (game_criticals.hpp): packet send listener (crafted or edited PlayerAuthInputPackets).
   {static Module* cr=ModuleById("criticals");auto& s=game::Criticals();const bool on=cr&&cr->enabled;
