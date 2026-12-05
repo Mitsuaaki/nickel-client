@@ -26,7 +26,7 @@
 
 namespace game {
 // status: 0 nothing yet / reload pending, 1 reloaded, 3 the game keeps own packs out here, 4 fault, 5 game function not found
-struct PackSwitcherShared{std::atomic<bool> enabled{false},pathTried{false};std::atomic<int> request{0},status{0},included{-1},rescan{0};std::atomic<int> scanned{0};std::atomic<bool> quiet{false};bool forcing=false,forced=false;int hook=0;uint64_t repo=0,packsBefore=0;
+struct PackSwitcherShared{std::atomic<bool> enabled{false},pathTried{false};std::atomic<int> request{0},status{0},included{-1},rescan{0};std::atomic<int> scanned{0};std::atomic<bool> quiet{false};bool forcing=false,forced=false;int hook=0,atlasIn=0;uint64_t repo=0,packsBefore=0;
  std::mutex guard;std::string path;volatile long fault=0;int settle=0;void(*log)(const char*)=nullptr;};
 inline PackSwitcherShared& PackSwitcher(){static auto* s=new PackSwitcherShared;return *s;}
 
@@ -48,18 +48,24 @@ inline int InstallPackHook(void(*log)(const char*)){auto& s=PackSwitcher();if(s.
 // replaces the resource groups, empties the per-client caches and resets every skin, and what a level builds when it
 // starts is never built again (seen: players and custom entities no longer drawn, a server's fonts and interface
 // textures lost). So there the stack is recomposed with the manager's own "skip the notification" byte (+0x178, cleared
-// by the recompose) and only the terrain and item atlases are built again through the new stack, with a re-mesh of the
-// chunks (0x92aa20, the game's own hot reload of its atlases; it only reads the game from its first argument, +8).
-// Verified in a world on 1.26.65: blocks and items change, the player stays drawn. Not reloaded there: the texture
-// group (interface, entities, fonts; 0x8c44a0 crashed the graphics driver when called from here), colormaps (grass and
-// leaf tints), models, sounds and texts; those follow at the game's next own reload. Outside a world the game's
-// complete reload runs as before.
+// by the recompose) and only colormaps and the terrain and item atlases are built again through the new stack, with a
+// re-mesh of the chunks (0x92aa20, the game's own hot reload of its atlases; it only reads the game from its first
+// argument, +8). Interface, entity and font textures, models, sounds and texts follow at the game's next own reload.
+// Outside a world the game's complete reload runs as before.
 struct PackAtlasCall{void* unused;uintptr_t game;};
 inline bool PackQuietCompose(const Context& c,uintptr_t game,uint64_t manager,bool viaFile){auto& s=PackSwitcher();const uint32_t reload=Rva(0x837e60),compose=Rva(0x17cbf00);if(!reload||!compose)return false;
  auto* quiet=reinterpret_cast<volatile uint8_t*>(manager+0x178);*quiet=1;s.forcing=true;
  if(viaFile)reinterpret_cast<void(*)(uintptr_t,bool)>(c.base+reload)(game,false);else reinterpret_cast<void(*)(uint64_t)>(c.base+compose)(manager);
  s.forcing=false;*quiet=0;return true;}
-inline void PackTexturesRaw(const Context& c,uintptr_t game,uint64_t manager){(void)manager;const uint32_t atlases=Rva(0x92aa20);if(!atlases)return;
+// Colormaps first (grass and leaf tints, baked when chunks are meshed): the game's own task 0x95f720, which takes
+// nothing but a 16-byte result. Then, 40 updates later, the atlases. The texture group (0x8c44a0: interface, entities,
+// font pages) is NOT reloaded here: called from this hook it crashed the graphics driver a few seconds later, with
+// its "upload at once" argument on and off (1.26.65, twice); the game only resets those textures after tearing down
+// everything that holds them.
+struct PackTaskResult{uint64_t a,b;};
+inline void PackTexturesRaw(const Context& c,uintptr_t game,uint64_t manager){(void)game;(void)manager;const uint32_t colormaps=Rva(0x95f720);
+ if(colormaps){PackTaskResult done{};reinterpret_cast<PackTaskResult*(*)(PackTaskResult*)>(c.base+colormaps)(&done);}}
+inline void PackAtlasesRaw(const Context& c,uintptr_t game){const uint32_t atlases=Rva(0x92aa20);if(!atlases)return;
  PackAtlasCall call{nullptr,game};reinterpret_cast<void(*)(PackAtlasCall*)>(c.base+atlases)(&call);}
 // 1 reloaded (the game's own reload), 2 textures swapped inside a world, 3 the game keeps own packs out, 5 function missing
 inline int PackReloadRaw(const Context& c,uintptr_t game){
@@ -67,7 +73,7 @@ inline int PackReloadRaw(const Context& c,uintptr_t game){
  if(reinterpret_cast<bool(*)(uintptr_t)>(keepsOut)(game))return 3;
  auto& s=PackSwitcher();Context world{};
  if(Local(&world)){if(!Rva(0x92aa20)||!PackQuietCompose(c,game,manager,true))return 5;
-  uint8_t dirty{};if(Read(manager+0x179,&dirty)&&dirty==1)PackQuietCompose(c,game,manager,false);PackTexturesRaw(c,game,manager);return 2;}
+  uint8_t dirty{};if(Read(manager+0x179,&dirty)&&dirty==1)PackQuietCompose(c,game,manager,false);PackTexturesRaw(c,game,manager);s.atlasIn=40;return 2;}
  s.forcing=true;reinterpret_cast<void(*)(uintptr_t,bool)>(c.base+reload)(game,false);s.forcing=false;return 1;}
 inline void PackSettleRaw(const Context& c,uintptr_t game){auto& s=PackSwitcher();const uint64_t manager=PackManager(c,game);const uint32_t compose=Rva(0x17cbf00);uint8_t dirty{},included{};
  if(!manager||!compose)return;if(Read(manager+0x17a,&included))s.included=included?1:0;
@@ -99,6 +105,7 @@ inline void PackSwitcherWork(uintptr_t game){auto& s=PackSwitcher();if(!s.enable
    snprintf(line,sizeof(line),ok?"Pack Switcher: the game read the player's pack folders again (%d packs known, list %s)":"Pack Switcher: this game build cannot be asked to read its pack folders again",counted?(int)((last-first)/0x20):-1,first!=s.packsBefore?"renewed":"unchanged");s.log(line);}}}
  if(s.request.exchange(0)){PackDiag(c,game,"before");const int result=PackReloadRaw(c,game);PackDiag(c,game,"after");s.settle=result==1?600:0;if(result==1)PackSettleRaw(c,game);else if(result==2){uint8_t included{};if(Read(PackManager(c,game)+0x17a,&included))s.included=included?1:0;}s.quiet=result==2;s.status=result==2?1:result;
   if(s.log)s.log(result==1?"Pack Switcher: packs reloaded from the active packs file":result==2?"Pack Switcher: inside a world, stack recomposed quietly and atlases built again":result==3?"Pack Switcher: the game keeps own packs out here, nothing changed":"Pack Switcher: reload function not found in this game build");}
+ else if(s.atlasIn>0){if(--s.atlasIn==0){PackAtlasesRaw(c,game);if(s.log)s.log("Pack Switcher: atlases built again");}}
  else if(s.settle>0){--s.settle;PackSettleRaw(c,game);if(s.settle==480)PackDiag(c,game,"120 updates later");}}
 inline void PackSwitcherGameUpdate(void* game){auto& s=PackSwitcher();if(s.fault)return;
  __try{PackSwitcherWork((uintptr_t)game);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&s.fault,1);s.forcing=false;s.status=4;if(s.log)s.log("Pack Switcher: fault caught, module stopped until restart");}}
