@@ -34,6 +34,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdarg>
 #include <mutex>
 #include <vector>
 
@@ -62,8 +63,22 @@ inline bool BowPrepare(const Context& c,uint64_t actor,float alpha,TrajectoryPar
  const uint64_t useOf=Virtual(c,actor,0x498);const int duration=useOf?reinterpret_cast<int(*)(uint64_t)>(useOf)(actor):0;if(duration<=0)return false;
  const uint64_t powerOf=Virtual(c,item,0x28);if(!powerOf)return false;
  const float power=reinterpret_cast<float(*)(uint64_t,uint64_t,int,float)>(powerOf)(item,stack,duration,alpha);
- TrajectoryParams params=TrajectoryBds(0);params.speed=power/TrajectoryBds(0).speed*params.speed;if(!(params.speed>0))return false;
+ TrajectoryParams params=TrajectoryBds(0);params.speed=BowLaunchSpeed(power,duration);if(!(params.speed>0))return false;
  *out=params;return true;}
+
+// Diagnostics: one log line each time the situation of Bow Aimbot changes (at most 80 lines per session), so that a
+// "does not aim" report can be read from overlay.log. GameUpdate thread only.
+inline void BowDiag(const char* fmt,...){static char last[200]{};static int count=0;if(!actionLog||count>=80)return;char line[200];va_list a;va_start(a,fmt);vsnprintf(line,sizeof(line),fmt,a);va_end(a);
+ if(!strcmp(line,last))return;memcpy(last,line,sizeof(last));++count;actionLog(line);}
+// Why BowPrepare says no (only called while Bow Aimbot is enabled and it failed).
+inline void BowDiagPrepare(const Context& c,uint64_t actor){uint64_t supplies{},inventory{};int32_t selected{};
+ if(!Read(actor+0x5e0,&supplies)||!supplies||!Read(supplies+0x10,&selected)||selected<0||selected>40||!Read(supplies+0xb8,&inventory)||!inventory){BowDiag("Bow Aimbot: inventory not readable");return;}
+ const uint64_t get=Virtual(c,inventory,0x38);const uint64_t stack=get?reinterpret_cast<uint64_t(*)(uint64_t,int)>(get)(inventory,selected):0;if(!ValidStack(stack)){BowDiag("Bow Aimbot: waiting, empty hand");return;}
+ const uint64_t item=ItemOf(stack);char full[64]{};if(!item||!Text(item+0xd8,full,sizeof(full))){BowDiag("Bow Aimbot: held item not readable");return;}
+ const char* n=!strncmp(full,"minecraft:",10)?full+10:full;if(strcmp(n,"bow")){BowDiag("Bow Aimbot: waiting, no bow in hand");return;}
+ const uint64_t useOf=Virtual(c,actor,0x498);const int duration=useOf?reinterpret_cast<int(*)(uint64_t)>(useOf)(actor):0;if(duration<=0){BowDiag("Bow Aimbot: bow in hand, not drawn (use duration %d)",duration>0?1:duration<0?-1:0);return;}
+ const uint64_t powerOf=Virtual(c,item,0x28);const float power=powerOf?reinterpret_cast<float(*)(uint64_t,uint64_t,int,float)>(powerOf)(item,stack,duration,1.0f):-1.f;
+ BowDiag("Bow Aimbot: bow drawn but no launch speed (power %.2f, use duration %d)",(double)power,duration>36000?2:1);}
 
 // Throw Aimbot (Nickel): the same aim for the items thrown straight from the hand. While a snowball, an egg or (if
 // asked) an ender pearl is in the selected slot, the aim is kept on the best target all the time, since the throw
@@ -160,23 +175,24 @@ inline uint64_t BowSimulate(const Context& c,uint64_t region,const TrajectoryPar
 inline void BowAimbotWork(){
  auto& s=BowAimbot();if(!s.enabled&&!s.throwEnabled)return;BowAimbotConfig k;{std::lock_guard<std::mutex> lock(s.guard);s.st.valid=false;}
  Context c{};if(!Local(&c)||!StickyHasInput(c))return;
- TrajectoryParams p{};if(BowWanted(c,c.actor,&p,&k)<0)return;
+ TrajectoryParams p{};const int wanted=BowWanted(c,c.actor,&p,&k);if(wanted<0){if(s.enabled)BowDiagPrepare(c,c.actor);return;}const bool diag=wanted==0;
  float start[4]{};reinterpret_cast<float*(*)(float*,uint64_t,float)>(c.base+Rva(0x2ceda40))(start,c.actor,1.0f);
  for(int i=0;i<3;++i)if(!std::isfinite(start[i]))return;
  BowCameraData cam{};if(!BowCamera(c,&cam))return;
  uintptr_t owners{};uint64_t begin{},end{};
  if(!Storage(c.registry,Fnv("ActorOwnerComponent"),&owners)||!Read(owners+0x20,&begin)||!Read(owners+0x28,&end)||end<begin||(end-begin)%4||(end-begin)>4*65536)return;
- std::array<BowCandidate,6> list{};const float limit=k.distance*k.distance;float own[3];if(!ActorPos(c.actor,own))return;
+ std::array<BowCandidate,6> list{};const float limit=k.distance*k.distance;float own[3];if(!ActorPos(c.actor,own))return;int dSeen=0,dFilter=0,dFar=0,dFov=0;
  for(uint64_t at=end;at>begin;){at-=4;uint32_t entity{};uintptr_t slot{};uint64_t actorPtr{};if(!Read(at,&entity))break;if(entity>=0xfffc0000u)continue;
   if(!InStorage(owners,entity,8,&slot)||!Read(slot,&actorPtr)||!actorPtr)continue;const uintptr_t actor=(uintptr_t)actorPtr;
-  if(actor==c.actor||!CombatTargetValid(c,actor,k.playersOnly))continue;
-  float pos[3];if(!ActorPos(actor,pos))continue;if(!((pos[2]-own[2])*(pos[2]-own[2])+(pos[1]-own[1])*(pos[1]-own[1])+(pos[0]-own[0])*(pos[0]-own[0])<=limit))continue;
+  if(actor==c.actor)continue;++dSeen;if(!CombatTargetValid(c,actor,k.playersOnly)){++dFilter;continue;}
+  float pos[3];if(!ActorPos(actor,pos))continue;if(!((pos[2]-own[2])*(pos[2]-own[2])+(pos[1]-own[1])*(pos[1]-own[1])+(pos[0]-own[0])*(pos[0]-own[0])<=limit)){++dFar;continue;}
   float center[3];if(!BowCenter(actor,center))continue;float seen[3];if(!BowRenderPoint(actor,seen)){seen[0]=center[0];seen[1]=center[1];seen[2]=center[2];}
-  float score=BowViewAngle(cam,seen);if(!(score<k.fov&&std::isfinite(score)))continue;
+  float score=BowViewAngle(cam,seen);if(!(score<k.fov&&std::isfinite(score))){++dFov;continue;}
   if(k.targetMode==1){score=std::sqrt((center[0]-start[0])*(center[0]-start[0])+(center[1]-start[1])*(center[1]-start[1])+(center[2]-start[2])*(center[2]-start[2]));if(!std::isfinite(score))continue;}
   int index=0;while(index<6&&list[index].score<=score)++index;if(index>=6)continue;
   for(int i=5;i>index;--i)list[i]=list[i-1];list[index].actor=actor;memcpy(list[index].point,center,12);list[index].score=score;}
- if(!list[0].actor)return;
+ if(!list[0].actor){if(diag)BowDiag("Bow Aimbot: drawn (speed %.1f), no target: %s (players only %d, FOV %.0f, distance %.0f)",(double)p.speed,
+   !dSeen?"no entity around":dFilter==dSeen?"all filtered out (Players Only, Teams, Anti Bot)":dFov?"none inside the FOV":dFar?"all too far":"none usable",(int)k.playersOnly,(double)k.fov,(double)k.distance);return;}
  const uint64_t region=ActorRegion(c);if(!region)return;
  std::vector<TrajectoryBody> bodies;TrajectoryBodies(c,c.actor,start,bodies);std::reverse(bodies.begin(),bodies.end());   // the game lists the bodies from the end of the view, which decides ties
  bool found=false;float yaw=0,pitch=0;uint64_t id=0;bool hasId=false;
@@ -194,6 +210,7 @@ inline void BowAimbotWork(){
   yaw=(float)std::atan2((double)-velocity[0],(double)velocity[2])*57.295780181884766f;pitch=(float)std::atan2((double)velocity[1],(double)planar)*-57.295780181884766f;
   hasId=RuntimeId(candidate.actor,&id);found=true;break;}
  {std::lock_guard<std::mutex> lock(s.guard);if(found){s.st.yaw=yaw;s.st.pitch=pitch;s.st.id=id;s.st.hasId=hasId;}s.st.valid=found;}
+ if(diag)BowDiag(found?"Bow Aimbot: drawn (speed %.0f), aiming at a target":"Bow Aimbot: drawn (speed %.1f), a target is in view but no shot reaches it (too far for this draw, or something in the way)",(double)p.speed);
  if(!found)return;
  RotRequest q;q.module=kRotBowAimbot;q.yaw=yaw;q.pitch=pitch;q.priority=1;q.mode=k.silent?2:0;q.relative=false;q.yawOnly=false;q.speed=k.silent?0.0f:14.0f;
  q.predicate=[](uintptr_t actor){auto& b=BowAimbot();BowAimbotState st;{std::lock_guard<std::mutex> lock(b.guard);st=b.st;}if(!st.valid)return false;

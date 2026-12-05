@@ -16,7 +16,9 @@
 // from *(actor+0x250) rather than their head rotation.
 #pragma once
 #include "game_hand.hpp"
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <functional>
 
 namespace game {
@@ -32,6 +34,11 @@ inline TrajectoryParams TrajectoryBds(int kind){
  switch(kind){case 0:return {3.f,.05f,.99f,.6f,false,0,0,false};case 1:case 2:return {1.5f,.03f,.99f,.6f,false,0,0,false};case 3:return {1.5f,.025f,1.f,1.f,false,0,0,false};
   case 4:return {1.5f,.036799997f,.92f,.828f,true,.0075f,.4f,true};default:return {0,.05f,.99f,.6f,false,0,0,false};}
 }
+// Launch speed of a drawn bow. The item's power function (vtable[0x28]) is used when it answers; on the builds where
+// it returns 0 the speed is computed from the draw time: the use duration counts down from 72000 ticks, t = ticks drawn
+// / 20, power = (t*t + 2t) / 3 capped at 1, speed = 3 * power (a full draw takes one second).
+inline float BowLaunchSpeed(float power,int duration){if(power>0&&std::isfinite(power))return power;
+ const int drawn=duration>36000?72000-duration:duration;if(drawn<=0)return 0;const float t=(float)drawn/20.f;const float f=std::min(1.f,(t*t+2.f*t)/3.f);return 3.f*f;}
 // Item in the selected slot (*(actor+0x5e0): slot +0x10, container *(+0xb8), vtable[0x38])
 inline bool TrajectoryPrepare(const Context& context,uint64_t actor,float alpha,TrajectoryParams* out){
  uint64_t supplies{},inventory{};int32_t selected{};if(!Read(actor+0x5e0,&supplies)||!supplies||!Read(supplies+0x10,&selected)||selected<0||selected>40||!Read(supplies+0xb8,&inventory)||!inventory)return false;
@@ -41,7 +48,7 @@ inline bool TrajectoryPrepare(const Context& context,uint64_t actor,float alpha,
  if(kind==0){const char* n=!strncmp(full,"minecraft:",10)?full+10:full;if(strcmp(n,"bow"))return false;
   const uint64_t useOf=Virtual(context,actor,0x498);const int duration=useOf?reinterpret_cast<int(*)(uint64_t)>(useOf)(actor):0;if(duration<=0)return false;
   const uint64_t powerOf=Virtual(context,item,0x28);if(!powerOf)return false;const float power=reinterpret_cast<float(*)(uint64_t,uint64_t,int,float)>(powerOf)(item,stack,duration,alpha);
-  params.speed=power/TrajectoryBds(0).speed*params.speed;if(!(params.speed>0))return false;}
+  params.speed=BowLaunchSpeed(power,duration);if(!(params.speed>0))return false;}
  *out=params;return true;
 }
 struct TrajectoryBody{float box[6];uint64_t actor;};
