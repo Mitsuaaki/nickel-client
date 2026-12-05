@@ -31,6 +31,9 @@ if(WIN32 AND EXISTS "${CMAKE_SOURCE_DIR}/vendor/imgui/imgui.cpp")
   set(LUAU_STATIC_CRT ON CACHE BOOL "" FORCE)
   add_subdirectory(third_party/luau EXCLUDE_FROM_ALL)
   configure_file(native/resources.rc.in "${CMAKE_CURRENT_BINARY_DIR}/overlay_resources.rc" @ONLY)
+  # the resource script only names the language tables: rebuild the resources when a table changes
+  file(GLOB NICKEL_LANGUAGE_TABLES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/i18n/out/*.bin")
+  set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/overlay_resources.rc" PROPERTIES OBJECT_DEPENDS "${NICKEL_LANGUAGE_TABLES}")
   add_library(nickel_overlay SHARED native/overlay.cpp native/menu.cpp native/media.cpp
     vendor/imgui/imgui.cpp vendor/imgui/imgui_draw.cpp vendor/imgui/imgui_tables.cpp vendor/imgui/imgui_widgets.cpp
     vendor/imgui/backends/imgui_impl_win32.cpp vendor/imgui/backends/imgui_impl_dx11.cpp vendor/imgui/backends/imgui_impl_dx12.cpp
@@ -115,6 +118,9 @@ endif()
 add_executable(nickel_menu_fit_checks tests/menu_fit_checks.cpp)
 target_include_directories(nickel_menu_fit_checks PRIVATE native)
 add_test(NAME menu_fit_checks COMMAND nickel_menu_fit_checks)
+add_executable(nickel_lang_checks tests/lang_checks.cpp)
+target_include_directories(nickel_lang_checks PRIVATE native)
+add_test(NAME lang_checks COMMAND nickel_lang_checks)
 add_executable(nickel_core_checks tests/module_core_checks.cpp)
 target_link_libraries(nickel_core_checks PRIVATE nickel_core)
 enable_testing()
@@ -122,6 +128,7 @@ add_test(NAME recovered_behavior_checks COMMAND nickel_core_checks)
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)
   add_test(NAME catalog_sync_checks COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/sync_catalog.py --check)
+  add_test(NAME language_tables_checks COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/i18n_build.py --check)
   add_test(NAME tracked_inputs_checks COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/check_tracked_inputs.py)
   # docs/scripting/nickel.d.luau declares every function the script engine registers
   add_test(NAME script_definitions_checks COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/check_script_definitions.py)

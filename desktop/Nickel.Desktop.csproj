@@ -12,6 +12,8 @@
     <Resource Include="Assets/Nickel/*.ttf"/>
     <Resource Include="Assets/Nickel/nickel.ico"/>
     <EmbeddedResource Include="../ui/catalog.js" LogicalName="Nickel.Catalog"/>
+    <EmbeddedResource Include="../i18n/out/*.bin" LogicalName="Nickel.Lang.%(Filename)"/>
+    <Resource Include="../branding/nickel/flags/*.png" Link="Assets/Flags/%(Filename)%(Extension)"/>
     <EmbeddedResource Include="../build/Release/Nickel.Overlay.dll" LogicalName="Nickel.Overlay"/>
   </ItemGroup>
 </Project>

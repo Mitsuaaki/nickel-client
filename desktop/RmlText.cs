@@ -18,6 +18,9 @@ internal sealed class RmlText : FrameworkElement
  private readonly double[] advances;
  private readonly double size, lineHeight, width, baseline;
  private Point origin = new(double.NaN, double.NaN);
+ // A text with characters Satoshi does not have (Cyrillic, Chinese, Japanese, Arabic) is laid out by WPF instead,
+ // which takes the missing glyphs from the fonts of Windows.
+ private readonly FormattedText? fallback;
 
  public SolidColorBrush Foreground { get; set; }
 
@@ -25,13 +28,21 @@ internal sealed class RmlText : FrameworkElement
  {
   face = Face(weight); size = Math.Floor(dp); lineHeight = dp * lineHeightFactor; Foreground = foreground;
   glyphs = new ushort[text.Length]; advances = new double[text.Length];
+  var missing = false;
   for (var i = 0; i < text.Length; i++)
   {
-   face.CharacterToGlyphMap.TryGetValue(text[i], out var glyph);
+   if (!face.CharacterToGlyphMap.TryGetValue(text[i], out var glyph) && text[i] > 0x7F) missing = true;
    glyphs[i] = glyph; advances[i] = Math.Round(face.AdvanceWidths[glyph] * size, MidpointRounding.AwayFromZero); width += advances[i];
   }
   double ascent = Math.Ceiling(face.Baseline * size), descent = Math.Ceiling((face.Height - face.Baseline) * size);
   baseline = (lineHeight - (ascent + descent)) / 2 + ascent;
+  if (missing)
+  {
+   var family = new FontFamily(new Uri("pack://application:,,,/"), "./Assets/Nickel/#Satoshi, Segoe UI, Microsoft YaHei UI, Yu Gothic UI");
+   fallback = new FormattedText(text, System.Globalization.CultureInfo.InvariantCulture, Lang.RightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
+    new Typeface(family, FontStyles.Normal, weight, FontStretches.Normal), size, foreground, 1.0);
+   width = Math.Ceiling(fallback.WidthIncludingTrailingWhitespace);
+  }
   IsHitTestVisible = false;
   LayoutUpdated += (_, _) => { var current = LayoutOrigin(); if (current != origin) InvalidateVisual(); };
  }
@@ -61,6 +72,13 @@ internal sealed class RmlText : FrameworkElement
  {
   origin = LayoutOrigin();
   if (glyphs.Length == 0) return;
+  if (fallback != null)
+  {
+   fallback.SetForegroundBrush(Foreground);
+   var left = Math.Round(origin.X, MidpointRounding.AwayFromZero) - origin.X + (Lang.RightToLeft ? width : 0);
+   context.DrawText(fallback, new Point(left, Math.Round(origin.Y + (lineHeight - fallback.Height) / 2, MidpointRounding.AwayFromZero) - origin.Y));
+   return;
+  }
   var x = Math.Round(origin.X, MidpointRounding.AwayFromZero) - origin.X;
   var y = Math.Round(origin.Y + baseline, MidpointRounding.AwayFromZero) - origin.Y;
   var run = new GlyphRun(face, 0, false, size, (float)VisualTreeHelper.GetDpi(this).PixelsPerDip, glyphs, new Point(x, y), advances, null, null, null, null, null, null);

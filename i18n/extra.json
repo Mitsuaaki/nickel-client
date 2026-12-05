@@ -1,0 +1,100 @@
+{
+ "es": {
+  "theme": "tema",
+  "change": "cambiar",
+  "LANGUAGE": "IDIOMA",
+  "PUBLIC": "PÚBLICO",
+  "modules": "módulos",
+  "module": "módulo",
+  "enabled": "activos"
+ },
+ "fr": {
+  "theme": "thème",
+  "change": "modifier",
+  "LANGUAGE": "LANGUE",
+  "modules": "modules",
+  "module": "module",
+  "enabled": "activés"
+ },
+ "zh": {
+  "theme": "主题",
+  "change": "更改",
+  "LANGUAGE": "语言",
+  "PUBLIC": "公共",
+  "modules": "个模块",
+  "module": "个模块",
+  "enabled": "已启用"
+ },
+ "ja": {
+  "theme": "テーマ",
+  "change": "変更",
+  "LANGUAGE": "言語",
+  "PUBLIC": "公開",
+  "modules": "モジュール",
+  "module": "モジュール",
+  "enabled": "有効"
+ },
+ "pt": {
+  "theme": "tema",
+  "change": "alterar",
+  "LANGUAGE": "IDIOMA",
+  "PUBLIC": "PÚBLICO",
+  "modules": "módulos",
+  "module": "módulo",
+  "enabled": "ativos"
+ },
+ "it": {
+  "theme": "tema",
+  "change": "cambia",
+  "LANGUAGE": "LINGUA",
+  "PUBLIC": "PUBBLICO",
+  "modules": "moduli",
+  "module": "modulo",
+  "enabled": "attivi"
+ },
+ "de": {
+  "theme": "Design",
+  "change": "ändern",
+  "LANGUAGE": "SPRACHE",
+  "PUBLIC": "ÖFFENTLICH",
+  "modules": "Module",
+  "module": "Modul",
+  "enabled": "aktiv"
+ },
+ "pl": {
+  "theme": "motyw",
+  "change": "zmień",
+  "LANGUAGE": "JĘZYK",
+  "PUBLIC": "PUBLICZNE",
+  "modules": "moduły",
+  "module": "moduł",
+  "enabled": "włączone"
+ },
+ "ru": {
+  "theme": "тема",
+  "change": "изменить",
+  "LANGUAGE": "ЯЗЫК",
+  "PUBLIC": "ОБЩЕЕ",
+  "modules": "модулей",
+  "module": "модуль",
+  "enabled": "включено"
+ },
+ "tr": {
+  "theme": "tema",
+  "change": "değiştir",
+  "LANGUAGE": "DİL",
+  "PUBLIC": "GENEL",
+  "modules": "modül",
+  "module": "modül",
+  "enabled": "etkin"
+ },
+ "ar": {
+  "theme": "السمة",
+  "change": "تغيير",
+  "LANGUAGE": "اللغة",
+  "PUBLIC": "عام",
+  "modules": "وحدات",
+  "module": "وحدة",
+  "enabled": "مفعّلة"
+ }
+}

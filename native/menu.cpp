@@ -19,6 +19,8 @@
 #include "lualib.h"
 #include "luacode.h"
 #include "generated_catalog.hpp"
+#include "lang.hpp"
+#include "menu_flags.hpp"
 #include "menu_catalog.hpp"
 #include "script_events.hpp"
 #include "module_registry.hpp"
@@ -138,7 +140,7 @@ constexpr float FontEmFactor=1250.f/1000.f;   // Satoshi: (ascent 1010 + descent
 // editor, input fields). Sizes up to 48 px are kept per pixel, larger ones every 4 px. A size not baked yet is
 // drawn with the closest baked one, queued, and added to the atlas between two frames once the requests settle
 // (FontsRebuild, called by the renderer before NewFrame, which then recreates the font texture).
-struct FontFamily{const void* data=nullptr;int bytes=0;std::map<int,ImFont*> sizes;};
+struct FontFamily{const void* data=nullptr;int bytes=0;std::map<int,ImFont*> sizes;bool heavy=false;};
 std::map<ImFont*,FontFamily> fontFamilies;   // keyed by the family's base font (regular, bold, semibold, tiny)
 std::set<std::pair<ImFont*,int>> fontPending;double fontRequestedAt=0;std::wstring fontSizesPath;
 // Preferences and configs live in %APPDATA%\Nickel (with the scripts and schematics), so they survive updates: each
@@ -160,8 +162,33 @@ ImFont* Sized(ImFont* base,float px){auto it=fontFamilies.find(base);if(it==font
  auto hit=sizes.find(key);if(hit!=sizes.end())return hit->second;
  if(fontPending.insert({base,key}).second)fontRequestedAt=ImGui::GetTime();
  ImFont* best=base;float gap=std::fabs(base->FontSize-px);for(auto& [size,font]:sizes){const float g=std::fabs(size-px);if(g<gap){gap=g;best=font;}}return best;}
+// Languages written in another script (Cyrillic, Chinese, Japanese, Arabic): Satoshi has no such glyphs, so a Windows
+// font is merged into every text font, with exactly the characters the language table uses. The file is read once and
+// shared by every size; sizes above 44 px (large HUD text, never translated) are left without it.
+// Satoshi is baked with Latin Extended-A too (French, Polish, Turkish letters) and the usual punctuation.
+const ImWchar kLatinRanges[]={0x20,0x17F,0x2010,0x2027,0x20AC,0x20AC,0};
+HMODULE menuModule=nullptr;bool languageReload=false;std::vector<char> fallbackData[2];ImVector<ImWchar> fallbackRanges;int fallbackScript=-1;
+void LoadFallback(){const int script=lang::Info().script;if(lang::Current()==fallbackScript)return;fallbackScript=lang::Current();fallbackData[0].clear();fallbackData[1].clear();fallbackRanges.clear();if(!script)return;
+ static const wchar_t* files[5][2][2]={{{nullptr,nullptr},{nullptr,nullptr}},{{L"segoeui.ttf",L"arial.ttf"},{L"segoeuib.ttf",L"arialbd.ttf"}},{{L"msyh.ttc",L"simsun.ttc"},{L"msyhbd.ttc",L"msyh.ttc"}},{{L"YuGothM.ttc",L"msgothic.ttc"},{L"YuGothB.ttc",L"meiryob.ttc"}},{{L"segoeui.ttf",L"tahoma.ttf"},{L"segoeuib.ttf",L"tahomabd.ttf"}}};
+ wchar_t windows[MAX_PATH]{};GetWindowsDirectoryW(windows,MAX_PATH);
+ for(int weight=0;weight<2;++weight)for(int choice=0;choice<2&&fallbackData[weight].empty();++choice){const std::wstring path=std::wstring(windows)+L"\\Fonts\\"+files[script][weight][choice];
+  HANDLE file=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);if(file==INVALID_HANDLE_VALUE)continue;LARGE_INTEGER size{};
+  if(GetFileSizeEx(file,&size)&&size.QuadPart>0&&size.QuadPart<(64ll<<20)){fallbackData[weight].resize((size_t)size.QuadPart);DWORD read=0;if(!ReadFile(file,fallbackData[weight].data(),(DWORD)size.QuadPart,&read,nullptr)||read!=(DWORD)size.QuadPart)fallbackData[weight].clear();}CloseHandle(file);}
+ if(fallbackData[1].empty())fallbackData[1]=fallbackData[0];
+ ImFontGlyphRangesBuilder builder;const std::string all=lang::Characters();builder.AddText(all.c_str(),all.c_str()+all.size());builder.AddChar(0x2026);builder.BuildRanges(&fallbackRanges);}
+// The selector lists every language under its own name, whatever the current one: two more files give those few glyphs.
+std::vector<char> nameData[2];ImVector<ImWchar> nameRanges;bool nameLoaded=false;
+void LoadNames(){if(nameLoaded)return;nameLoaded=true;static const wchar_t* files[2]={L"segoeui.ttf",L"msyh.ttc"};wchar_t windows[MAX_PATH]{};GetWindowsDirectoryW(windows,MAX_PATH);
+ for(int i=0;i<2;++i){const std::wstring path=std::wstring(windows)+L"\\Fonts\\"+files[i];HANDLE file=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);if(file==INVALID_HANDLE_VALUE)continue;LARGE_INTEGER size{};
+  if(GetFileSizeEx(file,&size)&&size.QuadPart>0&&size.QuadPart<(64ll<<20)){nameData[i].resize((size_t)size.QuadPart);DWORD read=0;if(!ReadFile(file,nameData[i].data(),(DWORD)size.QuadPart,&read,nullptr)||read!=(DWORD)size.QuadPart)nameData[i].clear();}CloseHandle(file);}
+ ImFontGlyphRangesBuilder builder;for(auto& l:lang::kLanguages)builder.AddText(l.name);builder.BuildRanges(&nameRanges);}
+void MergeNames(float size){LoadNames();if(nameRanges.empty()||size>24)return;ImFontConfig config{};config.FontDataOwnedByAtlas=false;config.MergeMode=true;config.OversampleH=1;config.OversampleV=1;config.PixelSnapH=true;
+ for(auto& data:nameData)if(!data.empty())ImGui::GetIO().Fonts->AddFontFromMemoryTTF(data.data(),(int)data.size(),size,&config,nameRanges.Data);}
+void MergeFallback(float size,bool heavy){LoadFallback();MergeNames(size);auto& data=fallbackData[heavy?1:0];if(data.empty()||fallbackRanges.empty()||size>44)return;
+ ImFontConfig config{};config.FontDataOwnedByAtlas=false;config.MergeMode=true;config.OversampleH=1;config.OversampleV=1;config.PixelSnapH=true;
+ ImGui::GetIO().Fonts->AddFontFromMemoryTTF(data.data(),(int)data.size(),size,&config,fallbackRanges.Data);}
 ImFont* AddSizedFont(FontFamily& family,int key){ImFontConfig config{};config.FontDataOwnedByAtlas=false;config.OversampleH=1;config.OversampleV=1;config.PixelSnapH=true;
- ImFont* font=ImGui::GetIO().Fonts->AddFontFromMemoryTTF(const_cast<void*>(family.data),family.bytes,(float)key,&config,nullptr);if(font)family.sizes[key]=font;return font;}
+ ImFont* font=ImGui::GetIO().Fonts->AddFontFromMemoryTTF(const_cast<void*>(family.data),family.bytes,(float)key,&config,kLatinRanges);if(font){family.sizes[key]=font;MergeFallback((float)key,family.heavy);}return font;}
 void SaveFontSizes(){std::string text;for(auto& [base,family]:fontFamilies){const char* name=base==regular?"regular":base==bold?"bold":base==semibold?"semibold":"tiny";for(auto& [size,font]:family.sizes){(void)font;text+=std::string(name)+":"+std::to_string(size)+",";}}
  if(!fontSizesPath.empty())WritePrivateProfileStringW(L"fonts",L"sizes",std::wstring(text.begin(),text.end()).c_str(),fontSizesPath.c_str());}
 // Window text (ImGui widgets) at an exact size: pushes the baked font for this window; EndWindow pops it.
@@ -221,11 +248,11 @@ std::string Utf8(const std::wstring& text){if(text.empty())return {};int count=W
 float Animate(const std::string& id,float target,float dt,float speed=16){auto& value=animation[id];value+=(target-value)*(1-std::exp(-speed*dt));if(std::fabs(target-value)<.001f)value=target;return value;}
 float NavHover(const std::string& id,float target,float dt){auto& value=animation[id];value+=std::clamp(target-value,-8.f*dt,8.f*dt);return value;}
 ImU32 Rgba(int r,int g,int b,float alpha=1){return IM_COL32(r,g,b,(int)(std::clamp(alpha,0.f,1.f)*255));}
-void Label(ImDrawList* d,ImFont* font,float size,ImVec2 pos,const char* text,ImU32 color){if(font!=icons){pos.y-=size*.1f;size*=FontEmFactor;}pos.x=std::round(pos.x);pos.y=std::round(pos.y);ImFont* baked=Sized(font,size);if(font!=icons&&std::fabs(baked->FontSize-size)<1.f)size=baked->FontSize;d->AddText(baked,size,pos,color,text);}   // whole pixels + exact-size font: sharp text
-float TextWidth(ImFont* font,float size,const char* text){return Sized(font,size*FontEmFactor)->CalcTextSizeA(size*FontEmFactor,FLT_MAX,0,text).x;}
+void Label(ImDrawList* d,ImFont* font,float size,ImVec2 pos,const char* text,ImU32 color){if(font!=icons){text=lang::Visual(lang::Tr(text));pos.y-=size*.1f;size*=FontEmFactor;}pos.x=std::round(pos.x);pos.y=std::round(pos.y);ImFont* baked=Sized(font,size);if(font!=icons&&std::fabs(baked->FontSize-size)<1.f)size=baked->FontSize;d->AddText(baked,size,pos,color,text);}   // whole pixels + exact-size font: sharp text
+float TextWidth(ImFont* font,float size,const char* text){text=lang::Tr(text);return Sized(font,size*FontEmFactor)->CalcTextSizeA(size*FontEmFactor,FLT_MAX,0,text).x;}
 // Longest prefix (whole UTF-8 characters) that fits with "...", trailing spaces trimmed. Binary search over character
 // boundaries, measured in place (it was one string copy and one measure per removed byte, every frame, per card).
-std::string Fit(ImFont* font,float size,const std::string& text,float width){if(TextWidth(font,size,text.c_str())<=width)return text;const float px=size*FontEmFactor;ImFont* f=Sized(font,px);
+std::string Fit(ImFont* font,float size,const std::string& source,float width){const char* translated=lang::Tr(source.c_str());const std::string own=translated!=source.c_str()?std::string(translated):std::string();const std::string& text=own.empty()?source:own;if(TextWidth(font,size,text.c_str())<=width)return source;const float px=size*FontEmFactor;ImFont* f=Sized(font,px);
  const float dots=f->CalcTextSizeA(px,FLT_MAX,0,"...").x;std::vector<size_t> cuts;for(size_t i=0;i<=text.size();++i)if(i==text.size()||((unsigned char)text[i]&0xC0)!=0x80)cuts.push_back(i);
  size_t lo=0,hi=cuts.size()-1;while(lo<hi){const size_t mid=(lo+hi+1)/2;if(f->CalcTextSizeA(px,FLT_MAX,0,text.data(),text.data()+cuts[mid]).x+dots<=width)lo=mid;else hi=mid-1;}
  std::string cut=text.substr(0,cuts[lo]);while(!cut.empty()&&cut.back()==' ')cut.pop_back();return cut+"...";}
@@ -315,28 +342,32 @@ void ReadPreferences(){
 }
 }
 
-void InitializeMenu(HMODULE module){
- SetScriptHost(&MenuScriptHostInstance());   // before any script runs
- auto& io=ImGui::GetIO();io.IniFilename=nullptr;io.LogFilename=nullptr;
- auto& style=ImGui::GetStyle();style.WindowRounding=0;style.FrameRounding=0;style.GrabRounding=0;style.PopupRounding=0;style.ScrollbarRounding=0;   // square corners everywhere
- style.Colors[ImGuiCol_Text]=ImVec4(.95f,.95f,.96f,1);style.Colors[ImGuiCol_TextDisabled]=ImVec4(.58f,.58f,.63f,1);
- style.Colors[ImGuiCol_FrameBg]=ImVec4(.08f,.08f,.1f,1);style.Colors[ImGuiCol_FrameBgHovered]=ImVec4(.11f,.11f,.14f,1);style.Colors[ImGuiCol_FrameBgActive]=ImVec4(.14f,.14f,.17f,1);style.Colors[ImGuiCol_TextSelectedBg]=ImVec4(.91f,.35f,.06f,.4f);style.Colors[ImGuiCol_CheckMark]=ImVec4(1,.541f,.239f,1);style.Colors[ImGuiCol_SliderGrab]=ImVec4(1,.541f,.239f,1);style.Colors[ImGuiCol_SliderGrabActive]=ImVec4(.91f,.35f,.06f,1);style.Colors[ImGuiCol_Header]=ImVec4(.91f,.35f,.06f,.31f);style.Colors[ImGuiCol_HeaderHovered]=ImVec4(.91f,.35f,.06f,.5f);style.Colors[ImGuiCol_HeaderActive]=ImVec4(.91f,.35f,.06f,.7f);style.Colors[ImGuiCol_Button]=ImVec4(.91f,.35f,.06f,.4f);style.Colors[ImGuiCol_ButtonHovered]=ImVec4(.91f,.35f,.06f,.7f);style.Colors[ImGuiCol_ButtonActive]=ImVec4(.91f,.35f,.06f,1);style.Colors[ImGuiCol_NavHighlight]=ImVec4(1,.541f,.239f,1);
- style.Colors[ImGuiCol_Border]=ImVec4(.2f,.2f,.24f,.8f);style.Colors[ImGuiCol_PopupBg]=ImVec4(.06f,.06f,.08f,.99f);
- auto font=[&](int id,float size,const ImWchar* ranges=nullptr){auto resource=FindResourceW(module,MAKEINTRESOURCEW(id),RT_RCDATA);auto data=LockResource(LoadResource(module,resource));ImFontConfig config{};config.FontDataOwnedByAtlas=false;return io.Fonts->AddFontFromMemoryTTF(data,(int)SizeofResource(module,resource),size,&config,ranges);};
- regular=font(102,30);bold=font(103,36);semibold=font(105,30);
+void LoadMenuFonts(HMODULE module){auto& io=ImGui::GetIO();
+ auto font=[&](int id,float size,const ImWchar* ranges=kLatinRanges){auto resource=FindResourceW(module,MAKEINTRESOURCEW(id),RT_RCDATA);auto data=LockResource(LoadResource(module,resource));ImFontConfig config{};config.FontDataOwnedByAtlas=false;return io.Fonts->AddFontFromMemoryTTF(data,(int)SizeofResource(module,resource),size,&config,ranges);};
+ regular=font(102,30);MergeFallback(30,false);bold=font(103,36);MergeFallback(36,true);semibold=font(105,30);MergeFallback(30,false);
  // Small section captions (FEATURES, OTHER...) use a dedicated font loaded at the displayed size
  // (9 x 2732/2000 ≈ 12.3 px); downscaling a 30 px font made them blurry.
- tiny=font(105,11.3f);{ImFontConfig config{};config.OversampleH=3;config.OversampleV=3;   // icon font (theme.hpp, DrawGlyph)
+ tiny=font(105,11.3f);MergeFallback(11.3f,false);{ImFontConfig config{};config.OversampleH=3;config.OversampleV=3;   // icon font (theme.hpp, DrawGlyph)
   auto resource=FindResourceW(module,MAKEINTRESOURCEW(107),RT_RCDATA);if(resource){config.FontDataOwnedByAtlas=false;
    iconFont=io.Fonts->AddFontFromMemoryTTF(LockResource(LoadResource(module,resource)),(int)SizeofResource(module,resource),48,&config,(const ImWchar*)nicons::kIconRanges);}}io.FontDefault=regular;
  {auto data=[&](int id,FontFamily& f){auto resource=FindResourceW(module,MAKEINTRESOURCEW(id),RT_RCDATA);f.data=LockResource(LoadResource(module,resource));f.bytes=(int)SizeofResource(module,resource);};
-  data(102,fontFamilies[regular]);data(103,fontFamilies[bold]);data(105,fontFamilies[semibold]);data(105,fontFamilies[tiny]);
+  data(102,fontFamilies[regular]);data(103,fontFamilies[bold]);fontFamilies[bold].heavy=true;data(105,fontFamilies[semibold]);data(105,fontFamilies[tiny]);
   fontSizesPath=PreferencesPath(module);
   // sizes used in earlier sessions are baked at start, so the menu and the HUD are sharp from the first frame
   wchar_t saved[8192]{};GetPrivateProfileStringW(L"fonts",L"sizes",L"",saved,8192,fontSizesPath.c_str());std::wstring list=saved;size_t at=0;
   while(at<list.size()){size_t end=list.find(L',',at);if(end==std::wstring::npos)end=list.size();const std::wstring item=list.substr(at,end-at);at=end+1;const size_t colon=item.find(L':');if(colon==std::wstring::npos)continue;
    const std::wstring name=item.substr(0,colon);const int size=_wtoi(item.substr(colon+1).c_str());ImFont* base=name==L"regular"?regular:name==L"bold"?bold:name==L"semibold"?semibold:name==L"tiny"?tiny:nullptr;
    if(base&&size>=6&&size<=256&&FontKey((float)size)==size)AddSizedFont(fontFamilies[base],size);}}
+}
+void InitializeMenu(HMODULE module){
+ SetScriptHost(&MenuScriptHostInstance());   // before any script runs
+ auto& io=ImGui::GetIO();io.IniFilename=nullptr;io.LogFilename=nullptr;menuModule=module;
+ {wchar_t code[16]{};GetPrivateProfileStringW(L"menu",L"language",L"en",code,16,PreferencesPath(module).c_str());std::string narrow;for(const wchar_t* c=code;*c;++c)narrow+=(char)*c;lang::Set(module,lang::Find(narrow));}
+ auto& style=ImGui::GetStyle();style.WindowRounding=0;style.FrameRounding=0;style.GrabRounding=0;style.PopupRounding=0;style.ScrollbarRounding=0;   // square corners everywhere
+ style.Colors[ImGuiCol_Text]=ImVec4(.95f,.95f,.96f,1);style.Colors[ImGuiCol_TextDisabled]=ImVec4(.58f,.58f,.63f,1);
+ style.Colors[ImGuiCol_FrameBg]=ImVec4(.08f,.08f,.1f,1);style.Colors[ImGuiCol_FrameBgHovered]=ImVec4(.11f,.11f,.14f,1);style.Colors[ImGuiCol_FrameBgActive]=ImVec4(.14f,.14f,.17f,1);style.Colors[ImGuiCol_TextSelectedBg]=ImVec4(.91f,.35f,.06f,.4f);style.Colors[ImGuiCol_CheckMark]=ImVec4(1,.541f,.239f,1);style.Colors[ImGuiCol_SliderGrab]=ImVec4(1,.541f,.239f,1);style.Colors[ImGuiCol_SliderGrabActive]=ImVec4(.91f,.35f,.06f,1);style.Colors[ImGuiCol_Header]=ImVec4(.91f,.35f,.06f,.31f);style.Colors[ImGuiCol_HeaderHovered]=ImVec4(.91f,.35f,.06f,.5f);style.Colors[ImGuiCol_HeaderActive]=ImVec4(.91f,.35f,.06f,.7f);style.Colors[ImGuiCol_Button]=ImVec4(.91f,.35f,.06f,.4f);style.Colors[ImGuiCol_ButtonHovered]=ImVec4(.91f,.35f,.06f,.7f);style.Colors[ImGuiCol_ButtonActive]=ImVec4(.91f,.35f,.06f,1);style.Colors[ImGuiCol_NavHighlight]=ImVec4(1,.541f,.239f,1);
+ style.Colors[ImGuiCol_Border]=ImVec4(.2f,.2f,.24f,.8f);style.Colors[ImGuiCol_PopupBg]=ImVec4(.06f,.06f,.08f,.99f);
+ LoadMenuFonts(module);
  configPath=PreferencesPath(module);
  // The catalogue derives names from identifiers ("Chest Esp", "Fov"); acronyms are written in capitals.
  auto acronyms=[](std::string& name){for(const char* word:{"Esp","Fov","Fps","Ip","Hud","Tps","Xp"}){size_t n=strlen(word),at=0;while((at=name.find(word,at))!=std::string::npos){bool start=at==0||name[at-1]==' ',end=at+n==name.size()||name[at+n]==' ';if(start&&end)for(size_t i=0;i<n;++i)name[at+i]=(char)std::toupper((unsigned char)name[at+i]);at+=n;}}};
@@ -2954,7 +2985,16 @@ std::atomic<bool> vsyncDisabled{false};std::atomic<bool> streamHide{false};ImTex
 #include "menu_packs.hpp"
 // Called by the renderer before NewFrame: bakes the queued sizes once the requests have settled for 0.15 s
 // (a HUD element being resized asks for a new size every frame). Returns true when the font texture must be recreated.
-bool FontsRebuild(){if(fontPending.empty()||ImGui::GetTime()-fontRequestedAt<.15)return false;size_t total=0;for(auto& [base,family]:fontFamilies)total+=family.sizes.size();
+// The language changed: every font is loaded again with the glyphs of the new language (same sizes as before).
+void SetMenuLanguage(int index){if(index==lang::Current()||!menuModule)return;lang::Set(menuModule,index);const std::string code=lang::Info().code;
+ WritePrivateProfileStringW(L"menu",L"language",std::wstring(code.begin(),code.end()).c_str(),configPath.c_str());languageReload=true;}
+bool FontsRebuild(){
+ // a language picked in the launcher while the game runs is taken within two seconds
+ {static double checked=0;const double now=ImGui::GetTime();if(now-checked>2&&menuModule&&!configPath.empty()){checked=now;wchar_t code[16]{};GetPrivateProfileStringW(L"menu",L"language",L"",code,16,configPath.c_str());
+   if(code[0]){std::string narrow;for(const wchar_t* c=code;*c;++c)narrow+=(char)*c;const int index=lang::Find(narrow);if(index!=lang::Current()){lang::Set(menuModule,index);languageReload=true;}}}}
+ if(languageReload){languageReload=false;SaveFontSizes();auto& io=ImGui::GetIO();io.Fonts->Clear();fontFamilies.clear();fontPending.clear();regular=bold=semibold=tiny=nullptr;iconFont=nullptr;
+  LoadMenuFonts(menuModule);io.Fonts->Build();return true;}
+ if(fontPending.empty()||ImGui::GetTime()-fontRequestedAt<.15)return false;size_t total=0;for(auto& [base,family]:fontFamilies)total+=family.sizes.size();
  bool added=false;for(auto& [base,key]:fontPending){if(total>=160)break;auto& family=fontFamilies[base];if(family.sizes.count(key)||!family.data)continue;if(AddSizedFont(family,key)){++total;added=true;}}
  fontPending.clear();if(!added)return false;ImGui::GetIO().Fonts->Build();SaveFontSizes();return true;}
 void DrawMenu(float opacity,ImTextureID logo){
@@ -3019,8 +3059,12 @@ void DrawMenu(float opacity,ImTextureID logo){
  // (32 u at the default height); OTHER sits at the bottom of the column when there is room, and in a short menu the pitch
  // shrinks so that every entry stays inside the column.
  const int entries=12,others=entries-8;
- const float pitch=std::clamp((menuH-194.f)/entries,19.f,32.f),entryH=pitch-2,publicCaption=106+6*pitch+16,publicTop=publicCaption+18;
- const float otherTop=std::max(menuH-26-others*pitch,publicTop+2*pitch+16+18);
+ const float pitch=std::clamp((menuH-228.f)/entries,18.f,32.f),entryH=pitch-2,publicCaption=106+6*pitch+16,publicTop=publicCaption+18;
+ const float otherTop=std::max(menuH-60-others*pitch,publicTop+2*pitch+16+18);
+ // The language selector is the last row of the column (flag, the language's own name); opened, the list of languages
+ // takes the place of the page entries until one is picked.
+ static bool languageOpen=false;
+ if(!languageOpen){
  Label(d,semibold,10.5f*s,P(28,88),"FEATURES",Rgba(120,120,132,opacity));Label(d,semibold,10.5f*s,P(28,publicCaption),"PUBLIC",Rgba(120,120,132,opacity));Label(d,semibold,10.5f*s,P(28,otherTop-18),"OTHER",Rgba(120,120,132,opacity));
  static const int order[12]={0,1,2,3,4,5,11,12,6,7,8,9};
  for(int n=0;n<entries;++n){const int i=order[n];
@@ -3030,10 +3074,20 @@ void DrawMenu(float opacity,ImTextureID logo){
   if(PublicTab(i)&&Public().page&&Public().page->AnyUpdate(PublicKindOf(i)))d->AddCircleFilled(P(210,y+entryH/2),2.5f*s,Acc(opacity));   // an installed item of this kind has an update
   if(Hit(id.c_str(),P(16,y),ImVec2(212*s,pitch*s))){tab=i;if(i<6)category=i;selected=-1;listening=-1;search[0]=0;}
  }
+ }else{Label(d,semibold,10.5f*s,P(28,88),"LANGUAGE",Rgba(120,120,132,opacity));const float rowPitch=std::clamp((menuH-52-106)/lang::kCount,17.f,28.f),rowH=rowPitch-2,flagH=std::min(14.f,rowH-4),flagW=flagH*1.5f;
+  for(int i=0;i<lang::kCount;++i){const float y=106+i*rowPitch;const bool active=i==lang::Current();const std::string id="lang"+std::to_string(i);const float hover=NavHover(id,Hover(P(16,y),ImVec2(212*s,rowPitch*s))?1:0,io.DeltaTime);
+   if(active)d->AddRectFilled(P(16,y),P(228,y+rowH),Rgba(20,20,27,opacity),0);else if(hover>.001f)d->AddRectFilled(P(16,y),P(228,y+rowH),Rgba(15,15,20,hover*opacity),0);
+   DrawFlag(d,i,P(27,y+(rowH-flagH)/2),P(27+flagW,y+(rowH+flagH)/2),opacity);Label(d,semibold,13.f*s,P(27+flagW+10,y+(rowH-15.5f)/2),lang::kLanguages[i].name,active?Rgba(255,255,255,opacity):Rgba(148,148,160,opacity));
+   if(active)d->AddCircleFilled(P(212,y+rowH/2),2.5f*s,Acc(opacity));
+   if(Hit(id.c_str(),P(16,y),ImVec2(212*s,rowPitch*s))){SetMenuLanguage(i);languageOpen=false;}}}
+ {const float y=menuH-42,rowH=30;const float hover=NavHover("langrow",Hover(P(16,y),ImVec2(212*s,rowH*s))?1:0,io.DeltaTime);d->AddRectFilled(P(16,y),P(228,y+rowH),Rgba(languageOpen?20:15,languageOpen?20:15,languageOpen?27:20,(languageOpen?1.f:.55f+.45f*hover)*opacity),0);d->AddRect(P(16,y),P(228,y+rowH),Rgba(26,26,33,opacity),0);
+  DrawFlag(d,lang::Current(),P(27,y+8),P(48,y+22),opacity);Label(d,semibold,13.f*s,P(58,y+7),lang::Info().name,Rgba(220,220,228,opacity));
+  const ImVec2 c=P(212,y+rowH/2);const float a=3.5f*s,flip=languageOpen?-1.f:1.f;d->AddTriangleFilled(ImVec2(c.x-a,c.y+a*.5f*flip),ImVec2(c.x+a,c.y+a*.5f*flip),ImVec2(c.x,c.y-a*.6f*flip),Rgba(148,148,160,opacity));
+  if(Hit("langrow",P(16,y),ImVec2(212*s,rowH*s)))languageOpen=!languageOpen;}
  // ---- right side: animated theme background, a header on top and a floating panel (#0F0F14, radius 20, border #1A1A21)
  // Compact header on every page: "Nickel / <page>" in small type at the height of the search field (module pages add
 // the module count next to it and the enabled count left of the search field), so the panel starts right below.
-const bool modulesTab=tab<6;const float panelTop=64.f;const std::string crumb=std::string("Nickel  /  ")+(PublicTab(tab)?"Public  /  ":"")+(modulesTab&&search[0]?"Search":names[tab]);
+const bool modulesTab=tab<6;const float panelTop=64.f;const std::string crumb=std::string("Nickel  /  ")+(PublicTab(tab)?std::string(lang::Tr("Public"))+"  /  ":std::string())+lang::Tr(modulesTab&&search[0]?"Search":names[tab]);
  Label(d,regular,12.5f*s,P(266,31),crumb.c_str(),Rgba(255,255,255,.8f*opacity));const float crumbEnd=266+TextWidth(regular,12.5f,crumb.c_str());
  d->AddRectFilled(P(254,panelTop),P(menuW-12,menuH-12),Rgba(15,15,20,.97f*opacity),0);d->AddRect(P(254,panelTop),P(menuW-12,menuH-12),Rgba(26,26,33,opacity),0);
  // "Edit layout" opens the HUD layout editor. It sits 8 u left of the search field at the same height;
@@ -3048,16 +3102,16 @@ const bool modulesTab=tab<6;const float panelTop=64.f;const std::string crumb=st
  if(tab<6){
   // search field spans x 748..990, magnifier on the left, text from x = 785
   ImGui::SetCursorScreenPos(P(menuW-264,20));ImGui::SetNextItemWidth(242*s);ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding,0);ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,ImVec2(37*s,8.75f*s));ImGui::PushStyleColor(ImGuiCol_FrameBg,ImVec4(15/255.f,15/255.f,20/255.f,.96f));ImGui::PushStyleColor(ImGuiCol_FrameBgHovered,ImVec4(20/255.f,20/255.f,27/255.f,.97f));ImGui::PushStyleColor(ImGuiCol_FrameBgActive,ImVec4(20/255.f,20/255.f,27/255.f,.98f));
-  ImGui::InputTextWithHint("##Search","Search modules",search,sizeof(search));ImGui::PopStyleColor(3);ImGui::PopStyleVar(2);
+  ImGui::InputTextWithHint("##Search",lang::Visual(lang::Tr("Search modules")),search,sizeof(search));ImGui::PopStyleColor(3);ImGui::PopStyleVar(2);
   if(!DrawGlyph(d,nicons::k_search,P(menuW-251,34),15*s,Rgba(130,130,142,opacity))){d->AddCircle(P(menuW-245.5f,39.5f),5*s,Rgba(130,130,142,opacity),0,1.5f*s);d->AddLine(P(menuW-241.8f,43.2f),P(menuW-238,47),Rgba(130,130,142,opacity),1.5f*s);}
   std::vector<int> list;std::string query=search;std::transform(query.begin(),query.end(),query.begin(),[](unsigned char c){return (char)std::tolower(c);});
   // search: case-insensitive substring match on the module NAME only
   for(int i=0;i<(int)modules.size();++i){auto& m=modules[i];auto hay=m.name;std::transform(hay.begin(),hay.end(),hay.begin(),[](unsigned char c){return (char)std::tolower(c);});if(!m.category.empty()&&(query.empty()?m.category==names[category]:hay.find(query)!=std::string::npos))list.push_back(i);}
   // Card order follows the catalogue (tools/build_native_catalog.py) and also applies to search results.
   // Subtitle on the background: module count, with the enabled count in a highlight (white box, accent text).
-  {int on=0;for(int i:list)if(modules[i].enabled)++on;const std::string count=std::string("  \xc2\xb7  ")+std::to_string(list.size())+(list.size()==1?" module":" modules");
+  {int on=0;for(int i:list)if(modules[i].enabled)++on;const std::string count=std::string("  \xc2\xb7  ")+std::to_string(list.size())+" "+lang::Tr(list.size()==1?"module":"modules");
    Label(d,regular,12.5f*s,P(crumbEnd,31),count.c_str(),Rgba(255,255,255,.8f*opacity));
-   const std::string mark=std::to_string(on)+" enabled";const float w=TextWidth(semibold,12.5f,mark.c_str())+12,x=menuW-264-10-w-(tab==5?(52*242.f/210.f+TextWidth(semibold,15,"Edit layout")):0.f);   // left of the search field (HUD: left of "Edit layout")
+   const std::string mark=std::to_string(on)+" "+lang::Tr("enabled");const float w=TextWidth(semibold,12.5f,mark.c_str())+12,x=menuW-264-10-w-(tab==5?(52*242.f/210.f+TextWidth(semibold,15,"Edit layout")):0.f);   // left of the search field (HUD: left of "Edit layout")
    d->AddRectFilled(P(x,29),P(x+w,48),Rgba(255,255,255,opacity));Label(d,semibold,12.5f*s,P(x+6,31),mark.c_str(),AccDeep(opacity));}
   // modules as list rows in two columns: 34 u initial badge, name, description, keybind, toggle;
   // #1A1A21 rule between rows, #14141B hover with radius 12, selection = accent bar on the left

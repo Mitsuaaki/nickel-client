@@ -58,6 +58,7 @@ public partial class MainWindow : Window
   this.review = review;
   if (!review) Updater.Cleanup();
   Themes.Index = Math.Clamp(preferences.Theme, 0, Themes.All.Length - 1);
+  Lang.Load(!review);
   InitializeComponent();
   BuildBackdrop();
   BuildSidebar();
@@ -94,10 +95,10 @@ public partial class MainWindow : Window
  private static readonly FontWeight Regular = FontWeights.Normal, Medium = FontWeights.Medium, SemiBold = FontWeights.SemiBold, Bold = FontWeights.Bold;
 
  private static RmlText T(string value, double dp, FontWeight weight, string color)
-  => new(value, dp, weight, B(color)) { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
+  => new(Lang.T(value), dp, weight, B(color)) { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
  private static TextBlock Wrapped(double dp, FontWeight weight, string color, double lineHeight)
  {
-  var text = new TextBlock
+  var text = new Txt
   {
    FontSize = dp, FontWeight = weight, Foreground = B(color), TextWrapping = TextWrapping.Wrap,
    LineHeight = dp * lineHeight, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, VerticalAlignment = VerticalAlignment.Top,
@@ -197,8 +198,55 @@ public partial class MainWindow : Window
   status.Children.Add(line);
   var sub = Wrapped(11.5, Regular, "#787884", 1.3); sub.Text = "Bedrock " + GameBuilds.SupportedVersions; sub.Margin = new Thickness(16, 3, 0, 0); status.Children.Add(sub);
   layer.Children.Add(At(new Border { Width = SidebarWidth - 24, Padding = new Thickness(12, 11, 12, 11), CornerRadius = new CornerRadius(0), Background = B("#0f0f14"), Child = status }, 12, WindowHeight - 76));
+  layer.Children.Add(At(LanguageButton(), 12, WindowHeight - 76 - 44));
   Panel.SetZIndex(layer, 1);
   Root.Children.Add(layer);
+ }
+
+ // Language selector: the flag and the language's own name above the status card; a click opens the list of
+ // languages over the sidebar. Picking one saves it for the in-game menu too and builds the window again.
+ private static Image Flag(string code) { var image = new Image { Source = Frozen(new BitmapImage(new Uri("pack://application:,,,/Assets/Flags/" + code + ".png"))), Width = 21, Height = 14, Stretch = Stretch.Fill, VerticalAlignment = VerticalAlignment.Center }; RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality); return image; }
+ private static TextBlock LanguageName(string name, string color) => new() { Text = name, FontFamily = new FontFamily("Segoe UI"), FontSize = 12.5, FontWeight = Medium, Foreground = B(color), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+ private Border LanguageButton()
+ {
+  var surface = B("#0f0f14");
+  var row = new DockPanel { Margin = new Thickness(12, 0, 12, 0) };
+  var arrow = new Shapes.Path { Data = Geometry.Parse("M 0 5 L 4 0 L 8 5"), Stroke = B("#9494a0"), StrokeThickness = 1.5, VerticalAlignment = VerticalAlignment.Center };
+  DockPanel.SetDock(arrow, Dock.Right); row.Children.Add(arrow);
+  var flag = Flag(Lang.Code); DockPanel.SetDock(flag, Dock.Left); row.Children.Add(flag);
+  row.Children.Add(LanguageName(Lang.All[Lang.Index].Name, "#ffffff"));
+  var button = new Border { Width = SidebarWidth - 24, Height = 36, Background = surface, Child = row, Cursor = Cursors.Hand, ToolTip = Lang.T("Language") };
+  button.MouseEnter += (_, _) => Fade(surface, "#17171d", .15); button.MouseLeave += (_, _) => Fade(surface, "#0f0f14", .15);
+  OnClick(button, ShowLanguages);
+  return button;
+ }
+ private void ShowLanguages()
+ {
+  var layer = new Grid { Background = B("#00000001") }; Panel.SetZIndex(layer, 8);
+  var list = new StackPanel();
+  var card = new Border { Width = SidebarWidth - 24, Background = B("#0f0f14"), BorderBrush = B("#2d2d39"), BorderThickness = new Thickness(1), Padding = new Thickness(0, 4, 0, 4), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(12, 0, 0, 76 + 44 + 4), Child = list };
+  void Close() => Root.Children.Remove(layer);
+  for (var i = 0; i < Lang.All.Length; i++)
+  {
+   var index = i; var active = i == Lang.Index; var surface = B(active ? "#17171d" : "#17171d00");
+   var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 12, 0) };
+   row.Children.Add(Flag(Lang.All[i].Code)); row.Children.Add(LanguageName(Lang.All[i].Name, active ? "#ffffff" : "#b4b4be"));
+   var item = new Border { Height = 30, Background = surface, Child = row, Cursor = Cursors.Hand };
+   if (!active) { item.MouseEnter += (_, _) => Fade(surface, "#17171d", .12); item.MouseLeave += (_, _) => Fade(surface, "#17171d00", .12); }
+   OnClick(item, () => { Close(); if (index != Lang.Index) { Lang.Set(index, !review); Rebuild(); } });
+   list.Children.Add(item);
+  }
+  layer.Children.Add(card);
+  layer.MouseLeftButtonUp += (_, _) => Close();
+  Root.Children.Add(layer);
+ }
+ /// <summary>Builds every part of the window again (after a language change); the loading state is kept.</summary>
+ private void Rebuild()
+ {
+  var current = page == "" ? "Home" : page;
+  Root.Children.Clear(); navigation.Clear(); pages.Clear(); swatches.Clear(); switches.Clear(); highlightInk = null; page = ""; listeningKey = false;
+  BuildBackdrop(); BuildSidebar(); BuildPages(); BuildWindowControls();
+  Navigate(current, false); Refresh();
  }
 
  private Border NavButton(string name, string icon)
@@ -258,7 +306,7 @@ public partial class MainWindow : Window
  private Grid Header(string crumb, string title, string lead, string mark, out TextBlock markText)
  {
   var grid = new Grid();
-  grid.Children.Add(At(T("Nickel  /  " + crumb, 12, Regular, "#ffffffbf"), 32, 28));
+  grid.Children.Add(At(T("Nickel  /  " + Lang.T(crumb), 12, Regular, "#ffffffbf"), 32, 28));
   grid.Children.Add(At(T(title, 34, SemiBold, "#ffffff"), 30, 44));
   var line = new StackPanel { Orientation = Orientation.Horizontal };
   var leadText = Wrapped(14, Regular, "#ffffffd9", 1.3); leadText.Text = lead; line.Children.Add(leadText);
@@ -313,14 +361,14 @@ public partial class MainWindow : Window
   if (facts.Children[2] is StackPanel keyFact)
   {
    var keyValue = Wrapped(13.5, Medium, "#ffffff", 1.2); keyValue.Margin = new Thickness(0, 4, 0, 0); keyFact.Children.RemoveAt(1); keyFact.Children.Add(keyValue);
-   menuKeyValue = keyValue; keyFact.Cursor = Cursors.Hand; keyFact.Background = Brushes.Transparent; keyFact.ToolTip = "Click to change the key that opens the menu";
-   keyValue.Text = SharedPreferences.MenuKey.Name + "  ·  change";
+   menuKeyValue = keyValue; keyFact.Cursor = Cursors.Hand; keyFact.Background = Brushes.Transparent; keyFact.ToolTip = Lang.T("Click to change the key that opens the menu");
+   keyValue.Text = SharedPreferences.MenuKey.Name + "  ·  " + Lang.T("change");
    keyFact.MouseLeftButtonUp += (_, e) => { e.Handled = true; listeningKey = true; keyValue.Text = "Press a key…"; keyValue.Foreground = B(Accent); Focus(); };
   }
   var floating = Panel_(0, panel); floating.VerticalAlignment = VerticalAlignment.Bottom;
   home.Children.Add(floating);
   // Discord card just above the Load panel (a notice, when there is one, goes between the two): logo, invitation and the server's member count (ShowDiscordMembersAsync); a click opens the invite.
-  var discord = new Border { HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 9, 16, 9), CornerRadius = new CornerRadius(0), Background = B("#0d0d0fe0"), Cursor = Cursors.Hand, ToolTip = "Open the Nickel Discord server" };
+  var discord = new Border { HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 9, 16, 9), CornerRadius = new CornerRadius(0), Background = B("#0d0d0fe0"), Cursor = Cursors.Hand, ToolTip = Lang.T("Open the Nickel Discord server") };
   var discordRow = new StackPanel { Orientation = Orientation.Horizontal };
   discordRow.Children.Add(new Border { Width = 36, Height = 36, CornerRadius = new CornerRadius(0), Background = B("#5865f2"), Child = Icon("discord", 20, B("#ffffff")) });
   var discordWords = new StackPanel { Margin = new Thickness(11, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -352,9 +400,9 @@ public partial class MainWindow : Window
    using var document = System.Text.Json.JsonDocument.Parse(await client.GetStringAsync($"https://discord.com/api/v10/invites/{code}?with_counts=true"));
    var root = document.RootElement; var culture = System.Globalization.CultureInfo.InvariantCulture;
    if (!root.TryGetProperty("approximate_member_count", out var members) || !members.TryGetInt32(out var count) || count <= 0) return;
-   var text = count.ToString("N0", culture) + (count == 1 ? " member" : " members");
-   if (root.TryGetProperty("approximate_presence_count", out var present) && present.TryGetInt32(out var online) && online > 0) text += "  ·  " + online.ToString("N0", culture) + " online";
-   discordMembers.Text = text + "  ·  join us and support the project";
+   var text = Lang.F(count == 1 ? "{0} member" : "{0} members", count.ToString("N0", culture));
+   if (root.TryGetProperty("approximate_presence_count", out var present) && present.TryGetInt32(out var online) && online > 0) text += "  ·  " + Lang.F("{0} online", online.ToString("N0", culture));
+   discordMembers.Text = text + "  ·  " + Lang.T("join us and support the project");
   }
   catch { }
  }
@@ -387,7 +435,7 @@ public partial class MainWindow : Window
  {
   var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(18, sectionNumber == 0 ? 16 : 18, 18, 6) };
   var number = T($"{++sectionNumber:00} ·", 11, SemiBold, Accent); row.Children.Add(number);
-  var text = T(label.ToUpperInvariant(), 11, Medium, "#787884"); text.Margin = new Thickness(6, 0, 0, 0); row.Children.Add(text);
+  var text = T(Lang.T(label).ToUpperInvariant(), 11, Medium, "#787884"); text.Margin = new Thickness(6, 0, 0, 0); row.Children.Add(text);
   return row;
  }
  private static Border Row(string title, string description, FrameworkElement? control, bool last = false)
@@ -429,7 +477,7 @@ public partial class MainWindow : Window
   var actions = new StackPanel { Orientation = Orientation.Horizontal };
   actions.Children.Add(UpdateButton());
   var data = ActionButton("Data folder", "folder", () => { var folder = System.IO.Path.Combine(AppContext.BaseDirectory, "data"); Directory.CreateDirectory(folder); OpenLink(folder); }); data.Margin = new Thickness(8, 0, 0, 0); actions.Children.Add(data);
-  list.Children.Add(Row($"Launcher {Updater.Version}", "Updates come from nickelclient.com.", actions));
+  list.Children.Add(Row(Lang.F("Launcher {0}", Updater.Version), "Updates come from nickelclient.com.", actions));
   var about = new StackPanel { Orientation = Orientation.Horizontal };
   about.Children.Add(ActionButton("GitHub", "github", () => OpenLink(GitHubUrl))); var join = ActionButton("Discord", "discord", () => OpenLink(DiscordUrl)); join.Margin = new Thickness(8, 0, 0, 0); about.Children.Add(join);
   list.Children.Add(Row("Community", "Source code, news and help.", about, true));
@@ -497,11 +545,11 @@ public partial class MainWindow : Window
     {
      label.Text = "Checking...";
      found = await Updater.LatestAsync(lifetime.Token);
-     if (found == null) { label.Text = $"Up to date ({Updater.Version})"; return; }
-     label.Text = $"Update to {found.Tag.TrimStart('v', 'V')}"; button.BorderBrush = B(Accent); return;
+     if (found == null) { label.Text = Lang.F("Up to date ({0})", Updater.Version); return; }
+     label.Text = Lang.F("Update to {0}", found.Tag.TrimStart('v', 'V')); button.BorderBrush = B(Accent); return;
     }
     label.Text = "Downloading...";
-    await Updater.InstallAsync(found, percent => Dispatcher.Invoke(() => label.Text = $"Downloading {percent} %"), lifetime.Token, start: false);
+    await Updater.InstallAsync(found, percent => Dispatcher.Invoke(() => label.Text = Lang.F("Downloading {0} %", percent)), lifetime.Token, start: false);
     installed = true; label.Text = "Restart to finish"; button.BorderBrush = B(Accent);
    }
    catch (OperationCanceledException) { }
@@ -556,7 +604,7 @@ public partial class MainWindow : Window
   top.Children.Add(T("NEW UPDATE", 11.5, Bold, Accent)); body.Children.Add(top);
   var title = Wrapped(21, SemiBold, "#ffffff", 1.25); title.Text = "New update available"; title.Margin = new Thickness(0, 12, 0, 0); body.Children.Add(title);
   var text = Wrapped(13, Regular, "#a0a0ab", 1.45); text.Margin = new Thickness(0, 8, 0, 0);
-  text.Text = $"Nickel {version} is out (you have {Updater.Version}). Update now to get the latest fixes and features; the launcher restarts by itself.";
+  text.Text = Lang.F("Nickel {0} is out (you have {1}). Update now to get the latest fixes and features; the launcher restarts by itself.", version, Updater.Version);
   body.Children.Add(text);
   var error = Wrapped(12, Regular, "#f6a0ab", 1.35); error.Margin = new Thickness(0, 10, 0, 0); error.Visibility = Visibility.Collapsed; body.Children.Add(error);
   var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 20, 0, 0) };
@@ -582,7 +630,7 @@ public partial class MainWindow : Window
    try
    {
     updateLabel.Text = "Downloading...";
-    await Updater.InstallAsync(release, percent => Dispatcher.Invoke(() => updateLabel.Text = $"Downloading {percent} %"), lifetime.Token, start: true);
+    await Updater.InstallAsync(release, percent => Dispatcher.Invoke(() => updateLabel.Text = Lang.F("Downloading {0} %", percent)), lifetime.Token, start: true);
     Close();   // the new version is starting
    }
    catch (OperationCanceledException) { working = false; }
@@ -685,13 +733,13 @@ public partial class MainWindow : Window
  private string gameWarning = "";   // shown under Load while loaded when the overlay keeps game features off
  private void FinishLoaded()
  {
-  loaded = true; failed = false; message = $"Press {SharedPreferences.MenuKey.Name} in Minecraft to open the menu.";
+  loaded = true; failed = false; message = Lang.F("Press {0} in Minecraft to open the menu.", SharedPreferences.MenuKey.Name);
   var status = connection != null ? NativeLoader.GameStatus(connection.Pid) : null;
-  gameWarning = status is { On: false } ? $"Nickel is loaded, but its game modules are off: {status.Detail}. The menu, HUD and scripts work." : "";
+  gameWarning = status is { On: false } ? Lang.F("Nickel is loaded, but its game modules are off: {0}. The menu, HUD and scripts work.", status.Detail) : "";
   Refresh(); if (preferences.CloseAfterLoading && gameWarning == "") Close();
  }
  private TextBlock? menuKeyValue, loadDescription; private bool listeningKey;
- private void ShowMenuKey() { if (loadDescription != null) loadDescription.Text = $"Injects Nickel into the running game. Press {SharedPreferences.MenuKey.Name} in game to open the menu."; }
+ private void ShowMenuKey() { if (loadDescription != null) loadDescription.Text = Lang.F("Injects Nickel into the running game. Press {0} in game to open the menu.", SharedPreferences.MenuKey.Name); }
  protected override void OnPreviewKeyDown(KeyEventArgs e)
  {
   if (!listeningKey || menuKeyValue == null) { base.OnPreviewKeyDown(e); return; }
@@ -703,7 +751,7 @@ public partial class MainWindow : Window
    var picked = SharedPreferences.Describe(key);
    if (picked.Code > 0) SharedPreferences.MenuKey = picked;
   }
-  menuKeyValue.Text = SharedPreferences.MenuKey.Name + "  ·  change"; menuKeyValue.Foreground = B("#ffffff"); ShowMenuKey();
+  menuKeyValue.Text = SharedPreferences.MenuKey.Name + "  ·  " + Lang.T("change"); menuKeyValue.Foreground = B("#ffffff"); ShowMenuKey();
  }
  private async void Load_Click(object sender, RoutedEventArgs e)
  {
@@ -739,7 +787,7 @@ public partial class MainWindow : Window
   var error = await MonitorTick.Run(MonitorOnce);
   polling = false;
   if (closed) return;
-  var text = error == null ? "" : "Nickel could not check for Minecraft (" + error.Message + "). Retrying.";
+  var text = error == null ? "" : Lang.F("Nickel could not check for Minecraft ({0}). Retrying.", error.Message);
   if (text != monitorError) { monitorError = text; Refresh(); }   // shown under Load while nothing is loading (Refresh)
  }
  private async Task MonitorOnce()

@@ -362,7 +362,8 @@ std::string ShortAgo(std::string text) {
 }
 
 // Up to `maxLines` lines of `text` within `width`, the last one cut with "...".
-std::vector<std::string> WrapText(ImFont* font, float size, const std::string& text, float width, int maxLines) {
+std::vector<std::string> WrapText(ImFont* font, float size, const std::string& source, float width, int maxLines) {
+    const std::string text = lang::Tr(source); // lines are cut from the translated text
     std::vector<std::string> lines;
     std::string line;
     size_t at = 0;
