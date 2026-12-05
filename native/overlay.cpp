@@ -201,14 +201,14 @@ ImTextureID RequestBlur(ImDrawList* list){
 }
 #include "post_process.hpp"
 // ---- Dynamic HUD images (Target HUD head, Spotify Manager cover, MiniMap terrain): RGBA pixels supplied by the
-// menu and uploaded to our own textures. DX12 uses heap descriptors 8 to 12 and 15. Creating a slot or changing its size
+// menu and uploaded to our own textures. DX12 uses heap descriptors 8 to 12, 15 and 16. Creating a slot or changing its size
 // waits on the queue (rare); a same-size update only stores a CPU copy and the copy is recorded into the frame's own
 // command list by RecordUploads (no extra submission, no GPU wait). Released by CleanupRenderer.
 struct DynamicImage{ComPtr<ID3D11ShaderResourceView> view11;ComPtr<ID3D12Resource> texture12,upload12;int width=0,height=0;ImTextureID id=0;
- std::vector<unsigned char> cpu;bool pending=false,recorded=false;UINT64 uploadFence=0;D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};UINT64 bytes=0;};DynamicImage* dynamicImages=new DynamicImage[6];
-ImTextureID GetImage(int slot){return slot>=0&&slot<6?dynamicImages[slot].id:0;}
+ std::vector<unsigned char> cpu;bool pending=false,recorded=false;UINT64 uploadFence=0;D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};UINT64 bytes=0;};DynamicImage* dynamicImages=new DynamicImage[7];
+ImTextureID GetImage(int slot){return slot>=0&&slot<7?dynamicImages[slot].id:0;}
 ImTextureID UpdateImage(int slot,const unsigned char* rgba,int w,int h){
-if(slot<0||slot>5||!rgba||w<1||h<1||w>2048||h>2048)return 0;auto& image=dynamicImages[slot];
+if(slot<0||slot>6||!rgba||w<1||h<1||w>2048||h>2048)return 0;auto& image=dynamicImages[slot];
  if(backend==Backend::DX11){
   if(image.view11&&image.width==w&&image.height==h){ComPtr<ID3D11Resource> resource;image.view11->GetResource(&resource);context11->UpdateSubresource(resource.Get(),0,nullptr,rgba,w*4,0);return image.id;}
   D3D11_TEXTURE2D_DESC desc{};desc.Width=w;desc.Height=h;desc.MipLevels=1;desc.ArraySize=1;desc.Format=DXGI_FORMAT_R8G8B8A8_UNORM;desc.SampleDesc.Count=1;desc.BindFlags=D3D11_BIND_SHADER_RESOURCE;D3D11_SUBRESOURCE_DATA data{};data.pSysMem=rgba;data.SysMemPitch=w*4;
@@ -226,7 +226,7 @@ if(slot<0||slot>5||!rgba||w<1||h<1||w>2048||h>2048)return 0;auto& image=dynamicI
  D3D12_TEXTURE_COPY_LOCATION from{};from.pResource=upload.Get();from.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;from.PlacedFootprint=footprint;D3D12_TEXTURE_COPY_LOCATION to{};to.pResource=fresh.Get();to.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;command->CopyTextureRegion(&to,0,0,0,&from,nullptr);
  D3D12_RESOURCE_BARRIER barrier{};barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;barrier.Transition.pResource=fresh.Get();barrier.Transition.StateBefore=D3D12_RESOURCE_STATE_COPY_DEST;barrier.Transition.StateAfter=D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;barrier.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;command->ResourceBarrier(1,&barrier);command->Close();
  ID3D12CommandList* lists[]={command.Get()};queue12->ExecuteCommandLists(1,lists);if(!Flush12())return 0;
- auto cpu=srvHeap->GetCPUDescriptorHandleForHeapStart();auto gpu=srvHeap->GetGPUDescriptorHandleForHeapStart();const auto increment=device12->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);const int descriptor=slot<5?8+slot:15;cpu.ptr+=(SIZE_T)increment*descriptor;gpu.ptr+=(UINT64)increment*descriptor;
+ auto cpu=srvHeap->GetCPUDescriptorHandleForHeapStart();auto gpu=srvHeap->GetGPUDescriptorHandleForHeapStart();const auto increment=device12->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);const int descriptor=slot<5?8+slot:slot==5?15:16;cpu.ptr+=(SIZE_T)increment*descriptor;gpu.ptr+=(UINT64)increment*descriptor;
  D3D12_SHADER_RESOURCE_VIEW_DESC view{};view.Format=texture.Format;view.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;view.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;view.Texture2D.MipLevels=1;device12->CreateShaderResourceView(fresh.Get(),&view,cpu);
  image.texture12=fresh;image.upload12.Reset();image.cpu.clear();image.pending=false;image.recorded=false;image.uploadFence=0;image.footprint=footprint;image.bytes=bytes;image.width=w;image.height=h;image.id=(ImTextureID)gpu.ptr;return image.id;
 }
@@ -234,8 +234,8 @@ if(slot<0||slot>5||!rgba||w<1||h<1||w>2048||h>2048)return 0;auto& image=dynamicI
 // the textures are valid when sampled). The slot's upload buffer is persistent and only rewritten once the fence of its
 // previous copy has passed. Slots stay pending until StampUploads confirms the list was submitted.
 void RecordUploads(){
- D3D12_RESOURCE_BARRIER toCopy[6]{},toRead[6]{};int slots[6]{};UINT count=0;
- for(int i=0;i<6;++i){auto& image=dynamicImages[i];image.recorded=false;if(!image.pending||!image.texture12||image.cpu.size()<(size_t)image.width*image.height*4)continue;
+ D3D12_RESOURCE_BARRIER toCopy[6]{},toRead[7]{};int slots[7]{};UINT count=0;
+ for(int i=0;i<7;++i){auto& image=dynamicImages[i];image.recorded=false;if(!image.pending||!image.texture12||image.cpu.size()<(size_t)image.width*image.height*4)continue;
   if(!FenceWait(image.uploadFence))continue;
   if(!image.upload12){D3D12_HEAP_PROPERTIES heap{};heap.Type=D3D12_HEAP_TYPE_UPLOAD;D3D12_RESOURCE_DESC buffer{};buffer.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;buffer.Width=image.bytes;buffer.Height=1;buffer.DepthOrArraySize=1;buffer.MipLevels=1;buffer.SampleDesc.Count=1;buffer.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
    if(FAILED(device12->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&buffer,D3D12_RESOURCE_STATE_GENERIC_READ,nullptr,IID_PPV_ARGS(&image.upload12)))){image.upload12.Reset();image.pending=false;continue;}}
@@ -248,9 +248,9 @@ void RecordUploads(){
  l->ResourceBarrier(count,toRead);
 }
 // After the list that carried the recorded copies was submitted: the slots are up to date and their upload buffers are busy until `fence`.
-void StampUploads(UINT64 fence){for(int i=0;i<6;++i){auto& image=dynamicImages[i];if(image.recorded){image.recorded=false;image.pending=false;image.uploadFence=fence;}}}
+void StampUploads(UINT64 fence){for(int i=0;i<7;++i){auto& image=dynamicImages[i];if(image.recorded){image.recorded=false;image.pending=false;image.uploadFence=fence;}}}
 void CleanupRenderer(){
- ReleaseBlur();ReleaseMotion();for(int i=0;i<6;++i)dynamicImages[i]=DynamicImage{};currentFrame=nullptr;backendFrames=0;
+ ReleaseBlur();ReleaseMotion();for(int i=0;i<7;++i)dynamicImages[i]=DynamicImage{};currentFrame=nullptr;backendFrames=0;
  rendererReady=false;if(readyEvent)ResetEvent(readyEvent);if(context){ImGui::SetCurrentContext(context);overlay::CloseMenu(gameWindow);if(ImGui::GetIO().BackendRendererUserData){if(backend==Backend::DX11)ImGui_ImplDX11_Shutdown();if(backend==Backend::DX12)ImGui_ImplDX12_Shutdown();}ImGui_ImplWin32_Shutdown();ImGui::DestroyContext(context);context=nullptr;}
  if(gameWindow&&previousProc&&IsWindow(gameWindow))SetWindowLongPtrW(gameWindow,GWLP_WNDPROC,(LONG_PTR)previousProc);previousProc=nullptr;gameWindow=nullptr;
  target11.Reset();image11.Reset();context11.Reset();device11.Reset();frames.clear();rtvHeap.Reset();srvHeap.Reset();list12.Reset();image12.Reset();fence12.Reset();queue12.Reset();device12.Reset();if(fenceEvent){CloseHandle(fenceEvent);fenceEvent=nullptr;}backend=Backend::None;logo=0;activeSwap=nullptr;
@@ -282,7 +282,7 @@ bool Initialize(IDXGISwapChain* swap){
    // Hooking ExecuteCommandLists alone is not enough on Minecraft 1.26.62.01: no queue is ever observed there.
    if(SUCCEEDED(swap->GetDevice(IID_PPV_ARGS(&own)))&&own&&own->GetDesc().Type==D3D12_COMMAND_LIST_TYPE_DIRECT&&SUCCEEDED(own->GetDevice(IID_PPV_ARGS(&ownDevice)))&&ownDevice.Get()==device12.Get()){queue12=own;if(!(reportedReasons.fetch_or(1u<<20)&(1u<<20)))Log("DX12: command queue taken from the swap chain");}
    else{std::lock_guard<std::mutex> lock(queueMutex);if(!observedQueue)return Why(6,"DX12: swap chain gives no command queue and none was observed yet");ComPtr<ID3D12Device> owner;if(FAILED(observedQueue->GetDevice(IID_PPV_ARGS(&owner)))||owner.Get()!=device12.Get())return Why(7,"DX12: observed command queue belongs to another device");queue12=observedQueue;if(!(reportedReasons.fetch_or(1u<<21)&(1u<<21)))Log("DX12: command queue taken from the ExecuteCommandLists hook");}}
-  backend=Backend::DX12;format=desc.BufferDesc.Format;D3D12_DESCRIPTOR_HEAP_DESC heap{};heap.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;heap.NumDescriptors=16;   /* 0 font, 1 logo, 2..6 background blur, 8..12 dynamic HUD images, 13..14 motion blur, 15 icon atlas */heap.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+  backend=Backend::DX12;format=desc.BufferDesc.Format;D3D12_DESCRIPTOR_HEAP_DESC heap{};heap.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;heap.NumDescriptors=17;   /* 0 font, 1 logo, 2..6 background blur, 8..12 dynamic HUD images, 13..14 motion blur, 15 icon atlas, 16 pack icons */heap.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
   if(FAILED(device12->CreateDescriptorHeap(&heap,IID_PPV_ARGS(&srvHeap)))||FAILED(device12->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&fence12)))||!(fenceEvent=CreateEventW(nullptr,FALSE,FALSE,nullptr))||!BuildFrames(swap)||FAILED(device12->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,frames[0].allocator.Get(),nullptr,IID_PPV_ARGS(&list12)))){CleanupRenderer();return Why(8,"DX12 frame resources could not be created");}list12->Close();
   if(!InitPlatform(desc.OutputWindow)){CleanupRenderer();return Why(9,"DX12 platform initialization failed");}
   ImGui_ImplDX12_InitInfo info{};info.Device=device12.Get();info.CommandQueue=queue12.Get();info.NumFramesInFlight=(int)frames.size();backendFrames=(UINT)frames.size();info.RTVFormat=format;info.SrvDescriptorHeap=srvHeap.Get();info.LegacySingleSrvCpuDescriptor=srvHeap->GetCPUDescriptorHandleForHeapStart();info.LegacySingleSrvGpuDescriptor=srvHeap->GetGPUDescriptorHandleForHeapStart();

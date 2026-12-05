@@ -12,8 +12,25 @@
 //   `rescan`), since Apply only takes packs the game knows. Handing the file to the game as a double-click would do
 //   (file activation) is not used: on a PC it was tried on, it closed the running game.
 namespace packui{
-struct Pack{std::string id,name,detail,subpack;int version[3]{};bool active=false,known=true;};
+struct Pack{std::string id,name,detail,about,subpack;std::wstring dir;int version[3]{},icon=-1;bool active=false,known=true;};
 std::vector<Pack> packs;bool loaded=false,changed=false,applied=false;float scroll=0;std::string error;
+// Pack icons (pack_icon.png, scaled to 64 x 64) share one 512 x 512 image (overlay slot 6): 64 packs at most, the rest show a letter.
+constexpr int kIconCell=64,kIconsPerRow=8,kIconSheet=kIconCell*kIconsPerRow;std::vector<unsigned char> iconSheet;bool iconDirty=false,namesRaw=false;
+bool LoadIcon(const std::wstring& path,unsigned char* cell){using Microsoft::WRL::ComPtr;CoInitializeEx(nullptr,COINIT_MULTITHREADED);ComPtr<IWICImagingFactory> f;ComPtr<IWICBitmapDecoder> dec;ComPtr<IWICBitmapFrameDecode> frame;ComPtr<IWICBitmapScaler> scaler;ComPtr<IWICFormatConverter> conv;
+ if(FAILED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&f)))||FAILED(f->CreateDecoderFromFilename(path.c_str(),nullptr,GENERIC_READ,WICDecodeMetadataCacheOnDemand,&dec))||FAILED(dec->GetFrame(0,&frame)))return false;
+ UINT w=0,h=0;if(FAILED(frame->GetSize(&w,&h))||!w||!h||w>4096||h>4096)return false;
+ if(FAILED(f->CreateBitmapScaler(&scaler))||FAILED(scaler->Initialize(frame.Get(),kIconCell,kIconCell,w<kIconCell?WICBitmapInterpolationModeNearestNeighbor:WICBitmapInterpolationModeFant)))return false;
+ if(FAILED(f->CreateFormatConverter(&conv))||FAILED(conv->Initialize(scaler.Get(),GUID_WICPixelFormat32bppRGBA,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom)))return false;
+ return SUCCEEDED(conv->CopyPixels(nullptr,kIconCell*4,kIconCell*kIconCell*4,cell));}
+void LoadIcons(){iconSheet.assign((size_t)kIconSheet*kIconSheet*4,0);int n=0;std::vector<unsigned char> cell((size_t)kIconCell*kIconCell*4);
+ for(auto& p:packs){p.icon=-1;if(p.dir.empty()||n>=kIconsPerRow*kIconsPerRow||!LoadIcon(p.dir+L"\\pack_icon.png",cell.data()))continue;
+  const int cx=n%kIconsPerRow*kIconCell,cy=n/kIconsPerRow*kIconCell;for(int y=0;y<kIconCell;++y)memcpy(&iconSheet[((size_t)(cy+y)*kIconSheet+cx)*4],&cell[(size_t)y*kIconCell*4],(size_t)kIconCell*4);p.icon=n++;}
+ iconDirty=true;}
+// Keeps what the font can draw: pack names are full of emoji and symbols the menu font does not have.
+std::string Drawable(ImFont* font,const std::string& s){std::string out;const char* at=s.c_str();const char* end=at+s.size();
+ while(at<end){unsigned int c=(unsigned char)*at;int n=c<0x80?1:(c>>5)==6?2:(c>>4)==14?3:(c>>3)==30?4:0;if(!n||at+n>end){++at;continue;}if(n>1){c&=0xff>>(n+1);for(int j=1;j<n;++j)c=(c<<6)|((unsigned char)at[j]&0x3f);}const bool ok=c==' '||(c>32&&c<0x10000&&c!=0xFFFD&&font&&font->FindGlyphNoFallback((ImWchar)c));
+  if(ok){if(!(c==' '&&(out.empty()||out.back()==' ')))out.append(at,n);}at+=n;}
+ while(!out.empty()&&out.back()==' ')out.pop_back();return out;}
 std::string Lower(std::string s){std::transform(s.begin(),s.end(),s.begin(),[](unsigned char ch){return (char)std::tolower(ch);});return s;}
 // pack names carry Minecraft colour codes (section sign + one character) and line breaks
 std::string Plain(const std::string& s){std::string out;for(size_t i=0;i<s.size();++i){const unsigned char ch=(unsigned char)s[i];
@@ -33,14 +50,14 @@ void Version(const icons::Json* v,int* out){out[0]=out[1]=out[2]=0;if(!v)return;
  else{int a=0,b=0,c=0;sscanf_s(v->text.c_str(),"%d.%d.%d",&a,&b,&c);out[0]=std::clamp(a,0,65535);out[1]=std::clamp(b,0,65535);out[2]=std::clamp(c,0,65535);}}
 // pack ids go back into the game's file: hexadecimal digits and dashes only
 std::string CleanId(const std::string& id){std::string out;for(char ch:Lower(id))if(std::isxdigit((unsigned char)ch)||ch=='-')out+=ch;return out;}
-bool ReadPack(const std::wstring& dir,const std::string& folder,Pack* out){const std::string all=ReadAll(dir+L"\\manifest.json");if(all.empty())return false;const icons::Json m=icons::ParseText(all);
+bool ReadPack(const std::wstring& dir,const std::string& folder,Pack* out){std::string all=ReadAll(dir+L"\\manifest.json");if(all.empty())return false;for(size_t at;(at=all.find("\\u0026"))!=std::string::npos;)all.replace(at,6,"&");const icons::Json m=icons::ParseText(all);
  const icons::Json* h=m.get("header");if(!h)return false;const icons::Json* id=h->get("uuid");if(!id)return false;Pack p;p.id=CleanId(id->text);if(p.id.size()<32)return false;
  bool resources=false;if(const icons::Json* mods=m.get("modules"))for(auto& mod:mods->items)if(const icons::Json* t=mod.get("type"))if(Lower(t->text)=="resources")resources=true;if(!resources)return false;
- Version(h->get("version"),p.version);if(const icons::Json* n=h->get("name"))p.name=n->text;
+ Version(h->get("version"),p.version);p.dir=dir;if(const icons::Json* n=h->get("name"))p.name=n->text;if(const icons::Json* a=h->get("description")){p.about=Plain(a->text);if(p.about=="pack.description")p.about.clear();}
  if(p.name.empty()||p.name=="pack.name"){p.name.clear();std::istringstream lang(ReadAll(dir+L"\\texts\\en_US.lang"));std::string line;
   while(std::getline(lang,line))if(line.rfind("pack.name=",0)==0){p.name=line.substr(10);const size_t tab=p.name.find('\t');if(tab!=std::string::npos)p.name.resize(tab);break;}}
  p.name=Plain(p.name);if(p.name.empty())p.name=folder;
- char v[48];snprintf(v,sizeof(v),"v%d.%d.%d",p.version[0],p.version[1],p.version[2]);p.detail=std::string(v)+"  \xc2\xb7  "+folder;*out=p;return true;}
+ char v[48];snprintf(v,sizeof(v),"v%d.%d.%d",p.version[0],p.version[1],p.version[2]);p.detail=std::string(v)+"  \xc2\xb7  "+Plain(folder);*out=p;return true;}
 void Load(){packs.clear();changed=false;scroll=0;error.clear();loaded=false;const std::wstring json=JsonPath();if(json.empty())return;std::vector<Pack> found;
  for(auto& folder:Folders(json)){WIN32_FIND_DATAW f{};const HANDLE h=FindFirstFileW((folder+L"\\*").c_str(),&f);if(h==INVALID_HANDLE_VALUE)continue;
   do{if(!(f.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)||f.cFileName[0]==L'.')continue;Pack p;if(!ReadPack(folder+L"\\"+f.cFileName,Utf8(f.cFileName),&p))continue;
@@ -50,7 +67,7 @@ void Load(){packs.clear();changed=false;scroll=0;error.clear();loaded=false;cons
   Pack p;auto it=std::find_if(found.begin(),found.end(),[&](const Pack& o){return o.id==want;});
   if(it!=found.end()){p=*it;found.erase(it);}else{p.id=want;p.known=false;p.name="Pack not found on this PC";p.detail=want;Version(e.get("version"),p.version);}
   if(const icons::Json* sub=e.get("subpack"))p.subpack=sub->text;p.active=true;packs.push_back(p);}
- std::sort(found.begin(),found.end(),[](const Pack& a,const Pack& b){return Lower(a.name)<Lower(b.name);});for(auto& p:found)packs.push_back(p);loaded=true;}
+ std::sort(found.begin(),found.end(),[](const Pack& a,const Pack& b){return Lower(a.name)<Lower(b.name);});for(auto& p:found)packs.push_back(p);loaded=true;namesRaw=true;LoadIcons();}
 // import: 0 idle, 1 choosing a file, 3 failed (not a resource pack, or it could not be unpacked), 4 unpacked into resource_packs
 std::atomic<int> importState{0};double importAt=0;int importReads=0;
 std::wstring Stem(const std::wstring& path){const size_t slash=path.find_last_of(L"\\/");std::wstring name=slash==std::wstring::npos?path:path.substr(slash+1);const size_t dot=name.find_last_of(L'.');if(dot!=std::wstring::npos)name.resize(dot);
@@ -118,9 +135,9 @@ void DrawPackManager(float opacity){
  else if(!error.empty()){sub=error;subInk=Rgba(246,160,171,opacity);}
  else if(importState==1)sub="Choose a .mcpack or .zip file in the window that opened.";
  else if(importState==3){sub="That file is not a resource pack (.mcpack or .zip), or it could not be unpacked.";subInk=Rgba(246,160,171,opacity);}
- else if(importState==4&&importReads<4){sub=shared.scanned==3?"Pack added. The game will see it after a restart.":"Pack added. Switch it on with Add, then press Apply.";subInk=Rgba(125,220,160,opacity);}
+ else if(importState==4&&importReads<4){sub=shared.scanned==3?"Pack added. The game will see it after a restart.":shared.scanned==1?"Pack added. You can switch it on once you are back in the game's main menu.":"Pack added. Switch it on with Add, then press Apply.";subInk=Rgba(125,220,160,opacity);}
  else if(applied&&!changed){
-  if(status==1){sub=shared.included==0?"Reloaded, but this world or server does not let your own packs show.":"Packs reloaded. The game is loading the new textures.";if(shared.included!=0)subInk=Rgba(125,220,160,opacity);}
+  if(status==1){sub=shared.included==0?"Reloaded, but this world or server does not let your own packs show.":(shared.quiet?"Blocks and items changed. Interface, mobs and sounds follow when you next join a world.":"Packs reloaded. The game is loading the new textures.");if(shared.included!=0)subInk=Rgba(125,220,160,opacity);}
   else if(status==3){sub="Saved, but the game is not using your own packs here. They will apply once you leave.";subInk=Rgba(246,200,120,opacity);}
   else if(status==4||status==5){sub="Saved for the next start, but the game could not reload them now.";subInk=Rgba(246,160,171,opacity);}
   else sub="Reloading...";}
@@ -130,24 +147,40 @@ void DrawPackManager(float opacity){
  const float by0=y0+18*k,by1=by0+28*k;if(button(ImVec2(x1-48*k,by0),ImVec2(x1-20*k,by1),"\xc3\x97",0)){packsOpen=false;if(gameWindowForKeys)CloseMenu(gameWindowForKeys);return;}
  float bx=x1-48*k-8*k;
  if(button(ImVec2(bx-100*k,by0),ImVec2(bx,by1),"Apply",loaded&&changed?1:3)){error.clear();if(Write()){changed=false;applied=true;shared.status=0;shared.included=-1;shared.request=1;}else error="Could not write the game's active packs file.";}bx-=100*k+8*k;
- if(button(ImVec2(bx-100*k,by0),ImVec2(bx,by1),"Refresh",shared.pathTried?0:3)){applied=false;if(importState!=1)importState=0;shared.rescan=1;Load();return;}bx-=100*k+8*k;
+ if(button(ImVec2(bx-100*k,by0),ImVec2(bx,by1),"Refresh",shared.pathTried?0:3)){applied=false;if(importState!=1)importState=0;Load();return;}bx-=100*k+8*k;
  if(button(ImVec2(bx-110*k,by0),ImVec2(bx,by1),"Add pack",loaded&&importState!=1?1:3)){applied=false;error.clear();importState=1;std::thread(ImportThread,gameWindowForKeys?GetAncestor(gameWindowForKeys,GA_ROOT):nullptr,JsonPath()).detach();}
  if(packs.empty())return;
+ if(namesRaw){namesRaw=false;for(auto& p:packs){const std::string was=p.name;p.name=Drawable(semibold,p.name);if(p.name.empty())p.name=Drawable(semibold,was.empty()?p.detail:p.id);p.about=Drawable(regular,p.about);p.detail=Drawable(regular,p.detail);}}
+ if(iconDirty&&UpdateImage&&!iconSheet.empty()&&UpdateImage(6,iconSheet.data(),kIconSheet,kIconSheet))iconDirty=false;
+ const ImTextureID sheet=GetImage&&!iconDirty?GetImage(6):0;
  const ImVec2 clo(x0+16*k,y0+72*k),chi(x1-16*k,y1-16*k);
- // rows of 56 u + 6 u, 48 u scroll per notch
- const float rh=56*k,gap=6*k;if(live&&inside(clo,chi)&&io.MouseWheel!=0)scroll-=io.MouseWheel*48*k;scroll=std::clamp(scroll,0.f,std::max(0.f,packs.size()*(rh+gap)-gap-(chi.y-clo.y)));
- d->PushClipRect(clo,chi,true);int toggle=-1,move=-1,by=0,place=0;
- for(size_t i=0;i<packs.size();++i){const Pack& p=packs[i];if(p.active)++place;const float top=clo.y+i*(rh+gap)-scroll,bottom=top+rh;if(bottom<clo.y||top>chi.y)continue;const float a=(p.active?1.f:.6f)*opacity,mid=(top+bottom)/2;
-  const bool over=live&&inside(ImVec2(clo.x,std::max(top,clo.y)),ImVec2(chi.x,std::min(bottom,chi.y)));d->AddRectFilled(ImVec2(clo.x,top),ImVec2(chi.x,bottom),over?Rgba(26,26,33,230/255.f*opacity):Rgba(17,17,23,220/255.f*opacity),0);
-  float tx=clo.x+16*k;
-  if(p.active){d->AddRectFilled(ImVec2(clo.x,top),ImVec2(clo.x+3*k,bottom),AccDeep(opacity),0);const std::string n=std::to_string(place);text(bold,17.758f,ImVec2(tx+10*k-width(bold,17.758f,n)/2,mid-17.758f*k/2),n,Rgba(255,255,255,opacity));}
-  tx+=20*k+12*k;float right=chi.x-12*k;
+ // Two groups, ACTIVE then AVAILABLE, each under a 26 u caption; rows of 68 u + 6 u with the pack's icon (52 u); 48 u scroll per notch
+ const float rh=68*k,gap=6*k,cap=26*k,side=52*k;const int rest=(int)packs.size()-active;
+ const float total=(active?cap+active*(rh+gap):0)+(rest?cap+rest*(rh+gap):0)-gap;
+ if(live&&inside(clo,chi)&&io.MouseWheel!=0)scroll-=io.MouseWheel*48*k;scroll=std::clamp(scroll,0.f,std::max(0.f,total-(chi.y-clo.y)));
+ d->PushClipRect(clo,chi,true);int toggle=-1,move=-1,by=0,place=0;float y=clo.y-scroll;
+ auto caption=[&](const char* word,int count){const std::string c=std::string(word)+"  "+std::to_string(count);text(semibold,13.2f,ImVec2(clo.x+2*k,y+6*k),c,Rgba(120,120,132,opacity));y+=cap;};
+ for(size_t i=0;i<packs.size();++i){const Pack& p=packs[i];if(i==0&&p.active)caption("ACTIVE",active);if(!p.active&&(i==0||packs[i-1].active))caption("AVAILABLE",rest);
+  if(p.active)++place;const float top=y,bottom=top+rh;y+=rh+gap;if(bottom<clo.y||top>chi.y)continue;const float a=(p.active?1.f:.72f)*opacity,mid=(top+bottom)/2;
+  const bool over=live&&inside(ImVec2(clo.x,std::max(top,clo.y)),ImVec2(chi.x,std::min(bottom,chi.y)));d->AddRectFilled(ImVec2(clo.x,top),ImVec2(chi.x,bottom),over?Rgba(28,28,36,235/255.f*opacity):Rgba(19,19,26,225/255.f*opacity),0);
+  d->AddRect(ImVec2(clo.x,top),ImVec2(chi.x,bottom),p.active?ToU32(themeLive.accent,.35f*opacity):Rgba(255,255,255,12/255.f*opacity),0,0,k);
+  if(p.active)d->AddRectFilled(ImVec2(clo.x,top),ImVec2(clo.x+3*k,bottom),AccDeep(opacity),0);
+  // icon, or the pack's first letter on a plain tile
+  const ImVec2 ilo(clo.x+12*k,mid-side/2),ihi(ilo.x+side,ilo.y+side);
+  if(p.icon>=0&&sheet){const float u=(p.icon%kIconsPerRow)/(float)kIconsPerRow,v=(p.icon/kIconsPerRow)/(float)kIconsPerRow,step=1.f/kIconsPerRow;d->AddImage(sheet,ilo,ihi,ImVec2(u,v),ImVec2(u+step,v+step),Rgba(255,255,255,a));}
+  else{d->AddRectFilled(ilo,ihi,Rgba(34,33,44,a),0);std::string letter;for(char ch:p.name)if(std::isalnum((unsigned char)ch)){letter=std::string(1,(char)std::toupper((unsigned char)ch));break;}if(letter.empty())letter="?";
+   text(bold,23.222f,ImVec2((ilo.x+ihi.x-width(bold,23.222f,letter))/2,mid-23.222f*k/2),letter,Rgba(150,150,165,a));}
+  d->AddRect(ilo,ihi,Rgba(255,255,255,20/255.f*opacity),0,0,k);
+  if(p.active){const std::string n=std::to_string(place);const float bw=std::max(18*k,width(bold,12.5f,n)+8*k);const ImVec2 blo(ihi.x-bw+4*k,ilo.y-4*k),bhi(ihi.x+4*k,ilo.y+12*k);d->AddRectFilled(blo,bhi,AccDeep(opacity),0);text(bold,12.5f,ImVec2((blo.x+bhi.x-width(bold,12.5f,n))/2,blo.y+(16*k-12.5f*k)/2),n,Rgba(255,255,255,opacity));}
+  const float tx=ihi.x+16*k;float right=chi.x-12*k;
   if(p.active){
    {const ImVec2 lo(right-84*k,mid-14*k),hi(right,mid+14*k);if(button(lo,hi,"Remove",2))toggle=(int)i;right-=84*k+gap;}
    {const bool can=i+1<packs.size()&&packs[i+1].active;const ImVec2 lo(right-64*k,mid-14*k),hi(right,mid+14*k);if(button(lo,hi,"Down",can?0:3)){move=(int)i;by=1;}right-=64*k+gap;}
    {const bool can=i>0;const ImVec2 lo(right-64*k,mid-14*k),hi(right,mid+14*k);if(button(lo,hi,"Up",can?0:3)){move=(int)i;by=-1;}right-=64*k+gap;}}
   else{const ImVec2 lo(right-84*k,mid-14*k),hi(right,mid+14*k);if(button(lo,hi,"Add",1))toggle=(int)i;right-=84*k+gap;}
-  const float room=right-8*k-tx;text(semibold,17.075f,ImVec2(tx,top+10*k),Fit(semibold,17.075f*T,p.name,room),p.known?Rgba(235,235,240,a):Rgba(246,200,120,a));text(regular,15.026f,ImVec2(tx,top+31*k),Fit(regular,15.026f*T,p.detail,room),Rgba(148,148,160,a));}
+  const float room=right-8*k-tx;const ImU32 nameInk=p.known?Rgba(238,238,243,a):Rgba(246,200,120,a);
+  if(p.about.empty()){text(semibold,17.075f,ImVec2(tx,mid-21*k),Fit(semibold,17.075f*T,p.name,room),nameInk);text(regular,14.2f,ImVec2(tx,mid+3*k),Fit(regular,14.2f*T,p.detail,room),Rgba(140,140,152,a));}
+  else{text(semibold,17.075f,ImVec2(tx,top+9*k),Fit(semibold,17.075f*T,p.name,room),nameInk);text(regular,14.2f,ImVec2(tx,top+30*k),Fit(regular,14.2f*T,p.about,room),Rgba(176,176,188,a));text(regular,12.8f,ImVec2(tx,top+48*k),Fit(regular,12.8f*T,p.detail,room),Rgba(120,120,132,a));}}
  d->PopClipRect();
  // active packs stay together at the top: a pack switched on goes under the last active one, one switched off goes right under them
  if(toggle>=0){Pack p=packs[toggle];packs.erase(packs.begin()+toggle);p.active=!p.active;size_t at=0;while(at<packs.size()&&packs[at].active)++at;packs.insert(packs.begin()+at,p);changed=true;}
