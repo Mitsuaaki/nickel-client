@@ -8,7 +8,7 @@ M={
 'auto_mace':'hammer','auto_crossbow':'arrow-right-to-line','misplace':'move','auto_360':'rotate-3d','piercing':'drill','pvp_bot':'bot','auto_crystal':'diamond',
 # Movement
 'velocity':'wind','auto_sprint':'chevrons-right','speed':'gauge','flight':'plane','no_fall':'arrow-down-to-dot','no_slow_down':'snail','step':'trending-up',
-'bunny_hop':'rabbit','auto_jump_reset':'rotate-ccw','inventory_move':'backpack','spider':'bug','jesus':'waves','high_jump':'arrow-big-up','air_jump':'cloud',
+'bunny_hop':'rabbit','auto_jump_reset':'rotate-ccw','auto_crouch_reset':'chevron-down','zip_line':'move-horizontal','inventory_move':'backpack','spider':'bug','jesus':'waves','high_jump':'arrow-big-up','air_jump':'cloud',
 'glide':'feather','safe_walk':'shield-check','no_jump_delay':'timer-off','fast_stop':'hand','phase':'ghost','auto_mlg':'droplets','look_tp':'scan-eye',
 'jetpack':'rocket','parkour':'person-standing','path_finder':'route','knockback_desync':'unplug','anti_immobile':'lock-open','null_movement':'ban',
 'boat_fly':'sailboat','elytra_fly':'bird','long_jump':'move-horizontal','pearl_chaser':'circle-dot','reverse_step':'arrow-down-to-line','strafe':'move',

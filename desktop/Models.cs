@@ -36,7 +36,7 @@ public sealed class Preferences
 public static class SelfCheck
 {
  /// <summary>Counts of ui/catalog.js, written from native/generated_catalog.hpp (python tools/sync_catalog.py).</summary>
- private const int ExpectedModules=178,ExpectedSettings=921;
+ private const int ExpectedModules=180,ExpectedSettings=930;
  public static int Run()
  {
   var report=Path.Combine(AppContext.BaseDirectory,"self-check.json");

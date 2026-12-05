@@ -149,13 +149,14 @@ using FreeCameraSprintFunction=void(*)(uint64_t,uint64_t,uint64_t,uint64_t,uint6
 inline void(*volatile sprintUtility)(uint64_t input,uint64_t state)=nullptr;
 inline void(*volatile sprintScript)(uint64_t input,uint64_t state,uint64_t movement)=nullptr;   // scripts: move event; jump requests come from game_actions.hpp
 inline void(*volatile sprintPvpBot)(uint64_t input,uint64_t state,uint64_t movement)=nullptr;   // PvP Bot (game_pvp_bot.hpp)
-inline void(*volatile sprintPathFinder)(uint64_t input,uint64_t state,uint64_t movement)=nullptr;   // Path Finder (game_movement_e.hpp)
+inline void(*volatile sprintPathFinder)(uint64_t input,uint64_t state,uint64_t movement)=nullptr;
+inline void(*volatile sprintCrouch)(uint64_t input,uint64_t state)=nullptr;   // Auto Crouch Reset (game_auto_crouch.hpp)   // Path Finder (game_movement_e.hpp)
 inline void(*volatile sprintMoveC)(uint64_t input,uint64_t state,uint64_t flags,uint64_t movement)=nullptr;   // Elytra Fly, Null Movement (game_movement_c.hpp)
 inline void(*volatile sprintInventory)(uint64_t input,uint64_t state,uint64_t movement)=nullptr;   // Inventory Move (game_movement_a.hpp)
 inline bool(*volatile sprintAutoSprint)(uint64_t input,uint64_t movement,uint64_t intent,uint64_t* old)=nullptr;   // Auto Sprint (game_movement_a.hpp)
 inline void(*volatile sprintAutoRestore)(uint64_t movement,uint64_t old)=nullptr;
 inline void FreeCameraSprintDetour(uint64_t a,uint64_t b,uint64_t c,uint64_t d,uint64_t e,uint64_t f,uint64_t g,uint64_t input,uint64_t i,uint64_t j,uint64_t flags,uint64_t movement,uint64_t m,uint64_t n){
- FreeCameraSprintGuarded(input,movement,flags);if(auto u=sprintUtility)u(input,j);if(auto mv=sprintMovement)mv(input,j,flags);if(auto sc=sprintScript)sc(input,j,movement);if(auto pb=sprintPvpBot)pb(input,j,movement);if(auto pf=sprintPathFinder)pf(input,j,movement);if(auto mc=sprintMoveC)mc(input,j,flags,movement);
+ FreeCameraSprintGuarded(input,movement,flags);if(auto u=sprintUtility)u(input,j);if(auto mv=sprintMovement)mv(input,j,flags);if(auto sc=sprintScript)sc(input,j,movement);if(auto pb=sprintPvpBot)pb(input,j,movement);if(auto pf=sprintPathFinder)pf(input,j,movement);if(auto mc=sprintMoveC)mc(input,j,flags,movement);if(auto cr=sprintCrouch)cr(input,j);
  if(auto iv=sprintInventory)iv(input,j,movement);   // Inventory Move runs before Auto Sprint
  uint64_t forcedOld=0;auto autoSprint=sprintAutoSprint;const bool forced=autoSprint&&autoSprint(input,movement,m,&forcedOld);
  // The game receives the address of a local copy of the 16 bytes at rdx (rdx itself if the read fails); rcx

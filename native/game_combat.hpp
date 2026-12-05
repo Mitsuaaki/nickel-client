@@ -256,7 +256,8 @@ inline void AimAssistWork();inline void AimAssistSend(uintptr_t packet);inline b
 inline void CrystalOptimizerSend(uintptr_t packet);inline void AntiCrystalSend(uintptr_t packet);inline void CrystalOptimizerReceive(uintptr_t packet);inline void CrystalOptimizerRender();   // game_crystal.hpp
 inline void PvpBotGameUpdate();inline void PvpBotScreen(const char* screen);inline void PvpBotReceive(uintptr_t packet);   // game_pvp_bot.hpp
 inline void AutoMaceSend(uintptr_t packet);inline void AutoMaceScreen();   // game_auto_mace.hpp
-inline void CombatSend(uintptr_t packet){AutoMaceSend(packet);static std::atomic<bool> fault{false},critFault{false},crystalFault{false};if(!crystalFault){__try{CrystalOptimizerSend(packet);AntiCrystalSend(packet);}__except(EXCEPTION_EXECUTE_HANDLER){crystalFault=true;}}if(!fault){__try{KillAuraSend(packet);AimAssistSend(packet);}__except(EXCEPTION_EXECUTE_HANDLER){fault=true;}}
+inline void(*volatile sendCrouch)(uintptr_t packet)=nullptr;   // Auto Crouch Reset (game_auto_crouch.hpp)
+inline void CombatSend(uintptr_t packet){AutoMaceSend(packet);if(auto cr=sendCrouch)cr(packet);static std::atomic<bool> fault{false},critFault{false},crystalFault{false};if(!crystalFault){__try{CrystalOptimizerSend(packet);AntiCrystalSend(packet);}__except(EXCEPTION_EXECUTE_HANDLER){crystalFault=true;}}if(!fault){__try{KillAuraSend(packet);AimAssistSend(packet);}__except(EXCEPTION_EXECUTE_HANDLER){fault=true;}}
  if(!critFault){__try{CriticalsSend(packet,sendDepth.load()>1);}__except(EXCEPTION_EXECUTE_HANDLER){critFault=true;}}}
 // Hit Select: skips an attack while the target is still immune, i.e. when Tick Delay plus the target's remaining hurt
 // time (MobHurtTimeComponent) exceeds 10 ticks.

@@ -58,6 +58,8 @@
 #include "game_crystal.hpp"
 #include "game_auto_anchor.hpp"
 #include "game_auto_web.hpp"
+#include "game_auto_crouch.hpp"
+#include "game_zip_line.hpp"
 #include "game_auto_crossbow.hpp"
 #include "game_auto_crystal.hpp"
 #include "game_auto_mace.hpp"
@@ -101,7 +103,7 @@
 static void AttachRotations(){static bool ready=false;if(ready)return;ready=game::InstallFreeLookHooks(overlay::WriteLog)==1&&game::InstallMapHooks(overlay::WriteLog)==1&&game::InstallScreenHook(overlay::WriteLog)==1&&game::InstallSendHook(overlay::WriteLog)==1;
  if(ready){game::RotInstall();game::rotationGameUpdate=game::DerpTick;game::utilityTick=game::UtilityTick;game::sprintUtility=game::JumpInput;game::InstallFreeCameraHooks(overlay::WriteLog);if(overlay::WriteLog)overlay::WriteLog("Rotations: rotation manager attached (GameUpdate, LevelTick, screen, camera, PlayerAuthInput)");}}
 // Combat modules that submit action sequences, run on the action thread before the planner
-static void CombatActionFrames(){game::AutoAnchorTick();game::AutoWebTick();game::AutoCrossbowTick();game::AutoCrystalTick();game::PvpBotFrame();}
+static void CombatActionFrames(){game::AutoAnchorTick();game::AutoWebTick();game::ZipLineTick();game::AutoCrossbowTick();game::AutoCrystalTick();game::PvpBotFrame();}
 // BuildBlock cancel shared by Schematics (auto place) and Auto Crystal (busy)
 // Attack event subscribers: Hit Select can cancel; Auto Mace records the hit
 static bool CombatAttackCancel(uintptr_t local,uintptr_t target){const bool cancel=game::HitSelectCancel(local,target);if(!cancel)game::AutoMaceAttack(target);return cancel;}
@@ -1709,6 +1711,18 @@ void DrawHud(ImTextureID logo){
    if(on){if(game::InstallScreenHook(WriteLog)==1){game::screenUtility=game::ActionGameUpdate;game::actionCombatFrame=CombatActionFrames;game::actionReceive=game::ActionReceive;}
     if(game::InstallBlockActionHooks(WriteLog)==1)game::buildObserve=game::AutoAnchorBuildGuarded;}}
   // Auto Web (game_auto_web.hpp): a hotbar cobweb placed at the feet of nearby enemies (action sequences)
+  // Auto Crouch Reset: our attack seen on packet send, sneak written on the input update
+  {static Module* ac=ModuleById("auto_crouch_reset");auto& s=game::AutoCrouch();const bool on=ac&&ac->enabled;
+   if(ac){if(auto d=Find(*ac,"delay"))s.delay=(int)std::lround(d->number);if(auto d=Find(*ac,"duration"))s.duration=(int)std::lround(d->number);if(auto d=Find(*ac,"chance"))s.chance=(int)std::lround(d->number);}
+   if(on){if(game::InstallSendHook(WriteLog)==1){game::sendCombat=game::CombatSend;game::sendCrouch=game::AutoCrouchSend;}if(game::InstallFreeCameraHooks(WriteLog)==1)game::sprintCrouch=game::AutoCrouchInput;}
+   if(s.enabled!=on){s.enabled=on;if(!on)s.until=0;}}
+  // Zip Line: floor and roof placed from the action thread, jumps through the jump request
+  {static Module* zl=ModuleById("zip_line");auto& s=game::ZipLine();const bool on=zl&&zl->enabled;
+   if(zl){s.roof=Flag(*zl,"roof",true);s.autoJump=Flag(*zl,"auto_jump",true);s.ghost=Flag(*zl,"ghost_place",true);
+    if(auto d=Find(*zl,"extend"))s.extend=(int)std::lround(d->number);if(auto d=Find(*zl,"placements"))s.placements=(int)std::lround(d->number);if(auto d=Find(*zl,"delay"))s.delay=(int)std::lround(d->number);}
+   if(s.enabled!=on){s.enabled=on;s.resetPending=true;}
+   if(on){if(game::InstallScreenHook(WriteLog)==1){game::screenUtility=game::ActionGameUpdate;game::actionCombatFrame=CombatActionFrames;game::actionReceive=game::ActionReceive;}
+    if(game::InstallFreeCameraHooks(WriteLog)==1)game::sprintUtility=game::JumpInput;}}
   {static Module* aw=ModuleById("auto_web");auto& s=game::AutoWeb();const bool on=aw&&aw->enabled;
    if(aw){s.ghost=Flag(*aw,"ghost_place",true);s.doubleWeb=Flag(*aw,"double_web",false);s.playersOnly=Flag(*aw,"players_only",true);
     if(auto r=Find(*aw,"range"))s.range=(float)r->number;if(auto d=Find(*aw,"delay"))s.delay=(int)std::lround(d->number);}

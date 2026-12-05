@@ -61,6 +61,8 @@ inline constexpr ModuleIcon kModuleIcons[] = {
   {"step", 0xE191},   // trending-up
   {"bunny_hop", 0xE4F6},   // rabbit
   {"auto_jump_reset", 0xE148},   // rotate-ccw
+  {"auto_crouch_reset", 0xE06D},   // chevron-down
+  {"zip_line", 0xE1C6},   // move-horizontal
   {"inventory_move", 0xE2C8},   // backpack
   {"spider", 0xE20C},   // bug
   {"jesus", 0xE283},   // waves
