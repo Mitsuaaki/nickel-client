@@ -42,6 +42,7 @@ inline constexpr ModuleIcon kModuleIcons[] = {
   {"hit_select", 0xE236},   // timer-reset
   {"backtrack", 0xE1F5},   // history
   {"auto_anchor", 0xE03F},   // anchor
+  {"anchor_optimizer", 0xE03F},   // anchor
   {"auto_web", 0xE0E9},   // grid-3x3
   {"crystal_optimizer", 0xE242},   // gem
   {"anti_crystal", 0xE200},   // shield-x

@@ -59,6 +59,7 @@
 #include "game_auto_anchor.hpp"
 #include "game_auto_web.hpp"
 #include "game_auto_crouch.hpp"
+#include "game_anchor_optimizer.hpp"
 #include "game_zip_line.hpp"
 #include "game_auto_crossbow.hpp"
 #include "game_auto_crystal.hpp"
@@ -103,7 +104,7 @@
 static void AttachRotations(){static bool ready=false;if(ready)return;ready=game::InstallFreeLookHooks(overlay::WriteLog)==1&&game::InstallMapHooks(overlay::WriteLog)==1&&game::InstallScreenHook(overlay::WriteLog)==1&&game::InstallSendHook(overlay::WriteLog)==1;
  if(ready){game::RotInstall();game::rotationGameUpdate=game::DerpTick;game::utilityTick=game::UtilityTick;game::sprintUtility=game::JumpInput;game::InstallFreeCameraHooks(overlay::WriteLog);if(overlay::WriteLog)overlay::WriteLog("Rotations: rotation manager attached (GameUpdate, LevelTick, screen, camera, PlayerAuthInput)");}}
 // Combat modules that submit action sequences, run on the action thread before the planner
-static void CombatActionFrames(){game::AutoAnchorTick();game::AutoWebTick();game::ZipLineTick();game::AutoCrossbowTick();game::AutoCrystalTick();game::PvpBotFrame();}
+static void CombatActionFrames(){game::AutoAnchorTick();game::AutoWebTick();game::AnchorOptimizerTick();game::ZipLineTick();game::AutoCrossbowTick();game::AutoCrystalTick();game::PvpBotFrame();}
 // BuildBlock cancel shared by Schematics (auto place) and Auto Crystal (busy)
 // Attack event subscribers: Hit Select can cancel; Auto Mace records the hit
 static bool CombatAttackCancel(uintptr_t local,uintptr_t target){const bool cancel=game::HitSelectCancel(local,target);if(!cancel)game::AutoMaceAttack(target);return cancel;}
@@ -1793,6 +1794,11 @@ void DrawHud(ImTextureID logo){
    if(s.enabled!=on){s.enabled=on;game::CrystalClear();}
    if(on){if(game::InstallSendHook(WriteLog)==1)game::sendCombat=game::CombatSend;if(game::InstallReceiveHooks(WriteLog)==1)game::receiveCombat=game::CombatReceive;
     if(game::InstallScreenHook(WriteLog)==1)game::combatScreen=CombatScreens;}}
+  // Anchor Optimizer (game_anchor_optimizer.hpp): detonated respawn anchors removed client-side at the next screen render
+  {static Module* ao=ModuleById("anchor_optimizer");auto& s=game::AnchorOptimizer();const bool on=ao&&ao->enabled;
+   if(s.enabled!=on){s.enabled=on;game::AnchorOptimizerClear();}
+   if(on){if(game::InstallSendHook(WriteLog)==1){game::sendCombat=game::CombatSend;game::sendAnchorOptimizer=game::AnchorOptimizerSend;}
+    if(game::InstallScreenHook(WriteLog)==1){game::screenUtility=game::ActionGameUpdate;game::actionCombatFrame=CombatActionFrames;game::actionReceive=game::ActionReceive;}}}
   // Anti Crystal (game_crystal.hpp): sent movement packets lowered by Offset
   {static Module* ac=ModuleById("anti_crystal");auto& s=game::AntiCrystal();const bool on=ac&&ac->enabled;
    if(auto o=Find(*ac,"offset"))s.offset=(float)o->number;s.safe=Flag(*ac,"safe",false);s.enabled=on;
@@ -1858,6 +1864,7 @@ void DrawHud(ImTextureID logo){
    // another client changed it, or the game file is modified), so say once per activation that hits will not use them.
    {static bool told=false;if(!on&&!pierce)told=false;else if(game::InstallHitboxHook(WriteLog)==-1&&!told&&notices.size()<16){told=true;
      notices.push_back({5,on?"Hitbox":"Piercing","Not available in this game: another client or a modified game changed the function it needs"});}}
+   {static bool told=false;if(!on)told=false;else if(s.fault&&!told&&notices.size()<16){told=true;notices.push_back({5,"Hitbox","Stopped after an error. Restart the game to use it again"});}}
    game::PiercingPatch(pierce,WriteLog);}   // through blocks: the game's block/entity choice is bypassed while Piercing is on
   // Criticals (game_criticals.hpp): packet send listener (crafted or edited PlayerAuthInputPackets).
   {static Module* cr=ModuleById("criticals");auto& s=game::Criticals();const bool on=cr&&cr->enabled;

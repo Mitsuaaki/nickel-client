@@ -2031,6 +2031,13 @@ window.NICKEL_CATALOG = {
    "settings": []
   },
   {
+   "id": "anchor_optimizer",
+   "name": "Anchor Optimizer",
+   "description": "Removes detonated respawn anchors client-side",
+   "category": "Combat",
+   "settings": []
+  },
+  {
    "id": "anti_crystal",
    "name": "Anti Crystal",
    "description": "Take less damage from crystals",

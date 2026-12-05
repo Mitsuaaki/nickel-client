@@ -23,7 +23,7 @@
 
 namespace game {
 struct HitboxConfig{bool enabled=false;float width=0.4f,height=0.4f;bool playersOnly=true,render=false;float color[4]={1,1,1,1};};
-struct HitboxShared{std::mutex guard;HitboxConfig cfg;volatile long fault=0;void(*log)(const char*)=nullptr;};
+struct HitboxShared{std::mutex guard;HitboxConfig cfg;volatile long fault=0;void(*log)(const char*)=nullptr;std::atomic<int> picks{0},applied{0};};   // picks / applied: diagnostic counters
 inline HitboxShared& Hitbox(){static auto* s=new HitboxShared;return *s;}
 inline HitboxConfig HitboxSnapshot(){auto& s=Hitbox();std::lock_guard<std::mutex> lock(s.guard);return s.cfg;}
 
@@ -61,10 +61,11 @@ inline bool HitboxResultActor(uintptr_t hit){int32_t kind{};uint64_t holder{},re
  if(!Read(hit+0x18,&kind)||kind!=1||!Read(hit+0x40,&ref)||!ref||!Read(ref+8,&uses)||!uses||!Read(hit+0x38,&holder)||!holder||!Read(hit+0x48,&entity))return false;
  return Storage(holder+0x30,Fnv("ActorOwnerComponent"),&owners)&&InStorage(owners,entity,8,&slot)&&Read(slot,&actor)&&actor;}
 
-inline void HitboxWrite(uintptr_t hit,uintptr_t best,const float* b,const float* p,const float* start,const float* end);
+inline bool HitboxWrite(uintptr_t hit,uintptr_t best,const float* b,const float* p,const float* start,const float* end);
 // Replaces the game's pick result with the closest enlarged hitbox crossed by the ray.
 inline void HitboxPickWork(uintptr_t hit,const float* start,const float* end){
  const HitboxConfig k=HitboxSnapshot();if(!k.enabled)return;Context c{};if(!Local(&c))return;
+ {auto& sh=Hitbox();if(sh.picks.fetch_add(1)==0&&sh.log){char l[160];snprintf(l,sizeof(l),"Hitbox: entity pick running (width %.2f, height %.2f, players only %d)",k.width,k.height,(int)k.playersOnly);sh.log(l);}}
  const float grow[3]={k.width*0.5f,k.height*0.5f,k.width*0.5f};
  auto grown=[&](const float* b,float* e){e[0]=b[0]-grow[0];e[1]=b[1]-grow[1];e[2]=b[2]-grow[2];e[3]=b[3]+grow[0];e[4]=b[4]+grow[1];e[5]=b[5]+grow[2];};
  uintptr_t best=0;float bestT=FLT_MAX;
@@ -75,12 +76,14 @@ inline void HitboxPickWork(uintptr_t hit,const float* start,const float* end){
  const float u=1.0f-t;const float p[3]={u*start[0]+t*end[0],u*start[1]+t*end[1],start[2]*u+end[2]*t};
  if(HitboxResultActor(hit)){float old[3];if(!Floats(hit+0x2c,old,3))return;const float nx=p[0]-start[0],ny=p[1]-start[1],nz=p[2]-start[2],ox=old[0]-start[0],oy=old[1]-start[1],oz=old[2]-start[2];
   if(!(std::sqrt(ny*ny+nx*nx+nz*nz)<std::sqrt(oz*oz+oy*oy+ox*ox)))return;}
- HitboxWrite(hit,best,b,p,start,end);}
+ const bool wrote=HitboxWrite(hit,best,b,p,start,end);auto& sh=Hitbox();
+ if(wrote){if(sh.applied.fetch_add(1)==0&&sh.log)sh.log("Hitbox: first enlarged hit given to the game (the crosshair was beside the target)");}
+ else{static bool told=false;if(!told&&sh.log){told=true;sh.log("Hitbox: a target was beside the crosshair but its entity reference could not be taken");}}}
 // Writes an entity hit on `actor` into the result: ray, weak entity reference, entity id, real box, point clamped into it.
-inline void HitboxWrite(uintptr_t hit,uintptr_t best,const float* b,const float* p,const float* start,const float* end){
+inline bool HitboxWrite(uintptr_t hit,uintptr_t best,const float* b,const float* p,const float* start,const float* end){
  // weak entity reference: weak_ptr from the registry's weak self reference (*(actor+8)), entity id at actor+0x18
- uint64_t registry{},owner{},control{};uint32_t entity{};if(!Read(best+8,&registry)||!registry||!Read(registry,&owner)||!Read(registry+8,&control)||!Read(best+0x18,&entity))return;
- auto* ref=reinterpret_cast<HitboxRefCount*>(control);if(!HitboxLock(ref))return;
+ uint64_t registry{},owner{},control{};uint32_t entity{};if(!Read(best+8,&registry)||!registry||!Read(registry,&owner)||!Read(registry+8,&control)||!Read(best+0x18,&entity))return false;
+ auto* ref=reinterpret_cast<HitboxRefCount*>(control);if(!HitboxLock(ref))return false;
  float* out=reinterpret_cast<float*>(hit);
  out[0]=start[0];out[1]=start[1];out[2]=start[2];out[3]=end[0]-start[0];out[4]=end[1]-start[1];out[5]=end[2]-start[2];*reinterpret_cast<int32_t*>(hit+0x18)=1;
  InterlockedIncrement(&ref->weaks);HitboxDropStrong(ref);
@@ -88,7 +91,7 @@ inline void HitboxWrite(uintptr_t hit,uintptr_t best,const float* b,const float*
  *reinterpret_cast<uint32_t*>(hit+0x48)=entity;
  memcpy(reinterpret_cast<void*>(hit+0x50),b,24);
  const float x=b[0]>p[0]?b[0]:p[0],y=b[1]>p[1]?b[1]:p[1];out[11]=b[3]<x?b[3]:x;out[12]=b[4]<y?b[4]:y;
- const float z=b[2]<=p[2]?p[2]:b[2];out[13]=z<=b[5]?z:b[5];
+ const float z=b[2]<=p[2]?p[2]:b[2];out[13]=z<=b[5]?z:b[5];return true;
 }
 
 // Piercing: when the pick result is not an entity (nothing on the ray), the closest actor accepted by the common filter
