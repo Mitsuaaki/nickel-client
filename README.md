@@ -11,7 +11,7 @@
 > progress. Play in your own worlds, or on servers that allow it, at your own risk.
 
 A launcher and an in-game menu for Minecraft: Bedrock Edition. Press Right Shift in game for
-151 modules (three still marked "Soon"), 26 HUD elements you lay out yourself, Luau scripting, schematics and configs, all under one
+183 modules (four still marked "Soon"), 26 HUD elements you lay out yourself, Luau scripting, schematics and configs, all under one
 animated look with six themes.
 
 [![Download](https://img.shields.io/badge/Download-Nickel.exe-FF8A3D?logo=windows&logoColor=white)](https://nickelclient.com/download)

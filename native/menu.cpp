@@ -704,8 +704,13 @@ const Setting* Find(const Module& item,const char* id){for(auto& setting:item.se
 Module* ModuleById(const char* id){for(auto& item:modules)if(item.id==id)return &item;return nullptr;}
 // Modules listed in the catalogue but not available in Nickel: shown as "Soon" cards (blurred, greyed), never enabled,
 // whether from the card, a keybind or a saved config.
-bool SoonModule(const std::string& id){return id=="disabler"||id=="spoofer"||id=="edition_faker";}
-void KeepSoonModulesOff(){for(const char* id:{"disabler","spoofer","edition_faker"})if(Module* m=ModuleById(id))if(m->enabled){m->enabled=false;Save(*m);}}
+// Pack Switcher is on hold (inside a world only blocks, items and tints follow a pack change; held items, interface and
+// entities keep the previous pack): "Soon" too, unless the file dev-pack-switcher sits next to the settings file.
+bool PackSwitcherHeld(){static int held=-1;if(held<0){if(configPath.empty())return true;const size_t slash=configPath.find_last_of(L"\\/");
+  held=GetFileAttributesW((configPath.substr(0,slash==std::wstring::npos?0:slash+1)+L"dev-pack-switcher").c_str())==INVALID_FILE_ATTRIBUTES?1:0;}return held==1;}
+bool SoonModule(const std::string& id){return id=="disabler"||id=="spoofer"||id=="edition_faker"||(id=="pack_switcher"&&PackSwitcherHeld());}
+void KeepSoonModulesOff(){if(PackSwitcherHeld())if(Module* m=ModuleById("pack_switcher"))if(m->enabled){m->enabled=false;Save(*m);}
+ for(const char* id:{"disabler","spoofer","edition_faker"})if(Module* m=ModuleById(id))if(m->enabled){m->enabled=false;Save(*m);}}
 bool Flag(const Module& item,const char* id,bool fallback){auto setting=Find(item,id);return setting&&setting->kind=="bool"?setting->number!=0:fallback;}
 // Teams rules from the Teams module, rebuilt only when a setting changed (they were rebuilt by 5 modules every frame)
 const nickel::visual::TeamRules& TeamRulesOf(const Module* teams){static nickel::visual::TeamRules rules;static unsigned seen=0;static const Module* who=nullptr;static bool was=false;const bool on=teams&&teams->enabled;

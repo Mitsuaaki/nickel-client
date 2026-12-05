@@ -9,6 +9,31 @@ Nickel's change history comes from its commits and, once published, its releases
 Write a short imperative commit or PR title describing the resulting behavior; release notes are written from that
 record. Do not add a handwritten entry here for each change.
 
+## 1.5.0-beta
+
+### Added
+
+- Auto Web (Combat): places a cobweb from your hotbar at the feet of nearby enemies.
+- Throw Aimbot (Combat): aims your snowballs, eggs and ender pearls at targets.
+- Anchor Optimizer (Combat): removes a detonated respawn anchor on your side right away.
+- Auto Crouch Reset (Movement): sneaks for a moment after each of your hits.
+- Zip Line (Movement): builds a floor under you and a roof over your head so your jumps go very fast.
+- Bow Aimbot has a Predict setting: it aims ahead of a moving target.
+- The launcher's Home shows a small Discord card with the member count, above "Load into Minecraft".
+- Pack Switcher (Utility) is listed as "Soon": changing resource packs without leaving the world is not ready yet.
+
+### Changed
+
+- The launcher and the in-game menu show the running version instead of "V1 Beta".
+- Nickel AI is no longer planned: its "Soon" rows are gone from Settings.
+
+### Fixes
+
+- Bow Aimbot and Trajectories work again on Minecraft 1.26.65: a drawn bow was never seen as ready, so there was no
+  target and no indicator.
+- Hitbox and Piercing tell you when their game hook could not be installed (another client, or a modified game),
+  instead of drawing enlarged boxes that hits did not use.
+
 ## 1.3.4-beta
 
 ### Fixes
