@@ -1,6 +1,6 @@
 #pragma once
 // Server-Sent Events parser (the "text/event-stream" format of the HTML standard, section 9.2.6), fed with chunks of
-// bytes as they arrive. Used by the streaming mode of https_client.hpp (Nickel AI answers). Pure: no network, no
+// bytes as they arrive. Used by the streaming mode of https_client.hpp. Pure: no network, no
 // Windows API; tests/https_client_checks.cpp feeds it byte by byte and in odd chunks.
 //
 // What the standard says and this parser does:

@@ -1,8 +1,7 @@
 """Checks that docs/scripting/nickel.d.luau declares exactly the functions the script engine registers.
 
-The definitions are what Nickel AI's script check and its scripting reference rely on: a function added to (or removed
-from) native/script_engine.hpp RegisterApi without the definitions would make the assistant reject working scripts or
-accept broken ones. Run: python tools/check_script_definitions.py (ctest: script_definitions_checks).
+The definitions are what the scripting reference and editors rely on: a function added to (or removed from)
+native/script_engine.hpp RegisterApi without the definitions would leave them wrong. Run: python tools/check_script_definitions.py (ctest: script_definitions_checks).
 """
 import re
 import sys

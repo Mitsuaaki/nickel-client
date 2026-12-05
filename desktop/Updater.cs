@@ -17,8 +17,8 @@ public static class Updater
 {
  /// <summary>This launcher's version, from &lt;Version&gt; in Nickel.Desktop.csproj (build metadata removed).</summary>
  public static readonly string Version = (typeof(Updater).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0").Split('+')[0];
- /// <summary>Shown next to the name in the launcher and in the in-game menu.</summary>
- public const string Label = "V1 Beta";
+ /// <summary>Shown next to the name in the launcher: "v" and this version (the in-game menu shows the overlay's own, native/public_page.hpp).</summary>
+ public static readonly string Label = "v" + Version;
  private const string Site = "https://nickelclient.com/release/";
  private const string GitHub = "https://github.com/Mitsuaaki/nickel-client/releases/";
  private static readonly TimeSpan DownloadLimit = TimeSpan.FromMinutes(10), StallLimit = TimeSpan.FromSeconds(60);

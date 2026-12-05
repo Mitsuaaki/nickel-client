@@ -26,7 +26,7 @@
 
 namespace game {
 // status: 0 nothing yet / reload pending, 1 reloaded, 3 the game keeps own packs out here, 4 fault, 5 game function not found
-struct PackSwitcherShared{std::atomic<bool> enabled{false},pathTried{false};std::atomic<int> request{0},status{0},included{-1};bool forcing=false,forced=false;int hook=0;
+struct PackSwitcherShared{std::atomic<bool> enabled{false},pathTried{false};std::atomic<int> request{0},status{0},included{-1},rescan{0};std::atomic<int> scanned{0};bool forcing=false,forced=false;int hook=0;uint64_t repo=0,packsBefore=0;
  std::mutex guard;std::string path;volatile long fault=0;int settle=0;void(*log)(const char*)=nullptr;};
 inline PackSwitcherShared& PackSwitcher(){static auto* s=new PackSwitcherShared;return *s;}
 
@@ -52,6 +52,16 @@ inline void PackSettleRaw(const Context& c,uintptr_t game){auto& s=PackSwitcher(
  if(!manager||!compose)return;if(Read(manager+0x17a,&included))s.included=included?1:0;
  if(Read(manager+0x179,&dirty)&&dirty==1){s.forcing=true;reinterpret_cast<void(*)(uint64_t)>(c.base+compose)(manager);s.forcing=false;}}
 
+// The game's list of known packs (ResourcePackRepository, game vt[0x250]): its vector's buffer is replaced by every refresh.
+inline uint64_t PackRepoBuffer(uint64_t repo){uint64_t packs{},first{};return Read(repo+0x38,&packs)&&packs&&Read(packs,&first)?first:0;}
+// Asks the game to read the player's pack folders again (repository vt[0x128], reference RVA 0x17d8900: it drops the
+// user packs it knows and discovers them anew; the game calls it itself, on this thread, from a platform callback).
+// It returns once the work is done (it runs the main-thread scheduler meanwhile). The slot is only called when it holds
+// that very function and the repository says it is initialized (queue state +0x60).
+inline bool PackRescanRaw(const Context& c,uintptr_t game){auto& s=PackSwitcher();const uint64_t get=Virtual(c,game,0x250);uint64_t repo{};if(!get||!CallGetter(get,game,&repo)||!repo)return false;
+ const uint64_t reload=Virtual(c,repo,0x128);const uint32_t expected=Rva(0x17d8900);if(!reload||!expected||reload!=c.base+expected)return false;
+ uint64_t queue{},state{};uint8_t ready{};if(!Read(repo+0x190,&queue)||!queue||!Read(queue,&state)||!state||!Read(state+0x60,&ready)||ready!=1)return false;
+ s.repo=repo;s.packsBefore=PackRepoBuffer(repo);reinterpret_cast<void(*)(uint64_t)>(reload)(repo);return true;}
 // One log line with the manager's state: packs in each of its four stacks (the second is the global one) and in the composed one, its flags (no notification, dirty, global included).
 inline void PackDiag(const Context& c,uintptr_t game,const char* when){auto& s=PackSwitcher();if(!s.log)return;const uint64_t manager=PackManager(c,game);if(!manager)return;
  auto count=[&](uint32_t offset){uint64_t stack{},first{},last{};return Read(manager+offset,&stack)&&stack&&Read(stack+8,&first)&&Read(stack+0x10,&last)&&last>=first?(int)((last-first)/0x128):-1;};
@@ -61,6 +71,9 @@ inline void PackSwitcherWork(uintptr_t game){auto& s=PackSwitcher();if(!s.enable
  if(!s.pathTried){char text[1024]{};const uint32_t function=Rva(0x17ce790);const bool ok=function&&PackPathRaw(c.base+function,text,sizeof(text));
   {std::lock_guard<std::mutex> lock(s.guard);s.path=ok?text:"";}s.pathTried=true;
   if(s.log){char line[1200];snprintf(line,sizeof(line),ok?"Pack Switcher: active packs file %s":"Pack Switcher: the game did not give the active packs file%s",ok?text:"");s.log(line);}}
+  if(s.rescan.exchange(0)){const bool ok=PackRescanRaw(c,game);s.scanned=ok?2:3;if(ok)s.request=1;   // the game empties its stack of own packs when it reads the folders again: it is rebuilt from the active packs file right away
+  if(s.log){char line[160];uint64_t packs{},first{},last{};const bool counted=ok&&Read(s.repo+0x38,&packs)&&packs&&Read(packs,&first)&&Read(packs+8,&last);
+   snprintf(line,sizeof(line),ok?"Pack Switcher: the game read the player's pack folders again (%d packs known, list %s)":"Pack Switcher: this game build cannot be asked to read its pack folders again",counted?(int)((last-first)/0x20):-1,first!=s.packsBefore?"renewed":"unchanged");s.log(line);}}
  if(s.request.exchange(0)){PackDiag(c,game,"before");const int result=PackReloadRaw(c,game);PackDiag(c,game,"after");s.settle=result==1?600:0;if(result==1)PackSettleRaw(c,game);s.status=result;
   if(s.log)s.log(result==1?"Pack Switcher: packs reloaded from the active packs file":result==3?"Pack Switcher: the game keeps own packs out here, nothing changed":"Pack Switcher: reload function not found in this game build");}
  else if(s.settle>0){--s.settle;PackSettleRaw(c,game);if(s.settle==480)PackDiag(c,game,"120 updates later");}}

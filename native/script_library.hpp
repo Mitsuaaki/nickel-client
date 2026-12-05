@@ -3,8 +3,8 @@
 //
 // The engine (script_engine.hpp) implements ScriptLibrary and hands it out through script_engine_api.hpp
 // (ScriptsLibrary()). The Scripting tab (script_ui.hpp) uses only this interface, never the engine's script list or
-// its lock; later components that manage scripts without the menu use it too: installing community scripts (PUBLIC)
-// and an assistant that creates and fixes scripts (Nickel AI). No Lua, no Windows, no menu here:
+// its lock; later components that manage scripts without the menu use it too: installing community scripts (PUBLIC).
+// No Lua, no Windows, no menu here:
 // tests/script_library_checks.cpp. Design: docs/architecture/script-management.md.
 #include <cctype>
 #include <cstddef>

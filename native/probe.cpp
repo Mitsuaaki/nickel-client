@@ -133,7 +133,7 @@ struct Check {
   while(GetTickCount64()<deadline){if(!Frame())return false;if(State(s)){framesAfter=s.submittedFrames;if(s.menuOpen&&s.submittedFrames>framesBefore){framesAdvanced=menuReopened=true;return true;}}Sleep(10);}
   return Fail("frames_advanced","submittedFrames did not advance past the pre-resize count with the menu open");
  }
- // review: NICKEL_REVIEW_HOLD=ms keeps the menu up longer (1500 by default, at most 60000), e.g. for a Nickel AI answer
+ // review: NICKEL_REVIEW_HOLD=ms keeps the menu up longer (1500 by default, at most 60000)
  // to arrive; the frame is saved 300 ms before the end (600 ms after the start by default)
  bool HoldVisible(){
   if(!visible)return true;

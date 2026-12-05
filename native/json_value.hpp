@@ -1,5 +1,5 @@
 #pragma once
-// A small strict JSON value, parser and serializer (RFC 8259), for the overlay's network layer (PUBLIC and Nickel AI).
+// A small strict JSON value, parser and serializer (RFC 8259), for the overlay's network layer (PUBLIC).
 // No game access, no Windows API: tests/json_value_checks.cpp.
 //
 // Strict on input, because the text comes from the network: one value, no comments, no trailing commas, no leading

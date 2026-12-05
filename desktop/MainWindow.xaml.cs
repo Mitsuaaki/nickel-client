@@ -319,10 +319,44 @@ public partial class MainWindow : Window
   }
   var floating = Panel_(0, panel); floating.VerticalAlignment = VerticalAlignment.Bottom;
   home.Children.Add(floating);
+  // Discord card just above the Load panel (a notice, when there is one, goes between the two): logo, invitation and the server's member count (ShowDiscordMembersAsync); a click opens the invite.
+  var discord = new Border { HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 9, 16, 9), CornerRadius = new CornerRadius(0), Background = B("#0d0d0fe0"), Cursor = Cursors.Hand, ToolTip = "Open the Nickel Discord server" };
+  var discordRow = new StackPanel { Orientation = Orientation.Horizontal };
+  discordRow.Children.Add(new Border { Width = 36, Height = 36, CornerRadius = new CornerRadius(0), Background = B("#5865f2"), Child = Icon("discord", 20, B("#ffffff")) });
+  var discordWords = new StackPanel { Margin = new Thickness(11, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+  discordWords.Children.Add(T("Join the Discord", 13.5, SemiBold, "#ffffff"));
+  discordMembers = Wrapped(12, Regular, "#9494a0", 1.3); discordMembers.Margin = new Thickness(0, 2, 0, 0); discordMembers.Text = DiscordPitch; discordWords.Children.Add(discordMembers);
+  discordRow.Children.Add(discordWords);
+  var discordJoin = T("Join", 12.5, SemiBold, "#ffffff"); discordRow.Children.Add(new Border { Margin = new Thickness(18, 0, 0, 0), Padding = new Thickness(12, 5, 12, 6), VerticalAlignment = VerticalAlignment.Center, CornerRadius = new CornerRadius(0), Background = B("#5865f2"), Child = discordJoin });
+  discord.Child = discordRow;
+  discord.MouseEnter += (_, _) => discord.Background = B("#17171df0"); discord.MouseLeave += (_, _) => discord.Background = B("#0d0d0fe0");
+  discord.MouseLeftButtonUp += (_, e) => { e.Handled = true; OpenLink(DiscordUrl); };
+  var above = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(16, 0, 16, 196) }; above.Children.Add(discord); home.Children.Add(above);
+  if (!review) _ = ShowDiscordMembersAsync();
   (homeNotice, homeNoticeText) = Notice();
-  homeNotice.Margin = new Thickness(16, 0, 16, 196); homeNotice.VerticalAlignment = VerticalAlignment.Bottom; homeNotice.Visibility = Visibility.Collapsed;
-  home.Children.Add(homeNotice);
+  homeNotice.Margin = new Thickness(0, 8, 0, 0); homeNotice.Visibility = Visibility.Collapsed;
+  above.Children.Add(homeNotice);
   return home;
+ }
+
+ private const string DiscordPitch = "Get help, follow updates and support the project";
+ private TextBlock discordMembers = null!;
+ // Member and online counts of the Discord server, from Discord's public invite endpoint (no account, nothing sent but
+ // the invite code). Without network, or if the invite changes, the card keeps its plain text.
+ private async Task ShowDiscordMembersAsync()
+ {
+  try
+  {
+   using var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+   var code = DiscordUrl[(DiscordUrl.LastIndexOf('/') + 1)..];
+   using var document = System.Text.Json.JsonDocument.Parse(await client.GetStringAsync($"https://discord.com/api/v10/invites/{code}?with_counts=true"));
+   var root = document.RootElement; var culture = System.Globalization.CultureInfo.InvariantCulture;
+   if (!root.TryGetProperty("approximate_member_count", out var members) || !members.TryGetInt32(out var count) || count <= 0) return;
+   var text = count.ToString("N0", culture) + (count == 1 ? " member" : " members");
+   if (root.TryGetProperty("approximate_presence_count", out var present) && present.TryGetInt32(out var online) && online > 0) text += "  ·  " + online.ToString("N0", culture) + " online";
+   discordMembers.Text = text + "  ·  join us and support the project";
+  }
+  catch { }
  }
 
  private (Border, TextBlock) Notice()

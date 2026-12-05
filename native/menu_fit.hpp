@@ -1,7 +1,7 @@
 #pragma once
 // How large the Nickel menu is drawn in the game window, and where: one pure function, no ImGui, no Windows API,
 // checked by tests/menu_fit_checks.cpp. menu.cpp calls FitMenu once per frame; everything the menu draws (the menu,
-// its side panels, the item profile panel, the Nickel AI bubble and chat window) and every hit area uses the scale it
+// its side panels, the item profile panel) and every hit area uses the scale it
 // returns.
 //
 // The player's own size, scale and place (dragged edges, corner and title bar, kept in module-preferences.ini) are the

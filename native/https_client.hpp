@@ -1,5 +1,5 @@
 #pragma once
-// The overlay's shared HTTPS layer, for PUBLIC (community API) and Nickel AI (streamed answers).
+// The overlay's shared HTTPS layer, for PUBLIC (community API); it can also stream answers.
 // Tests without the game: tests/https_client_checks.cpp (policy, digest, SSE, and requests to a local test server).
 //
 // - Only hosts named in a HostPolicy are reached, over HTTPS on port 443. Plain HTTP is accepted only for 127.0.0.1,
