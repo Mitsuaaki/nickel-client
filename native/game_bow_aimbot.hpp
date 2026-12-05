@@ -39,7 +39,7 @@
 
 namespace game {
 constexpr int kRotBowAimbot=15;
-struct BowAimbotConfig{int targetMode=0;float fov=40,distance=64;bool playersOnly=true,silent=false,indicator=true;};
+struct BowAimbotConfig{int targetMode=0;float fov=40,distance=64;bool playersOnly=true,silent=false,indicator=true;float predict=1.0f;};
 // Aim state kept between updates: angles, runtime id (hasId = the id component was present), valid flag, enable time.
 struct BowAimbotState{float yaw=0,pitch=0;uint64_t id=0;bool hasId=false,valid=false;int64_t startNs=0;};
 // Indicator data for the overlay: target render point, seconds since the enable time, GUI scale, tick of publication.
@@ -66,7 +66,7 @@ inline bool BowPrepare(const Context& c,uint64_t actor,float alpha,TrajectoryPar
  *out=params;return true;}
 
 // Launch velocity for a target offset (see the header). false when no tick count within 200 reaches it.
-inline bool BowSolve(const TrajectoryParams& p,const float* d,float* out){
+inline bool BowSolve(const TrajectoryParams& p,const float* d,float* out,float* ticks=nullptr){
  const float speed=p.speed;if(!(speed>0)||!std::isfinite(speed))return false;
  const float x=d[0],y=d[1],z=d[2];if(!(1e-5f<std::sqrt(z*z+x*x+y*y)))return false;
  const float drag=p.air,gravity=p.gravity;
@@ -78,7 +78,7 @@ inline bool BowSolve(const TrajectoryParams& p,const float* d,float* out){
    for(int k=0;k<20;++k){const float mid=(lo+hi)*0.5f;const float A2=mid*b+sumA;const float y2=(y+mid*a+sumB)/A2,x2=fx/A2,z2=fz/A2;const float len=std::sqrt(x2*x2+y2*y2+z2*z2);
     if(len<=speed)hi=mid;if(speed<len)lo=mid;}
    const float A3=sumA+b*hi;const float rz=fz/A3,rx=fx/A3,ry=(sumB+a*hi+y)/A3;const float inv=1.0f/std::sqrt(ry*ry+rx*rx+rz*rz);
-   out[0]=speed*inv*rx;out[1]=speed*inv*ry;out[2]=rz*inv*speed;return true;}
+   out[0]=speed*inv*rx;out[1]=speed*inv*ry;out[2]=rz*inv*speed;if(ticks)*ticks=(float)tick+hi;return true;}
   b=drag*b;a=a*drag+gravity;sumA=A;sumB=B;}
  return false;}
 
@@ -107,6 +107,17 @@ inline bool BowRenderPoint(uintptr_t actor,float* out){
  out[0]=((p[0]-hx)+hx+p[0]+0.0f)*0.5f;out[1]=(y+(b[4]-b[1])+y+0.0f)*0.5f;out[2]=(hz+p[2]+0.0f+(p[2]-hz))*0.5f;return true;}
 
 struct BowCandidate{uint64_t actor=0;float point[3]{};float score=INFINITY;};
+// Prediction (Nickel): horizontal speed of a target in blocks per tick, measured from the movement of its box centre
+// between updates (the velocity stored on a remote actor is not kept up to date) and smoothed. Entries not seen for a
+// second are reused. GameUpdate thread only.
+struct BowTrack{uint64_t actor=0;float at[3]{};float v[2]{};int64_t ns=0;};
+inline void BowTargetSpeed(uint64_t actor,const float* centre,float* vx,float* vz){static std::array<BowTrack,16> tracks{};const int64_t now=CombatNs();BowTrack* hit=nullptr;BowTrack* spare=&tracks[0];
+ for(auto& t:tracks){if(t.actor==actor){hit=&t;break;}if(t.ns<spare->ns)spare=&t;}
+ *vx=0;*vz=0;if(!hit||(double)(now-hit->ns)>1e9){BowTrack fresh{};fresh.actor=actor;memcpy(fresh.at,centre,12);fresh.ns=now;*(hit?hit:spare)=fresh;return;}
+ const float ticks=(float)((double)(now-hit->ns)/5e7);if(ticks<0.2f){*vx=hit->v[0];*vz=hit->v[1];return;}   // less than 10 ms: keep the last measure
+ const float nx=(centre[0]-hit->at[0])/ticks,nz=(centre[2]-hit->at[2])/ticks;
+ if(std::fabs(nx)>3.f||std::fabs(nz)>3.f){hit->v[0]=hit->v[1]=0;}else{hit->v[0]=hit->v[0]*0.6f+nx*0.4f;hit->v[1]=hit->v[1]*0.6f+nz*0.4f;}   // a teleport is not a speed
+ memcpy(hit->at,centre,12);hit->ns=now;*vx=hit->v[0];*vz=hit->v[1];}
 // Flight simulation; returns the first entity hit (0 for a block or nothing).
 inline uint64_t BowSimulate(const Context& c,uint64_t region,const TrajectoryParams& p,const float* start,const float* velocity,const std::vector<TrajectoryBody>& bodies){
  for(int i=0;i<3;++i)if(!std::isfinite(start[i])||!std::isfinite(velocity[i]))return 0;
@@ -154,8 +165,15 @@ inline void BowAimbotWork(){
  std::vector<TrajectoryBody> bodies;TrajectoryBodies(c,c.actor,start,bodies);std::reverse(bodies.begin(),bodies.end());   // the game lists the bodies from the end of the view, which decides ties
  bool found=false;float yaw=0,pitch=0;uint64_t id=0;bool hasId=false;
  for(const auto& candidate:list){if(!candidate.actor)break;
-  const float delta[3]={candidate.point[0]-start[0],candidate.point[1]-start[1],candidate.point[2]-start[2]};float velocity[3];if(!BowSolve(p,delta,velocity))continue;
-  if(BowSimulate(c,region,p,start,velocity,bodies)!=candidate.actor)continue;
+  float delta[3]={candidate.point[0]-start[0],candidate.point[1]-start[1],candidate.point[2]-start[2]};float velocity[3];float flight=0;if(!BowSolve(p,delta,velocity,&flight))continue;
+  // Prediction: aim where the target will be when the arrow arrives (its horizontal speed x the flight time, solved
+  // again twice because the flight time changes with the new point). The check then uses the target's box moved there.
+  float lead[2]={0,0};float tvx=0,tvz=0;BowTargetSpeed(candidate.actor,candidate.point,&tvx,&tvz);
+  if(k.predict>0.f&&(tvx!=0.f||tvz!=0.f)){bool ok=true;for(int pass=0;pass<3&&ok;++pass){lead[0]=tvx*flight*k.predict;lead[1]=tvz*flight*k.predict;
+    delta[0]=candidate.point[0]+lead[0]-start[0];delta[2]=candidate.point[2]+lead[1]-start[2];ok=BowSolve(p,delta,velocity,&flight);}if(!ok)continue;}
+  if(lead[0]!=0.f||lead[1]!=0.f){std::vector<TrajectoryBody> moved=bodies;for(auto& body:moved)if(body.actor==candidate.actor){body.box[0]+=lead[0];body.box[3]+=lead[0];body.box[2]+=lead[1];body.box[5]+=lead[1];}
+   if(BowSimulate(c,region,p,start,velocity,moved)!=candidate.actor)continue;}
+  else if(BowSimulate(c,region,p,start,velocity,bodies)!=candidate.actor)continue;
   const float planar=(float)std::sqrt((double)velocity[0]*(double)velocity[0]+(double)velocity[2]*(double)velocity[2]);
   yaw=(float)std::atan2((double)-velocity[0],(double)velocity[2])*57.295780181884766f;pitch=(float)std::atan2((double)velocity[1],(double)planar)*-57.295780181884766f;
   hasId=RuntimeId(candidate.actor,&id);found=true;break;}

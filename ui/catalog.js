@@ -1096,6 +1096,22 @@ window.NICKEL_CATALOG = {
      "dependsValue": 0
     },
     {
+     "id": "predict",
+     "name": "Predict",
+     "description": "Aim ahead of a moving target. 0 aims straight at it",
+     "kind": "number",
+     "minimum": 0,
+     "maximum": 200,
+     "step": 5,
+     "number": 100,
+     "text": "",
+     "options": [],
+     "unit": "%",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    },
+    {
      "id": "target_indicator",
      "name": "Target Indicator",
      "description": "Mark the current target with spinning corners",

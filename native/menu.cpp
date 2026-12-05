@@ -1747,7 +1747,7 @@ void DrawHud(ImTextureID logo){
    {std::lock_guard<std::mutex> lock(s.guard);
     if(on){auto& k=s.cfg;auto pick=[&](const char* id){auto st=Find(*ba,id);return st?st->text:std::string();};auto num=[&](const char* id,float d){auto st=Find(*ba,id);return st?(float)st->number:d;};
      k.targetMode=pick("target_mode")=="Distance"?1:0;k.fov=num("fov",40);k.distance=num("distance",64);k.playersOnly=Flag(*ba,"players_only",true);
-     k.silent=Flag(*ba,"silent",false);k.indicator=Flag(*ba,"target_indicator",true);}}
+     k.silent=Flag(*ba,"silent",false);k.indicator=Flag(*ba,"target_indicator",true);k.predict=num("predict",100)/100.f;}}
    if(s.enabled!=on){s.enabled=on;game::BowAimbotActivate();}   // same handler for enable and disable: valid flag cleared, timer restarted, request released
    game::Rotations().enabled[game::kRotBowAimbot]=on;
    if(on){if(game::InstallFreeLookHooks(WriteLog)==1)game::combatGameUpdate=CombatGameUpdates;
