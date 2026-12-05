@@ -39,12 +39,12 @@
 
 namespace game {
 constexpr int kRotBowAimbot=15;
-struct BowAimbotConfig{int targetMode=0;float fov=40,distance=64;bool playersOnly=true,silent=false,indicator=true;float predict=1.0f;};
+struct BowAimbotConfig{int targetMode=0;float fov=40,distance=64;bool playersOnly=true,silent=false,indicator=true;float predict=1.0f;bool snowballs=true,eggs=true,pearls=false;};   // snowballs / eggs / pearls: Throw Aimbot only
 // Aim state kept between updates: angles, runtime id (hasId = the id component was present), valid flag, enable time.
 struct BowAimbotState{float yaw=0,pitch=0;uint64_t id=0;bool hasId=false,valid=false;int64_t startNs=0;};
 // Indicator data for the overlay: target render point, seconds since the enable time, GUI scale, tick of publication.
 struct BowIndicator{bool valid=false;float world[3]{};double seconds=0;float scale=1;uint64_t tick=0;};
-struct BowAimbotShared{std::mutex guard;std::atomic<bool> enabled{false};BowAimbotConfig cfg;BowAimbotState st;
+struct BowAimbotShared{std::mutex guard;std::atomic<bool> enabled{false},throwEnabled{false};BowAimbotConfig cfg,throwCfg;BowAimbotState st;   // throwEnabled / throwCfg: Throw Aimbot
  std::mutex drawGuard;BowIndicator indicator;volatile long fault=0,screenFault=0;};
 inline BowAimbotShared& BowAimbot(){static auto* s=new BowAimbotShared;return *s;}
 // Enabling and disabling both run the same handler: valid flag cleared, timer restarted.
@@ -64,6 +64,22 @@ inline bool BowPrepare(const Context& c,uint64_t actor,float alpha,TrajectoryPar
  const float power=reinterpret_cast<float(*)(uint64_t,uint64_t,int,float)>(powerOf)(item,stack,duration,alpha);
  TrajectoryParams params=TrajectoryBds(0);params.speed=power/TrajectoryBds(0).speed*params.speed;if(!(params.speed>0))return false;
  *out=params;return true;}
+
+// Throw Aimbot (Nickel): the same aim for the items thrown straight from the hand. While a snowball, an egg or (if
+// asked) an ender pearl is in the selected slot, the aim is kept on the best target all the time, since the throw
+// leaves on the click itself. Flight parameters: TrajectoryBds(1..3). It has its own settings (throwCfg).
+// What is in hand and wanted: 0 = a bow being drawn with Bow Aimbot on, 1 = a throwable with Throw Aimbot on, -1 = nothing.
+inline int BowWanted(const Context& c,uint64_t actor,TrajectoryParams* out,BowAimbotConfig* cfg=nullptr){auto& s=BowAimbot();
+ if(s.enabled&&BowPrepare(c,actor,1.0f,out)){if(cfg){std::lock_guard<std::mutex> lock(s.guard);*cfg=s.cfg;}return 0;}
+ if(!s.throwEnabled)return -1;
+ uint64_t supplies{},inventory{};int32_t selected{};
+ if(!Read(actor+0x5e0,&supplies)||!supplies||!Read(supplies+0x10,&selected)||selected<0||selected>40||!Read(supplies+0xb8,&inventory)||!inventory)return -1;
+ const uint64_t get=Virtual(c,inventory,0x38);if(!get)return -1;
+ const uint64_t stack=reinterpret_cast<uint64_t(*)(uint64_t,int)>(get)(inventory,selected);if(!ValidStack(stack))return -1;
+ const uint64_t item=ItemOf(stack);char full[64]{};int kind{};if(!item||!Text(item+0xd8,full,sizeof(full))||!TrajectoryKind(full,&kind)||kind<1||kind>3)return -1;
+ BowAimbotConfig k;{std::lock_guard<std::mutex> lock(s.guard);k=s.throwCfg;}
+ if((kind==1&&!k.snowballs)||(kind==2&&!k.eggs)||(kind==3&&!k.pearls))return -1;
+ *out=TrajectoryBds(kind);if(cfg)*cfg=k;return 1;}
 
 // Launch velocity for a target offset (see the header). false when no tick count within 200 reaches it.
 inline bool BowSolve(const TrajectoryParams& p,const float* d,float* out,float* ticks=nullptr){
@@ -142,9 +158,9 @@ inline uint64_t BowSimulate(const Context& c,uint64_t region,const TrajectoryPar
 
 // GameUpdate: picks the target, solves and checks the shot, stores the aim and submits the rotation request.
 inline void BowAimbotWork(){
- auto& s=BowAimbot();if(!s.enabled)return;BowAimbotConfig k;{std::lock_guard<std::mutex> lock(s.guard);k=s.cfg;s.st.valid=false;}
+ auto& s=BowAimbot();if(!s.enabled&&!s.throwEnabled)return;BowAimbotConfig k;{std::lock_guard<std::mutex> lock(s.guard);s.st.valid=false;}
  Context c{};if(!Local(&c)||!StickyHasInput(c))return;
- TrajectoryParams p{};if(!BowPrepare(c,c.actor,1.0f,&p))return;
+ TrajectoryParams p{};if(BowWanted(c,c.actor,&p,&k)<0)return;
  float start[4]{};reinterpret_cast<float*(*)(float*,uint64_t,float)>(c.base+Rva(0x2ceda40))(start,c.actor,1.0f);
  for(int i=0;i<3;++i)if(!std::isfinite(start[i]))return;
  BowCameraData cam{};if(!BowCamera(c,&cam))return;
@@ -181,7 +197,7 @@ inline void BowAimbotWork(){
  if(!found)return;
  RotRequest q;q.module=kRotBowAimbot;q.yaw=yaw;q.pitch=pitch;q.priority=1;q.mode=k.silent?2:0;q.relative=false;q.yawOnly=false;q.speed=k.silent?0.0f:14.0f;
  q.predicate=[](uintptr_t actor){auto& b=BowAimbot();BowAimbotState st;{std::lock_guard<std::mutex> lock(b.guard);st=b.st;}if(!st.valid)return false;
-  Context ctx{};if(!Local(&ctx))return false;TrajectoryParams params{};if(!BowPrepare(ctx,actor,1.0f,&params))return false;
+  Context ctx{};if(!Local(&ctx))return false;TrajectoryParams params{};if(BowWanted(ctx,actor,&params)<0)return false;
   if(st.hasId){uintptr_t target{};if(!ActorByRuntimeId(ctx.registry,st.id,&target)||!target)return false;}return true;};   // still wanted
  RotSubmit(std::move(q));}
 inline void BowAimbotTick(){auto& s=BowAimbot();if(s.fault)return;__try{BowAimbotWork();}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&s.fault,1);}}
@@ -189,9 +205,9 @@ inline void BowAimbotTick(){auto& s=BowAimbot();if(s.fault)return;__try{BowAimbo
 // ScreenViewRender: publishes the indicator point while the aim is valid and a bow is drawn.
 inline void BowAimbotScreenWork(){
  auto& s=BowAimbot();BowIndicator out{};bool want=false;BowAimbotConfig k;BowAimbotState st;
- if(s.enabled){std::lock_guard<std::mutex> lock(s.guard);k=s.cfg;st=s.st;want=k.indicator&&st.valid&&st.hasId;}
+ if(s.enabled||s.throwEnabled){std::lock_guard<std::mutex> lock(s.guard);st=s.st;want=st.valid&&st.hasId;}
  Context c{};TrajectoryParams p{};uintptr_t target{};float point[3];
- if(want&&Local(&c)&&StickyHasInput(c)&&BowPrepare(c,c.actor,1.0f,&p)&&ActorByRuntimeId(c.registry,st.id,&target)&&target&&BowRenderPoint(target,point)){
+ if(want&&Local(&c)&&StickyHasInput(c)&&BowWanted(c,c.actor,&p,&k)>=0&&k.indicator&&ActorByRuntimeId(c.registry,st.id,&target)&&target&&BowRenderPoint(target,point)){
   out.valid=true;memcpy(out.world,point,12);out.seconds=(double)(CombatNs()-st.startNs)/1000000.0/1000.0;out.tick=GetTickCount64();
   uint64_t gui{};float size[6];out.scale=1;if(Read(c.client+0x668,&gui)&&gui&&Floats(gui+0x40,size,6)&&size[0]>0&&size[4]>0)out.scale=size[0]/size[4];}   // pixels per GUI unit
  std::lock_guard<std::mutex> lock(s.drawGuard);s.indicator=out;}

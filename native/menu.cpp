@@ -1763,9 +1763,16 @@ void DrawHud(ImTextureID logo){
     if(on){auto& k=s.cfg;auto pick=[&](const char* id){auto st=Find(*ba,id);return st?st->text:std::string();};auto num=[&](const char* id,float d){auto st=Find(*ba,id);return st?(float)st->number:d;};
      k.targetMode=pick("target_mode")=="Distance"?1:0;k.fov=num("fov",40);k.distance=num("distance",64);k.playersOnly=Flag(*ba,"players_only",true);
      k.silent=Flag(*ba,"silent",false);k.indicator=Flag(*ba,"target_indicator",true);k.predict=num("predict",100)/100.f;}}
-   if(s.enabled!=on){s.enabled=on;game::BowAimbotActivate();}   // same handler for enable and disable: valid flag cleared, timer restarted, request released
-   game::Rotations().enabled[game::kRotBowAimbot]=on;
-   if(on){if(game::InstallFreeLookHooks(WriteLog)==1)game::combatGameUpdate=CombatGameUpdates;
+   // Throw Aimbot: same engine and rotation id, its own settings
+   static Module* ta=ModuleById("throw_aimbot");const bool thrown=ta&&ta->enabled;
+   {std::lock_guard<std::mutex> lock(s.guard);
+    if(thrown){auto& k=s.throwCfg;auto pick=[&](const char* id){auto st=Find(*ta,id);return st?st->text:std::string();};auto num=[&](const char* id,float d){auto st=Find(*ta,id);return st?(float)st->number:d;};
+     k.targetMode=pick("target_mode")=="Distance"?1:0;k.fov=num("fov",30);k.distance=num("distance",32);k.playersOnly=Flag(*ta,"players_only",true);
+     k.silent=Flag(*ta,"silent",false);k.indicator=Flag(*ta,"target_indicator",true);k.predict=num("predict",100)/100.f;
+     k.snowballs=Flag(*ta,"snowballs",true);k.eggs=Flag(*ta,"eggs",true);k.pearls=Flag(*ta,"ender_pearls",false);}}
+   if(s.enabled!=on||s.throwEnabled!=thrown){s.enabled=on;s.throwEnabled=thrown;game::BowAimbotActivate();}   // same handler for enable and disable: valid flag cleared, timer restarted, request released
+   game::Rotations().enabled[game::kRotBowAimbot]=on||thrown;
+   if(on||thrown){if(game::InstallFreeLookHooks(WriteLog)==1)game::combatGameUpdate=CombatGameUpdates;
     if(game::InstallScreenHook(WriteLog)==1)game::combatScreen=CombatScreens;wantRotations=true;}}
   // PvP Bot (game_pvp_bot.hpp): LevelTick (UtilityTick), GameUpdate clicker, SprintIntent input, SetActorMotion (Jump Reset),
   // screen render (Refill Hotbar), action thread (item sequences), rotation manager (id 17).
@@ -1953,7 +1960,7 @@ void DrawHud(ImTextureID logo){
  {std::lock_guard<std::mutex> lock(game::Shared().guard);worldFrame.worldSerial=game::Shared().worldSerial;}
  game::ReadDimension(&worldFrame.dimension);
  {static Module* esp=ModuleById("esp");static Module* tracers=ModuleById("tracers");static Module* arrows=ModuleById("arrows");static Module* teams=ModuleById("teams");
-  const bool useEsp=esp&&esp->enabled,useTracers=tracers&&tracers->enabled,useArrows=arrows&&arrows->enabled,useReach=reachRange&&reachRange->enabled;static Module* bowAim=ModuleById("bow_aimbot");const bool useBowIndicator=bowAim&&bowAim->enabled&&Flag(*bowAim,"target_indicator",true);
+  const bool useEsp=esp&&esp->enabled,useTracers=tracers&&tracers->enabled,useArrows=arrows&&arrows->enabled,useReach=reachRange&&reachRange->enabled;static Module* bowAim=ModuleById("bow_aimbot");static Module* throwAim=ModuleById("throw_aimbot");const bool useBowIndicator=(bowAim&&bowAim->enabled&&Flag(*bowAim,"target_indicator",true))||(throwAim&&throwAim->enabled&&Flag(*throwAim,"target_indicator",true));
   static std::unordered_map<uint64_t,float> arrowAngles;if(!useArrows)arrowAngles.clear();
   if(useEsp||useTracers||useArrows||useReach||useBowIndicator){worldCameraWanted=true;game::InstallScreenHook(WriteLog);auto& view=game::View();
    float m[16],origin[3];uint64_t tick;AcquireSRWLockShared(&view.lock);memcpy(m,view.m,sizeof(m));memcpy(origin,view.origin,sizeof(origin));tick=view.tick;ReleaseSRWLockShared(&view.lock);

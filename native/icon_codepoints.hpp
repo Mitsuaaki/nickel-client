@@ -34,6 +34,7 @@ inline constexpr ModuleIcon kModuleIcons[] = {
   {"hitbox", 0xE257},   // scan
   {"criticals", 0xE1B4},   // zap
   {"bow_aimbot", 0xE65E},   // bow-arrow
+  {"throw_aimbot", 0xE65E},   // bow-arrow
   {"anti_bot", 0xE5E0},   // bot-off
   {"teams", 0xE1A4},   // users
   {"right_clicker", 0xE6C0},   // mouse-right
