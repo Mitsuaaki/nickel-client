@@ -4,7 +4,7 @@ M={
 # Combat
 'aim_assist':'crosshair','auto_clicker':'mouse-pointer-click','kill_aura':'swords','reach':'ruler','trigger_bot':'target','hitbox':'scan',
 'criticals':'zap','bow_aimbot':'bow-arrow','anti_bot':'bot-off','teams':'users','right_clicker':'mouse-right','click_assist':'pointer',
-'sticky_aim':'magnet','hit_select':'timer-reset','backtrack':'history','auto_anchor':'anchor','crystal_optimizer':'gem','anti_crystal':'shield-x',
+'sticky_aim':'magnet','hit_select':'timer-reset','backtrack':'history','auto_anchor':'anchor','auto_web':'grid-3x3','crystal_optimizer':'gem','anti_crystal':'shield-x',
 'auto_mace':'hammer','auto_crossbow':'arrow-right-to-line','misplace':'move','auto_360':'rotate-3d','piercing':'drill','pvp_bot':'bot','auto_crystal':'diamond',
 # Movement
 'velocity':'wind','auto_sprint':'chevrons-right','speed':'gauge','flight':'plane','no_fall':'arrow-down-to-dot','no_slow_down':'snail','step':'trending-up',

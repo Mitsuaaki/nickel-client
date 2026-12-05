@@ -57,6 +57,7 @@
 #include "game_sticky_aim.hpp"
 #include "game_crystal.hpp"
 #include "game_auto_anchor.hpp"
+#include "game_auto_web.hpp"
 #include "game_auto_crossbow.hpp"
 #include "game_auto_crystal.hpp"
 #include "game_auto_mace.hpp"
@@ -100,7 +101,7 @@
 static void AttachRotations(){static bool ready=false;if(ready)return;ready=game::InstallFreeLookHooks(overlay::WriteLog)==1&&game::InstallMapHooks(overlay::WriteLog)==1&&game::InstallScreenHook(overlay::WriteLog)==1&&game::InstallSendHook(overlay::WriteLog)==1;
  if(ready){game::RotInstall();game::rotationGameUpdate=game::DerpTick;game::utilityTick=game::UtilityTick;game::sprintUtility=game::JumpInput;game::InstallFreeCameraHooks(overlay::WriteLog);if(overlay::WriteLog)overlay::WriteLog("Rotations: rotation manager attached (GameUpdate, LevelTick, screen, camera, PlayerAuthInput)");}}
 // Combat modules that submit action sequences, run on the action thread before the planner
-static void CombatActionFrames(){game::AutoAnchorTick();game::AutoCrossbowTick();game::AutoCrystalTick();game::PvpBotFrame();}
+static void CombatActionFrames(){game::AutoAnchorTick();game::AutoWebTick();game::AutoCrossbowTick();game::AutoCrystalTick();game::PvpBotFrame();}
 // BuildBlock cancel shared by Schematics (auto place) and Auto Crystal (busy)
 // Attack event subscribers: Hit Select can cancel; Auto Mace records the hit
 static bool CombatAttackCancel(uintptr_t local,uintptr_t target){const bool cancel=game::HitSelectCancel(local,target);if(!cancel)game::AutoMaceAttack(target);return cancel;}
@@ -1707,6 +1708,12 @@ void DrawHud(ImTextureID logo){
    if(s.enabled!=on){s.enabled=on;s.resetPending=true;}
    if(on){if(game::InstallScreenHook(WriteLog)==1){game::screenUtility=game::ActionGameUpdate;game::actionCombatFrame=CombatActionFrames;game::actionReceive=game::ActionReceive;}
     if(game::InstallBlockActionHooks(WriteLog)==1)game::buildObserve=game::AutoAnchorBuildGuarded;}}
+  // Auto Web (game_auto_web.hpp): a hotbar cobweb placed at the feet of nearby enemies (action sequences)
+  {static Module* aw=ModuleById("auto_web");auto& s=game::AutoWeb();const bool on=aw&&aw->enabled;
+   if(aw){s.ghost=Flag(*aw,"ghost_place",true);s.doubleWeb=Flag(*aw,"double_web",false);s.playersOnly=Flag(*aw,"players_only",true);
+    if(auto r=Find(*aw,"range"))s.range=(float)r->number;if(auto d=Find(*aw,"delay"))s.delay=(int)std::lround(d->number);}
+   if(s.enabled!=on){s.enabled=on;s.resetPending=true;}
+   if(on){if(game::InstallScreenHook(WriteLog)==1){game::screenUtility=game::ActionGameUpdate;game::actionCombatFrame=CombatActionFrames;game::actionReceive=game::ActionReceive;}}}
   // Auto Crossbow (game_auto_crossbow.hpp): charged hotbar crossbows fired once on enable, then off (action sequences)
   {static Module* ac=ModuleById("auto_crossbow");static bool was=false;auto& s=game::AutoCrossbow();const bool on=ac&&ac->enabled;
    if(ac){s.silent=Flag(*ac,"silent_use",true);if(auto d=Find(*ac,"delay"))s.delay=(int)std::lround(d->number);
