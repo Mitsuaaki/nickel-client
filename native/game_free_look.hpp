@@ -82,7 +82,7 @@ inline bool FreeLookCameraGuarded(uintptr_t actor){__try{return FreeLookCameraWo
 // GameUpdate #30 (MinecraftGame::update, rcx only): the event fires BEFORE the game function runs.
 using FreeLookGameUpdateFunction=void(*)(void*);inline FreeLookGameUpdateFunction freeLookGameUpdateOriginal=nullptr;
 inline void FreeLookGameUpdateDetour(void* game){
- auto& shared=FreeLookState();InterlockedExchange(&shared.gameThread,(long)GetCurrentThreadId());FreeLookUpdateGuarded();{auto rp=rotationPush;if(rp)rp(0);if(auto g=rotationGameUpdate)g();if(auto cg=combatGameUpdate)cg();if(auto dg=discordGameUpdate)dg();if(rp)if(auto pop=rotationPop)pop();}if(auto l=lagGameUpdate)l();freeLookGameUpdateOriginal(game);
+ auto& shared=FreeLookState();InterlockedExchange(&shared.gameThread,(long)GetCurrentThreadId());FreeLookUpdateGuarded();{auto rp=rotationPush;if(rp)rp(0);if(auto g=rotationGameUpdate)g();if(auto cg=combatGameUpdate)cg();if(auto dg=discordGameUpdate)dg();if(rp)if(auto pop=rotationPop)pop();}if(auto l=lagGameUpdate)l();if(auto pk=packGameUpdate)pk(game);freeLookGameUpdateOriginal(game);
 }
 inline void(*volatile combatCamera)()=nullptr;   // Combat: UpdatePlayerFromCamera subscribers (Auto Mace)
 using FreeLookCameraFunction=void(*)(void*,void*,void*);inline FreeLookCameraFunction freeLookCameraOriginal=nullptr;

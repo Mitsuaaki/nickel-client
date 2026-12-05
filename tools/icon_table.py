@@ -26,7 +26,7 @@ M={
 'item_esp':'package-search','item_physics':'orbit','jump_circles':'circle','sound_esp':'volume-2','subtitles':'captions',
 # Utility
 'scaffold':'construction','timer':'timer','blink':'zap-off','disabler':'power-off','nuker':'bomb','fake_lag':'wifi-off','auto_disconnect':'log-out',
-'spammer':'megaphone','nick_hider':'venetian-mask','stream_hide':'monitor-off','discord_presence':'@discord','insta_break':'pickaxe','throw_pot':'flask-round',
+'spammer':'megaphone','nick_hider':'venetian-mask','stream_hide':'monitor-off','discord_presence':'@discord','pack_switcher':'paintbrush','insta_break':'pickaxe','throw_pot':'flask-round',
 'pearl_catch':'circle-dot-dashed','wind_charge':'tornado','spear_dash':'move-up-right','replenish':'refresh-ccw','auto_block_reset':'square-plus','derp':'loader',
 'spoofer':'fingerprint','edition_faker':'smartphone','visual_range':'radar','skin_stealer':'image-down','auto_sign':'signpost','no_packet':'package-x',
 'packet_logger':'scroll-text','vsync_disabler':'monitor','air_place':'square-dashed-mouse-pointer','bed_breaker':'bed',

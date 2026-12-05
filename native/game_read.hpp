@@ -206,6 +206,7 @@ inline void(*volatile rotationGameUpdate)()=nullptr;
 inline void(*volatile combatGameUpdate)()=nullptr;
 inline void(*volatile discordGameUpdate)()=nullptr;   // Discord Presence (game_discord.hpp)
 inline void(*volatile lagGameUpdate)()=nullptr;
+inline void(*volatile packGameUpdate)(void*)=nullptr;   // Pack Switcher (game_pack_switcher.hpp): receives MinecraftGame
 // Movement modules (game_movement.hpp): SprintIntent (input, state, flags) and packet receive.
 inline void(*volatile sprintMovement)(uint64_t input,uint64_t state,uint64_t flags)=nullptr;inline void(*volatile movementReceive)(uintptr_t packet,int id)=nullptr;
 // Item registry of the game's thread-local block (index at game RVA 0x128767c8, block = gs:[0x58][index], initialised when

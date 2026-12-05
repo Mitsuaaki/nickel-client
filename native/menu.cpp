@@ -61,6 +61,7 @@
 #include "game_auto_crouch.hpp"
 #include "game_anchor_optimizer.hpp"
 #include "game_zip_line.hpp"
+#include "game_pack_switcher.hpp"
 #include "game_auto_crossbow.hpp"
 #include "game_auto_crystal.hpp"
 #include "game_auto_mace.hpp"
@@ -126,7 +127,7 @@ bool GameMenuScreenShown();
 // Menu geometry, adjustable with the mouse: drag the title to move, drag an edge to resize that side,
 // drag a corner to change the overall scale, double-click the title to reset.
 float menuW=1012,menuH=578,menuWantW=1012,menuWantH=578,menuScale=1,menuX=-1,menuY=-1,dragW=0,dragH=0,dragScale=1,dragX=0,dragY=0;int dragMode=0;ImVec2 dragStart;std::map<std::string,float> animation;std::map<std::string,std::string> keybinds;std::map<std::string,int> keycodes;struct Notice{int kind;std::string title,body;};std::vector<Notice> notices;   // pending notifications (5 = module toggled by key, 7 = configs)
-bool mapOpen=false,worldCameraWanted=false;bool waypointsOpen=false;HWND gameWindowForKeys=nullptr;const char* particleOptions[15]={"All Particles","Critical Hit","Sharpness","Totem","Potion Effects","Smoke","Flames","Explosions","Water Splashes","Bubbles","Portals","Hearts","Enchanting Table","Block Breaking","Redstone"};   // full-screen MiniMap view (World Map Key)
+bool mapOpen=false,worldCameraWanted=false;bool waypointsOpen=false;bool packsOpen=false,packsReload=false;HWND gameWindowForKeys=nullptr;const char* particleOptions[15]={"All Particles","Critical Hit","Sharpness","Totem","Potion Effects","Smoke","Flames","Explosions","Water Splashes","Bubbles","Portals","Hearts","Enchanting Table","Block Breaking","Redstone"};   // full-screen MiniMap view (World Map Key)
 #include "script_engine_api.hpp"   // the Luau engine, as the menu and the hooks see it (defined in script_engine.hpp)
 ScriptHost& MenuScriptHostInstance();   // what the engine may use of the menu (menu_script_host.hpp)
 Setting* listeningSetting=nullptr;Module* listeningModule=nullptr;const std::vector<std::string>& RegistryNames(bool blocks);   // key setting waiting for input (stored as "Name|code")
@@ -423,6 +424,7 @@ void HandleKey(unsigned vk,long long lparam){
  // re-binding a Keystrokes key: Escape cancels, Backspace / Delete goes back to the game's binding, any other key is taken
  if(keystrokeListening>=0){const int index=keystrokeListening;keystrokeListening=-1;if(vk==VK_ESCAPE)return;KeystrokeBind(index,vk==VK_BACK||vk==VK_DELETE?0:(int)vk);return;}
  if(vk==VK_SHIFT||vk==VK_RSHIFT||vk==VK_LSHIFT||vk==VK_CONTROL||vk==VK_MENU||vk==VK_LWIN||vk==VK_RWIN)return;
+ if(opened&&packsOpen){for(auto& item:modules)if(item.id=="pack_switcher"&&(vk==VK_ESCAPE||SettingKey(item,"manager_key")==(int)vk)&&gameWindowForKeys){ToggleMenu(gameWindowForKeys);break;}return;}   // pack window: Escape or its key closes it
  if(opened&&waypointsOpen)return;   // Waypoints manager: text input goes through ImGui
  if(opened&&mapOpen){for(auto& item:modules)if(item.id=="minimap"&&SettingKey(item,"world_map_key")==(int)vk&&gameWindowForKeys)ToggleMenu(gameWindowForKeys);return;}   // the same key closes the map
  if(opened){
@@ -445,6 +447,7 @@ void HandleKey(unsigned vk,long long lparam){
  if(!KeysAllowed())return;ScriptsKey(vk);   // chat, pause, inventory...: no client key acts
  for(auto& item:modules)if(item.id=="minimap"&&item.enabled&&gameWindowForKeys&&SettingKey(item,"world_map_key")==(int)vk){mapOpen=true;ToggleMenu(gameWindowForKeys);return;}
  for(auto& item:modules)if(item.id=="waypoints"&&item.enabled&&gameWindowForKeys&&SettingKey(item,"manager_key")==(int)vk){waypointsOpen=true;ToggleMenu(gameWindowForKeys);return;}   // Waypoints Manager Key; World Map Key opens a full-screen map with input captured like the menu
+ for(auto& item:modules)if(item.id=="pack_switcher"&&item.enabled&&gameWindowForKeys&&SettingKey(item,"manager_key")==(int)vk){packsOpen=true;packsReload=true;ToggleMenu(gameWindowForKeys);return;}   // Pack Switcher Manager Key
  // "Panic key": turns off every module at once.
  if(menuKeys[0].code==(int)vk){for(auto& item:modules)if(item.enabled){item.enabled=false;Save(item);}return;}
  for(auto& bound:configKeys)if(bound.second==(int)vk){LoadConfig(std::string(bound.first));return;}   // config keys take precedence over module keys
@@ -460,7 +463,7 @@ void ToggleMenu(HWND hwnd){
  opened=!opened;game::menuPause=opened.load();
  if(opened){menuOpenedAt=GetTickCount64();for(int i=0;i<game::kScreenSlots;++i){const ULONGLONG at=game::otherScreenAt[i].load();menuOpenScreens[i]=at&&menuOpenedAt-at<250?game::otherScreenHash[i].load():0;}game::Context c{};menuOpenedInWorld=game::Local(&c);menuOpenedPlaying=Playing();}
  if(opened){GetClipCursor(&previousClip);ClipCursor(nullptr);cursorBalance=0;for(int i=0;i<16;++i){++cursorBalance;if(ShowCursor(TRUE)>=0)break;}SetCursor(LoadCursor(nullptr,IDC_ARROW));}
- else{while(cursorBalance>0){ShowCursor(FALSE);--cursorBalance;}if(!menuClosingForScreen&&GetForegroundWindow()==GetAncestor(hwnd,GA_ROOT))ClipCursor(&previousClip);listening=-1;hudEditing=false;mapOpen=false;waypointsOpen=false;dragMode=0;if(!interfaceOptions[2].value){search[0]=0;if(!OwnProbe())selected=-1;}}   // "Remember menu state": keep the search text and the open module
+ else{while(cursorBalance>0){ShowCursor(FALSE);--cursorBalance;}if(!menuClosingForScreen&&GetForegroundWindow()==GetAncestor(hwnd,GA_ROOT))ClipCursor(&previousClip);listening=-1;hudEditing=false;mapOpen=false;waypointsOpen=false;packsOpen=false;dragMode=0;if(!interfaceOptions[2].value){search[0]=0;if(!OwnProbe())selected=-1;}}   // "Remember menu state": keep the search text and the open module
 }
 void CloseMenu(HWND hwnd){if(opened)ToggleMenu(hwnd);}
 // The menu closes itself when the game opens another screen while it is up (chat, pause, inventory, disconnect, death
@@ -777,11 +780,11 @@ void UpdateHudShown(){
  static ULONGLONG leftAt=0;const ULONGLONG now=GetTickCount64();
  const HWND root=gameWindowForKeys?GetAncestor(gameWindowForKeys,GA_ROOT):nullptr;const bool focused=root&&GetForegroundWindow()==root;
  game::Context c{};const bool gameScreen=GameMenuScreenShown();const bool hasLocal=game::Local(&c);bool playing=hudShown;
- if(opened||hudEditing||mapOpen||waypointsOpen||OwnProbe())playing=true;
+ if(opened||hudEditing||mapOpen||waypointsOpen||packsOpen||OwnProbe())playing=true;
  else if(!hasLocal)playing=false;
  else if(gameScreen)playing=false;   // focused or not: a pause / chat / inventory screen is on
  else if(focused)playing=Playing();
- gameplayInputAllowed.store(!opened&&!hudEditing&&!mapOpen&&!waypointsOpen&&focused&&!gameScreen&&!OwnProbe()&&hasLocal&&Playing(),std::memory_order_relaxed);
+ gameplayInputAllowed.store(!opened&&!hudEditing&&!mapOpen&&!waypointsOpen&&!packsOpen&&focused&&!gameScreen&&!OwnProbe()&&hasLocal&&Playing(),std::memory_order_relaxed);
  // hide 120 ms after leaving play (no flicker when the game briefly shows the cursor); show at once
  if(playing){leftAt=0;hudShown=true;}else{if(!leftAt)leftAt=now;if(now-leftAt>=120)hudShown=false;}
  game::hudHidden.store(!hudShown,std::memory_order_relaxed);
@@ -1686,6 +1689,10 @@ void DrawHud(ImTextureID logo){
    game::Rotations().enabled[game::kRotKillAura]=on;
    if(on){if(game::InstallFreeLookHooks(WriteLog)==1)game::combatGameUpdate=CombatGameUpdates;if(game::InstallSendHook(WriteLog)==1)game::sendCombat=game::CombatSend;
     if(game::InstallScreenHook(WriteLog)==1)game::combatScreen=CombatScreens;wantRotations=true;}}
+  // Pack Switcher (game_pack_switcher.hpp, menu_packs.hpp): GameUpdate hook #30; turning it on from the menu opens the pack window.
+  {static Module* ps=ModuleById("pack_switcher");static bool was=false;auto& s=game::PackSwitcher();const bool on=ps&&ps->enabled;s.log=WriteLog;
+   if(on&&game::InstallFreeLookHooks(WriteLog)==1){game::InstallPackHook(WriteLog);game::packGameUpdate=game::PackSwitcherGameUpdate;}s.enabled=on;
+   if(on&&!was&&opened&&!waypointsOpen&&!mapOpen&&!hudEditing){packsReload=true;packsOpen=true;}was=on;}
   // Discord Presence (game_discord.hpp): a background thread talks to Discord; text is refreshed on GameUpdate #30.
   {static Module* dp=ModuleById("discord_presence");const bool on=dp&&dp->enabled;game::DiscordSetEnabled(on,WriteLog);
    if(on&&game::InstallFreeLookHooks(WriteLog)==1)game::discordGameUpdate=game::DiscordGameUpdate;}
@@ -2950,6 +2957,7 @@ unsigned SyntheticButtons(unsigned buttons){std::lock_guard<std::mutex> lock(syn
  synthReleaseLatch&=keep;synthPrevPress=press;synthPressLatch=0;return (buttons&keep)|press;}
 std::atomic<bool> vsyncDisabled{false};std::atomic<bool> streamHide{false};ImTextureID (*RequestBlur)(ImDrawList*)=nullptr;ImTextureID (*RequestMotionBlur)(ImDrawList*,const float*,float,int,float)=nullptr;void (*WriteLog)(const char*)=nullptr;const char* backendName=nullptr;ImTextureID (*UpdateImage)(int,const unsigned char*,int,int)=nullptr;ImTextureID (*GetImage)(int)=nullptr;
 #include "menu_waypoints.hpp"
+#include "menu_packs.hpp"
 // Called by the renderer before NewFrame: bakes the queued sizes once the requests have settled for 0.15 s
 // (a HUD element being resized asks for a new size every frame). Returns true when the font texture must be recreated.
 bool FontsRebuild(){if(fontPending.empty()||ImGui::GetTime()-fontRequestedAt<.15)return false;size_t total=0;for(auto& [base,family]:fontFamilies)total+=family.sizes.size();
@@ -2970,6 +2978,7 @@ void DrawMenu(float opacity,ImTextureID logo){
  if(settingsDirty&&quiet>.6&&interfaceOptions[3].value&&!currentConfig.empty()){settingsDirty=false;configEdited=false;FlushSaves();WritePrivateProfileStringW(nullptr,nullptr,nullptr,configPath.c_str());if(GetFileAttributesW(ConfigFile(currentConfig).c_str())!=INVALID_FILE_ATTRIBUTES)CopyFileW(configPath.c_str(),ConfigFile(currentConfig).c_str(),FALSE);}}
  DrawHud(logo);
  if(waypointsOpen){DrawWaypointManager(opacity);return;}
+ if(packsOpen){DrawPackManager(opacity);return;}
  if(opacity<=0||hudEditing||mapOpen)return;auto& io=ImGui::GetIO();
  // Scale, size and place for this window (menu_fit.hpp): the menu, its side panel and the Nickel AI bubble shrink
  // together in a small window (text never below 0.7), and are drawn as before from 1920 x 1080 up. The player's own

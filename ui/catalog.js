@@ -10037,6 +10037,30 @@ window.NICKEL_CATALOG = {
    "settings": []
   },
   {
+   "id": "pack_switcher",
+   "name": "Pack Switcher",
+   "description": "Changes your resource packs without leaving the world or the server",
+   "category": "Utility",
+   "settings": [
+    {
+     "id": "manager_key",
+     "name": "Manager Key",
+     "description": "Key that opens the list of your resource packs",
+     "kind": "key",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 0.01,
+     "number": 0,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    }
+   ]
+  },
+  {
    "id": "discord_presence",
    "name": "Discord Presence",
    "description": "Shows Nickel activity on Discord",

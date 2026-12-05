@@ -1,0 +1,69 @@
+// Pack Switcher: reloads the player's own resource packs (the "global" packs of Settings > Global Resources) without
+// leaving the world or the server.
+// - The list of active packs lives in the game's own file, global_resource_packs.json. Its path comes from the game
+//   (reference RVA 0x17ce790, std::string* out), read once on the game thread. The returned string is copied and never
+//   freed (it belongs to the game's allocator; a few bytes, once per session).
+// - The pack window (menu_packs.hpp) rewrites that file and sets `request`. On the next MinecraftGame::update (hook #30,
+//   game thread) the game's own function (0x837e60, game, false) is called: it reads the file again, gives the stack to
+//   ResourcePackManager::setStack(stack, 1 = global) and recomposes the full stack, which starts the game's asynchronous
+//   resource reload. Server and world packs (the other stack types) are not touched.
+// - The game decides whether own packs count: when its vt[0x700] answers true, that function empties the global stack,
+//   so the request is refused here instead (status 3) and nothing changes.
+// - In a world the game refuses to recompose: MinecraftGame's answer to the manager's "may I recompose" question
+//   (0x8c1af0, asked at the start of the recompose, 0x17cbf00) is no while a level is loaded, so the new stack would
+//   wait until the player leaves. That function is hooked: during this module's own recompose (`forcing`, game thread
+//   only) a no becomes a yes, unless the game's resource loader says it is busy (listener+0x5e8 -> +0x48 != 1), in which
+//   case the refusal stands. Nothing changes for the game's own recomposes.
+// - While the manager stays dirty (manager+0x179) the recompose is retried, for 600 updates.
+// - Any fault stops the module until restart.
+#pragma once
+#include "game_read.hpp"
+#include "game_render.hpp"
+#include <MinHook.h>
+#include <atomic>
+#include <mutex>
+#include <string>
+
+namespace game {
+// status: 0 nothing yet / reload pending, 1 reloaded, 3 the game keeps own packs out here, 4 fault, 5 game function not found
+struct PackSwitcherShared{std::atomic<bool> enabled{false},pathTried{false};std::atomic<int> request{0},status{0},included{-1};bool forcing=false,forced=false;int hook=0;
+ std::mutex guard;std::string path;volatile long fault=0;int settle=0;void(*log)(const char*)=nullptr;};
+inline PackSwitcherShared& PackSwitcher(){static auto* s=new PackSwitcherShared;return *s;}
+
+struct PackGameString{union{char small[16];char* far_;};uint64_t size,capacity;};
+inline bool PackPathRaw(uintptr_t function,char* out,int room){PackGameString text{};reinterpret_cast<void*(*)(PackGameString*)>(function)(&text);
+ const char* from=text.capacity>=16?text.far_:text.small;if(!from||!text.size||text.size>=(uint64_t)room)return false;memcpy(out,from,(size_t)text.size);out[text.size]=0;return true;}
+inline uint64_t PackManager(const Context& c,uintptr_t game){const uint64_t get=Virtual(c,game,0x260);uint64_t manager{};return get&&CallGetter(get,game,&manager)?manager:0;}
+// MinecraftGame's "may the manager recompose now" (self = its ResourcePackListener part).
+using PackMayRecompose=bool(*)(uintptr_t);inline PackMayRecompose packMayRecomposeOriginal=nullptr;
+inline bool PackMayRecomposeDetour(uintptr_t self){const bool yes=packMayRecomposeOriginal(self);auto& s=PackSwitcher();if(yes||!s.forcing)return yes;
+ uint64_t loader{};uint8_t ready{};if(!Read(self+0x5e8,&loader)||!loader||!Read(loader+0x48,&ready)||ready!=1)return false;s.forced=true;return true;}
+// 1: hook installed; -1: refused (then packs still reload outside a world, and wait for the player to leave inside one).
+inline int InstallPackHook(void(*log)(const char*)){auto& s=PackSwitcher();if(s.hook)return s.hook;s.hook=-1;uintptr_t base{};uint32_t size{};if(!Supported(&base,&size))return s.hook;
+ static const uint8_t bytes[16]={0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0x48,0x81,0xec,0x88};const uint32_t rva=Rva(0x8c1af0);
+ if(!rva||(uint64_t)rva+16>size||!HookTargetIs(base+rva,bytes,16)){if(log)log("Pack Switcher: unexpected game code; packs will not change inside a world");return s.hook;}
+ if(MH_CreateHook((void*)(base+rva),(void*)PackMayRecomposeDetour,(void**)&packMayRecomposeOriginal)!=MH_OK||MH_EnableHook((void*)(base+rva))!=MH_OK){MH_RemoveHook((void*)(base+rva));if(log)log("Pack Switcher: could not install its hook; packs will not change inside a world");return s.hook;}
+ s.hook=1;if(log)log("Pack Switcher: recompose hook installed (prologue verified)");return s.hook;}
+inline int PackReloadRaw(const Context& c,uintptr_t game){
+ const uint64_t keepsOut=Virtual(c,game,0x700);const uint32_t reload=Rva(0x837e60);if(!keepsOut||!reload||!PackManager(c,game))return 5;
+ if(reinterpret_cast<bool(*)(uintptr_t)>(keepsOut)(game))return 3;
+ auto& s=PackSwitcher();s.forcing=true;reinterpret_cast<void(*)(uintptr_t,bool)>(c.base+reload)(game,false);s.forcing=false;return 1;}
+inline void PackSettleRaw(const Context& c,uintptr_t game){auto& s=PackSwitcher();const uint64_t manager=PackManager(c,game);const uint32_t compose=Rva(0x17cbf00);uint8_t dirty{},included{};
+ if(!manager||!compose)return;if(Read(manager+0x17a,&included))s.included=included?1:0;
+ if(Read(manager+0x179,&dirty)&&dirty==1){s.forcing=true;reinterpret_cast<void(*)(uint64_t)>(c.base+compose)(manager);s.forcing=false;}}
+
+// One log line with the manager's state: packs in each of its four stacks (the second is the global one) and in the composed one, its flags (no notification, dirty, global included).
+inline void PackDiag(const Context& c,uintptr_t game,const char* when){auto& s=PackSwitcher();if(!s.log)return;const uint64_t manager=PackManager(c,game);if(!manager)return;
+ auto count=[&](uint32_t offset){uint64_t stack{},first{},last{};return Read(manager+offset,&stack)&&stack&&Read(stack+8,&first)&&Read(stack+0x10,&last)&&last>=first?(int)((last-first)/0x128):-1;};
+ uint8_t flags[3]{};ReadBytes(manager+0x178,flags,3);const uint64_t keepsOut=Virtual(c,game,0x700);uint64_t out{};const bool asked=keepsOut&&CallGetter(keepsOut,game,&out);
+ char line[240];snprintf(line,sizeof(line),"Pack Switcher: %s: packs per stack %d / %d (global) / %d / %d, composed %d; flags %d %d %d; keeps own packs out %d; forced %d",when,count(0x130),count(0x138),count(0x140),count(0x148),count(0x58),flags[0],flags[1],flags[2],asked?(int)(out&1):-1,(int)s.forced);s.log(line);}
+inline void PackSwitcherWork(uintptr_t game){auto& s=PackSwitcher();if(!s.enabled||!game)return;Context c{};if(!Supported(&c.base,&c.size))return;
+ if(!s.pathTried){char text[1024]{};const uint32_t function=Rva(0x17ce790);const bool ok=function&&PackPathRaw(c.base+function,text,sizeof(text));
+  {std::lock_guard<std::mutex> lock(s.guard);s.path=ok?text:"";}s.pathTried=true;
+  if(s.log){char line[1200];snprintf(line,sizeof(line),ok?"Pack Switcher: active packs file %s":"Pack Switcher: the game did not give the active packs file%s",ok?text:"");s.log(line);}}
+ if(s.request.exchange(0)){PackDiag(c,game,"before");const int result=PackReloadRaw(c,game);PackDiag(c,game,"after");s.settle=result==1?600:0;if(result==1)PackSettleRaw(c,game);s.status=result;
+  if(s.log)s.log(result==1?"Pack Switcher: packs reloaded from the active packs file":result==3?"Pack Switcher: the game keeps own packs out here, nothing changed":"Pack Switcher: reload function not found in this game build");}
+ else if(s.settle>0){--s.settle;PackSettleRaw(c,game);if(s.settle==480)PackDiag(c,game,"120 updates later");}}
+inline void PackSwitcherGameUpdate(void* game){auto& s=PackSwitcher();if(s.fault)return;
+ __try{PackSwitcherWork((uintptr_t)game);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&s.fault,1);s.forcing=false;s.status=4;if(s.log)s.log("Pack Switcher: fault caught, module stopped until restart");}}
+}

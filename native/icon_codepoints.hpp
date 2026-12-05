@@ -163,6 +163,7 @@ inline constexpr ModuleIcon kModuleIcons[] = {
   {"spammer", 0xE235},   // megaphone
   {"nick_hider", 0xE2AA},   // venetian-mask
   {"stream_hide", 0xE1DC},   // monitor-off
+  {"pack_switcher", 0xE2E7},   // paintbrush
   {"discord_presence", 0xF100},   // @discord
   {"insta_break", 0xE5C6},   // pickaxe
   {"throw_pot", 0xE0D6},   // flask-round
