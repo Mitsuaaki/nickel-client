@@ -177,6 +177,7 @@ inline constexpr ModuleIcon kModuleIcons[] = {
   {"edition_faker", 0xE163},   // smartphone
   {"visual_range", 0xE497},   // radar
   {"skin_stealer", 0xE53C},   // image-down
+  {"world_seed", 0xE0EF},   // hash
   {"auto_sign", 0xE540},   // signpost
   {"no_packet", 0xE26A},   // package-x
   {"packet_logger", 0xE45F},   // scroll-text
