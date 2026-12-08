@@ -88,7 +88,7 @@ public static class GameBuilds
   ]),
  ];
 
- /// <summary>The validated game versions for display, for example "1.26.62 / 1.26.63 / 1.26.65".</summary>
+ /// <summary>The validated game versions for display, for example "1.26.62 / 1.26.63 / 1.26.65 / 1.26.70".</summary>
  public static string SupportedVersions => string.Join(" / ", Validated.Select(b => $"{b.Major}.{b.Minor}.{b.Build}").Distinct());
 
  /// <summary>True for the file name of the game's executable (any folder).</summary>
