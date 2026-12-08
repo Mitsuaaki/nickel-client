@@ -1,0 +1,4 @@
+{"classes": {
+ "Client": {"note": "group highlight. Slot 208 (+0x680, RenderPlayerModel) = 0x65b3420 -> slot 183 (+0x5b8) = 0x7968900 (0.995, 194/194 instructions); the neighbours shift by the same 25 slots.",
+            "points": [], "slots": [["0x680", "0x5b8"]]}
+}}

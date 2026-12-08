@@ -10,7 +10,8 @@
 // - Incoming MobEquipmentPacket (0x1f) for the local player, container 0, during a sequence or the 5 s
 // after it, is dropped so the server cannot snap the selected slot back.
 // Sequences run in the screen render hook (game_render.hpp), not GameUpdate: the NetworkItemStackDescriptor
-// constructor reads a thread-local item registry (TLS +0xce8/+0xcf0) that only exists on the render thread.
+// constructor reads a thread-local item registry (TLS +0xce8/+0xcf0; 1.26.70: +0x28f8/+0x2900) that only exists on
+// the render thread.
 #pragma once
 #include "game_packets.hpp"
 #include "game_events.hpp"
@@ -40,8 +41,9 @@ inline void(*actionLog)(const char*)=nullptr;
 inline void ActionFaultLog(const char* where,unsigned long code){if(actionLog){char line[160];snprintf(line,sizeof(line),"Actions: fault in %s (stage %d, code 0x%08lx, value %llx); action queue stopped",where,actionStage,code,(unsigned long long)actionValue);actionLog(line);}}
 
 // ---- player inventory
-inline int32_t* ActionSelected(uintptr_t actor){uint64_t inv{};return Read(actor+0x5e0,&inv)&&inv?(int32_t*)(inv+0x10):nullptr;}
-inline uint64_t ActionContainer(uintptr_t actor){uint64_t inv{},box{};return Read(actor+0x5e0,&inv)&&inv&&Read(inv+0xb8,&box)?box:0;}
+// (PlayerInventory at actor+0x5e0, 1.26.70: +0x5f8; selected slot +0x10 and container +0xb8 in both.)
+inline int32_t* ActionSelected(uintptr_t actor){uint64_t inv{};return Read(actor+F_ACTOR(0x5e0),&inv)&&inv?(int32_t*)(inv+0x10):nullptr;}
+inline uint64_t ActionContainer(uintptr_t actor){uint64_t inv{},box{};return Read(actor+F_ACTOR(0x5e0),&inv)&&inv&&Read(inv+0xb8,&box)?box:0;}
 inline uint64_t ActionStackAt(const Context& c,uint64_t box,int slot){const uint64_t f=box?Virtual0(c,box,0x38):0;return f?StackAt(f,box,slot):0;}
 inline int ActionSize(const Context& c,uint64_t box){const uint64_t f=box?Virtual0(c,box,0xa0):0;return f?reinterpret_cast<int(*)(uint64_t)>(f)(box):0;}
 inline uint64_t ActionHeld(const Context& c,uintptr_t actor){int32_t* s=ActionSelected(actor);return s?ActionStackAt(c,ActionContainer(actor),*s):0;}
@@ -84,7 +86,8 @@ inline void SendMobEquipment(const Context& c,uintptr_t actor,int slot){actionSt
   actionStage=31;*(int32_t*)(p.object+0x98)=slot;*(int32_t*)(p.object+0x9c)=slot;*(uint8_t*)(p.object+0xa0)=0;SendPacket(c,p.object);}
  ReleasePacket(p);}
 
-// ---- ItemUseInventoryTransaction, sent through actor->vtable[0x718] (unique_ptr, freed by the game)
+// ---- ItemUseInventoryTransaction, sent through actor->vtable[0x718] (unique_ptr, freed by the game); 0x110 bytes and
+// the same fields in 1.26.70
 inline uint8_t* NewUseTransaction(const Context& c,uint64_t stack){uint8_t* t=(uint8_t*)::operator new(0x110);memset(t,0,0x110);
  actionStage=40;uint8_t* inv=t+0x10;*(float*)inv=1.0f;   // InventoryTransaction: empty unordered_map, then empty vector
  uint64_t* head=(uint64_t*)::operator new(0x38);head[0]=head[1]=(uint64_t)head;*(uint64_t*)(inv+8)=(uint64_t)head;*(uint64_t*)(inv+0x10)=0;
@@ -92,9 +95,9 @@ inline uint8_t* NewUseTransaction(const Context& c,uint64_t stack){uint8_t* t=(u
  *(uint64_t*)(inv+0x18)=(uint64_t)buckets;*(uint64_t*)(inv+0x20)=(uint64_t)(buckets+16);*(uint64_t*)(inv+0x28)=(uint64_t)(buckets+16);*(uint64_t*)(inv+0x30)=7;*(uint64_t*)(inv+0x38)=8;
  *(int32_t*)(t+0x68)=0;*(uint8_t*)(t+0x6c)=1;*(uint8_t*)(t+0x80)=0;*(int32_t*)(t+0x84)=0;DescriptorBuild(c,(uint64_t)(t+0x90),stack);
  actionStage=41;*(uint16_t*)(t+0x108)=1;*(uint64_t*)t=c.base+Rva(0xf115f20);*(int32_t*)(t+8)=2;return t;}
-inline void SendUseTransaction(const Context& c,uintptr_t actor,uint8_t* t){const uint64_t send=Virtual0(c,actor,0x718);if(!send)return;uint8_t* owned=t;
+inline void SendUseTransaction(const Context& c,uintptr_t actor,uint8_t* t){const uint64_t send=Virtual0(c,actor,VT_ACTOR(0x718));if(!send)return;uint8_t* owned=t;
  reinterpret_cast<void(*)(uintptr_t,uint8_t**)>(send)(actor,&owned);}
-inline bool ActionPosition(uintptr_t actor,float* p){uint64_t state{};return Read(actor+0x240,&state)&&state&&Read(state,&p[0])&&Read(state+4,&p[1])&&Read(state+8,&p[2]);}
+inline bool ActionPosition(uintptr_t actor,float* p){uint64_t state{};return Read(actor+F_ACTOR(0x240),&state)&&state&&Read(state,&p[0])&&Read(state+4,&p[1])&&Read(state+8,&p[2]);}
 // Plain use: type 1, face 0xff, selected slot, player position.
 inline void UseItem(const Context& c,uintptr_t actor,uint64_t stack,bool prediction){int32_t* sel=ActionSelected(actor);float pos[3]{};if(!sel||!ActionPosition(actor,pos))return;
  actionStage=20;uint8_t* t=NewUseTransaction(c,stack);actionStage=21;*(int32_t*)(t+0x68)=1;*(uint8_t*)(t+0x6c)=0;*(uint8_t*)(t+0x80)=0xff;*(int32_t*)(t+0x84)=*sel;*(uint8_t*)(t+0x88)=prediction;
@@ -104,7 +107,7 @@ inline void UseItemToward(const Context& c,uintptr_t actor,uint64_t stack,const 
  uint8_t* t=NewUseTransaction(c,stack);*(int32_t*)(t+0x68)=3;*(int32_t*)(t+0x84)=*sel;*(uint8_t*)(t+0x88)=prediction;memcpy(t+0xf0,pos,12);
  const float click[3]={pos[0]+dir[0],pos[1]+dir[1],pos[2]+dir[2]};memcpy(t+0xfc,click,12);SendUseTransaction(c,actor,t);}
 // Arm swing: actor->vtable[0x368](actor, kind, 0).
-inline void ActionSwing(const Context& c,uintptr_t actor,int kind){const uint64_t f=Virtual0(c,actor,0x368);if(f)reinterpret_cast<void(*)(uintptr_t,int,int)>(f)(actor,kind,0);}
+inline void ActionSwing(const Context& c,uintptr_t actor,int kind){const uint64_t f=Virtual0(c,actor,VT_ACTOR(0x368));if(f)reinterpret_cast<void(*)(uintptr_t,int,int)>(f)(actor,kind,0);}
 
 // ---- sequences
 struct ActionCtx{const Context* c;uintptr_t actor;int32_t original;int32_t silent;int32_t* silentSlot;bool* silentHas;int32_t last;bool lastHas;};
@@ -144,13 +147,13 @@ inline ActionStep StepSwitchBack(){return [](ActionCtx& x){ActionRestore(x);retu
 // on the next tick (a wind charge aimed down was thrown level). Two inputs: some servers (PowerNukkitX) apply a
 // received input on their next tick, after packets that arrived in between.
 inline ActionStep StepUse(int rotateModule=0){auto mark=std::make_shared<uint64_t>(0);auto marked=std::make_shared<bool>(false);return [rotateModule,mark,marked](ActionCtx& x){if(rotateModule){if(!RotReadyFor(rotateModule,0.01f)){*marked=false;return 0;}if(!*marked){*marked=true;*mark=rotAuthInputs.load();return 0;}if(rotAuthInputs.load()<*mark+2)return 0;}const Context& c=*x.c;actionStage=10;ActionSilentBegin(x);actionStage=11;const uint64_t stack=ActionHeld(c,x.actor);const uint64_t item=ActionItem(stack);
- const int32_t savedA=*(int32_t*)(x.actor+0x430);const uint8_t savedB=*(uint8_t*)(x.actor+0x45d);
- int kind=5;if(item){const uint64_t anim=Virtual0(c,item,0xa0);if(anim)kind=(int8_t)(reinterpret_cast<char(*)(uint64_t,int)>(anim)(item,5)+5);}
- actionStage=12;ActionSwing(c,x.actor,kind);actionStage=13;if(x.silent==1){*(int32_t*)(x.actor+0x430)=savedA;*(uint8_t*)(x.actor+0x45d)=savedB;}
+ const int32_t savedA=*(int32_t*)(x.actor+F_ACTOR(0x430));const uint8_t savedB=*(uint8_t*)(x.actor+F_ACTOR(0x45d));   // swing state (1.26.70: +0x448 / +0x475)
+ int kind=5;if(item){const uint64_t anim=Virtual0(c,item,VT_ITEM(0xa0));if(anim)kind=(int8_t)(reinterpret_cast<char(*)(uint64_t,int)>(anim)(item,5)+5);}
+ actionStage=12;ActionSwing(c,x.actor,kind);actionStage=13;if(x.silent==1){*(int32_t*)(x.actor+F_ACTOR(0x430))=savedA;*(uint8_t*)(x.actor+F_ACTOR(0x45d))=savedB;}
  actionStage=14;UseItem(c,x.actor,stack,false);actionStage=15;ActionSilentEnd(x);return 1;};}
 // Spear lunge: swing kind 4 unless silent, then a directed use along the look direction.
 inline ActionStep StepSpearLunge(){return [](ActionCtx& x){const Context& c=*x.c;ActionSilentBegin(x);if(x.silent!=1)ActionSwing(c,x.actor,4);
- uint64_t rot{};float pitch{},yaw{};if(Read(x.actor+0x250,&rot)&&rot&&Read(rot,&pitch)&&Read(rot+4,&yaw)){const float p=pitch*0.017453292f,y=yaw*0.017453292f;
+ uint64_t rot{};float pitch{},yaw{};if(Read(x.actor+F_ACTOR(0x250),&rot)&&rot&&Read(rot,&pitch)&&Read(rot+4,&yaw)){const float p=pitch*0.017453292f,y=yaw*0.017453292f;
   const float dir[3]={-sinf(y)*cosf(p),-sinf(p),cosf(y)*cosf(p)};UseItemToward(c,x.actor,ActionHeld(c,x.actor),dir,false);}
  ActionSilentEnd(x);return 1;};}
 
@@ -163,7 +166,7 @@ struct JumpShared{std::atomic<bool> request{false};bool pressed=false;};
 inline JumpShared& Jump(){static auto* j=new JumpShared;return *j;}
 inline bool ActionOnGround(uintptr_t actor){uintptr_t registry{},ground{};uint32_t entity{},packed{};return ActorEntity(actor,&registry,&entity)&&Storage(registry,Fnv("OnGroundFlagComponent"),&ground)&&Packed(ground,entity,&packed);}
 inline bool JumpRequest(uintptr_t actor){if(!ActionOnGround(actor))return false;Jump().request=true;return true;}
-inline void JumpInputWork(uint64_t input,uint64_t state){Context c{};uint64_t mine{};if(!input||!Local(&c)||!Read(c.actor+0x240,&mine)||mine!=state)return;auto& j=Jump();
+inline void JumpInputWork(uint64_t input,uint64_t state){Context c{};uint64_t mine{};if(!input||!Local(&c)||!Read(c.actor+F_ACTOR(0x240),&mine)||mine!=state)return;auto& j=Jump();
  const bool was=j.pressed;j.pressed=false;if(was&&!((*(uint32_t*)(input+0x10)>>7)&1)){*(uint8_t*)input&=0x7f;*(uint8_t*)(input+0x60)&=0xef;}
  if(j.request.exchange(false)){*(uint8_t*)input|=0x80;*(uint8_t*)(input+0x60)|=0x10;j.pressed=true;}}
 inline void JumpInput(uint64_t input,uint64_t state){static volatile long stopped_=0;if(!game::FeatureStopped(&stopped_))__try{JumpInputWork(input,state);}__except(game::FeatureFault("JumpInput",&stopped_,GetExceptionInformation())){game::FeatureFlush();}}
@@ -245,17 +248,17 @@ inline void ActionWhyEnded(int module,int result){if(!result)return;int none=0;A
 // Limitations: the placement search has no line-of-sight check, and the input mode passed to the reach
 // check is fixed to 1 (mouse). With Silent Rotate, the rotation request is persistent with tag 0 and only
 // applies if type 0 is on the rotation stack when submitted (RotSubmitPersistent); otherwise the sequence
-// waits until its 6000 ms timeout. Cursor busy: no item manager at *(actor+0xae0), a request pending at
-// +0x68, or an item held in container 0x3b (screen context, lists at +0x108 then +0xc8).
-inline bool ActionCursorBusy(const Context& c,uintptr_t actor){uint64_t mgr{},pending{};if(!Read(actor+0xae0,&mgr)||!mgr)return true;if(Read(mgr+0x68,&pending)&&pending)return true;
+// waits until its 6000 ms timeout. Cursor busy: no item manager at *(actor+0xae0) (1.26.70: +0xaf8), a request
+// pending at +0x68, or an item held in container 0x3b (screen context, lists at +0x108 then +0xc8).
+inline bool ActionCursorBusy(const Context& c,uintptr_t actor){uint64_t mgr{},pending{};if(!Read(actor+F_ACTOR(0xae0),&mgr)||!mgr)return true;if(Read(mgr+0x68,&pending)&&pending)return true;
  const uint64_t screen=reinterpret_cast<uint64_t(*)(uint64_t)>(c.base+Rva(0x2b6c950))(mgr);if(!screen)return false;uint64_t box=0;
  for(uint32_t off:{0x108u,0xc8u}){uint64_t head{},node{};if(!Read(screen+off+8,&head)||!head||!Read(head,&node))continue;
   for(int guard=0;guard<4096&&node&&node!=head;++guard){uint8_t kind{};uint64_t model{},container{};if(Read(node+0x10,&kind)&&kind==0x3b&&Read(node+0x50,&model)&&model&&Read(model+8,&container)&&container){box=container;break;}if(!Read(node,&node))break;}
   if(box)break;}
  if(!box||!ActionSize(c,box))return false;const uint64_t stack=ActionStackAt(c,box,0);uint64_t block{},item{};return stack&&Read(stack+8,&block)&&block&&Read(block,&item)&&item;}
-// Can act: region, level (+0x200), game mode (+0xac8), valid local player, health > 0, cursor free.
+// Can act: region, level (+0x200), game mode (+0xac8; 1.26.70: +0xae0), valid local player, health > 0, cursor free.
 inline bool AbrCanAct(uintptr_t actor){Context c{};if(!Local(&c)||c.actor!=actor)return false;uint64_t level{},gm{};float h{},m{};
- return ActorRegion(c)&&Read(actor+0x200,&level)&&level&&Read(actor+0xac8,&gm)&&gm&&ReadHealth(&h,&m)&&h>0.f&&!ActionCursorBusy(c,actor);}
+ return ActorRegion(c)&&Read(actor+F_ACTOR(0x200),&level)&&level&&Read(actor+F_ACTOR(0xac8),&gm)&&gm&&ReadHealth(&h,&m)&&h>0.f&&!ActionCursorBusy(c,actor);}
 // Block flags: legacy block *(block+0x68), bytes at +0x28/+0x29.
 inline bool BlockFlags(uint64_t block,uint8_t* b0,uint8_t* b1){uint64_t legacy{};return block&&Read(block+0x68,&legacy)&&legacy&&Read(legacy+0x28,b0)&&Read(legacy+0x29,b1);}
 inline bool BlockReplaceable(uint64_t block){uint8_t a{},b{};return BlockFlags(block,&a,&b)&&(a==0||(b&2));}
@@ -266,7 +269,7 @@ struct AbrPlace{int32_t pos[3];int32_t nb[3];uint8_t face;float hit[3];bool ok;}
 // replaceable; picks the first solid neighbour (order -y,+y,-z,+z,-x,+x) whose click point is within reach
 // of the player position.
 inline bool AbrFind(const Context& c,uintptr_t actor,const int32_t* pos,float reach,AbrPlace* out){out->ok=false;const uint64_t region=ActorRegion(c);if(!region)return false;
- uint64_t box{};float bb[6]{};if(Read(actor+0x248,&box)&&box)for(int i=0;i<6;++i)Read(box+i*4,&bb[i]);
+ uint64_t box{};float bb[6]{};if(Read(actor+F_ACTOR(0x248),&box)&&box)for(int i=0;i<6;++i)Read(box+i*4,&bb[i]);
  const float fx=(float)pos[0],fy=(float)pos[1],fz=(float)pos[2];
  if(fx<bb[3]&&fy<bb[4]&&fz<bb[5]&&!(fx+1.f<=bb[0])&&!(fy+1.f<=bb[1])&&bb[2]<fz+1.f)return false;
  float me[3]{};if(!ActionPosition(actor,me))return false;
@@ -281,10 +284,10 @@ inline bool AbrFind(const Context& c,uintptr_t actor,const int32_t* pos,float re
 inline bool AbrPlaceBlock(const Context& c,uintptr_t actor,const AbrPlace& p,float reach){int32_t* sel=ActionSelected(actor);if(!sel)return false;const int32_t slot=*sel;
  AbrPlace again{};if(!AbrFind(c,actor,p.pos,reach,&again)||memcmp(again.nb,p.nb,12)||again.face!=p.face||*sel!=slot)return false;
  const uint64_t stack=ActionHeld(c,actor);if(!BlockStack(stack))return false;float me[3]{};if(!ActionPosition(actor,me))return false;
- const uint64_t region=ActorRegion(c);const uint64_t block=region?RegionBlock(c,region,again.nb):0;int32_t runtime{};if(block)Read(block+0x114,&runtime);
+ const uint64_t region=ActorRegion(c);const uint64_t block=region?RegionBlock(c,region,again.nb):0;int32_t runtime{};if(block)Read(block+V70(0x114,0x11c),&runtime);   // the id NetworkItemStackDescriptor reads from a block
  uint8_t* t=NewUseTransaction(c,stack);*(int32_t*)(t+0x68)=0;memcpy(t+0x70,again.nb,12);*(int32_t*)(t+0x7c)=runtime;*(int32_t*)(t+0x84)=slot;*(uint8_t*)(t+0x88)=0;*(uint8_t*)(t+0x80)=again.face;
  memcpy(t+0xf0,me,12);const float rel[3]={again.hit[0]-again.nb[0],again.hit[1]-again.nb[1],again.hit[2]-again.nb[2]};memcpy(t+0xfc,rel,12);SendUseTransaction(c,actor,t);return true;}
-inline float AbrReach(const Context& c,uintptr_t actor){uint64_t gm{};if(!Read(actor+0xac8,&gm)||!gm)return 0.f;const uint64_t f=Virtual0(c,gm,0x50);if(!f)return 0.f;int mode=1;return reinterpret_cast<float(*)(uint64_t,int*)>(f)(gm,&mode);}
+inline float AbrReach(const Context& c,uintptr_t actor){uint64_t gm{};if(!Read(actor+F_ACTOR(0xac8),&gm)||!gm)return 0.f;const uint64_t f=Virtual0(c,gm,0x50);if(!f)return 0.f;int mode=1;return reinterpret_cast<float(*)(uint64_t,int*)>(f)(gm,&mode);}
 inline ActionStep StepFindBlock(int count){return [count](ActionCtx& x){int slot{};if(!ActionFind(*x.c,x.actor,[&](uint64_t s){uint8_t n{};return s&&Read(s+0x22,&n)&&n>=count&&BlockStack(s);},&slot))return 2;ActionSwitch(x,slot);return 1;};}
 inline ActionStep StepAbrRotate(bool rotate){return [rotate](ActionCtx& x){if(!rotate)return 1;
  if(!RotHas(kRotAutoBlockReset)){float p{},y{};if(RotRead(x.actor,&p,&y)){RotRequest r;r.module=kRotAutoBlockReset;r.yaw=y;r.pitch=90.f;r.mode=2;r.priority=3;r.predicate=[](uintptr_t a){return AbrCanAct(a);};RotSubmitPersistent(std::move(r),0);}}
@@ -371,7 +374,7 @@ inline bool AutoBlockResetStart(const ActionModules::Abr& s,bool last){auto& m=A
 
 // ---- Nuker (level tick): around the feet block (position - OffsetsComponent[0], floored), x and z in
 // [-Radius, Radius], y in [-Radius, Radius] (Y Limit: [-Y Radius, Y Radius]; Horizontal Only:
-// [min(Height,-1)+1, max(Height,1)-1]). The block currently being mined (actor+0xb4a,
+// [min(Height,-1)+1, max(Height,1)-1]). The block currently being mined (actor+0xb4a, 1.26.70: +0xb62;
 // gamemode+0x10/+0x14/+0x18) is skipped. Filter: legacy flag +0x29 & 0x10, then whitelist and blacklist by
 // name. Keeps the "Breaks Per Tick" closest blocks (integer squared distance), sets the game mode progress
 // (+0x20/+0x24) to 1 and calls gamemode->vtable[0x10](gamemode, &pos, face) with the face toward the
@@ -395,11 +398,11 @@ inline void NukerHookDestroy(const Context& c,uint64_t gm){static int state=0;if
  else if(actionLog)actionLog("Nuker: destroy hook could not be installed, On Break unavailable");}
 inline void NukerWork(){auto& n=Nuker();NukerShared s;{std::lock_guard<std::mutex> lock(n.guard);if(!n.enabled)return;s.noSwing=n.noSwing;s.white=n.white;s.black=n.black;s.horizontal=n.horizontal;s.yLimit=n.yLimit;
   s.radius=n.radius;s.perTick=n.perTick;s.height=n.height;s.yRadius=n.yRadius;s.whiteList=n.whiteList;s.blackList=n.blackList;s.onBreak=n.onBreak;}
- Context c{};if(!Local(&c))return;uint64_t gm{},state{};if(!Read(c.actor+0xac8,&gm)||!gm)return;const uint64_t region=ActorRegion(c);if(!region||!Read(c.actor+0x240,&state)||!state)return;
+ Context c{};if(!Local(&c))return;uint64_t gm{},state{};if(!Read(c.actor+F_ACTOR(0xac8),&gm)||!gm)return;const uint64_t region=ActorRegion(c);if(!region||!Read(c.actor+F_ACTOR(0x240),&state)||!state)return;
  float pos[3]{};for(int i=0;i<3;++i)if(!Read(state+i*4,&pos[i]))return;float lift=0;uintptr_t off{};if(Element(c.registry,c.entity,"OffsetsComponent",0x44,&off))Read(off,&lift);
  int fx=(int)floorf(pos[0]),fy=(int)floorf(pos[1]-lift),fz=(int)floorf(pos[2]);
  int low,high;if(!s.horizontal){high=s.yLimit?s.yRadius:s.radius;low=-high;}else{low=(s.height<-1?s.height:-1)+1;high=(s.height>1?s.height:1)-1;}
- uint8_t breaking{};Read(c.actor+0xb4a,&breaking);int32_t current[3]{};if(breaking==1){Read(gm+0x10,&current[0]);Read(gm+0x14,&current[1]);Read(gm+0x18,&current[2]);}
+ uint8_t breaking{};Read(c.actor+F_ACTOR(0xb4a),&breaking);int32_t current[3]{};if(breaking==1){Read(gm+0x10,&current[0]);Read(gm+0x14,&current[1]);Read(gm+0x18,&current[2]);}
  if(s.onBreak){NukerHookDestroy(c,gm);if(n.broken.exchange(false)){n.center[0]=n.brokenAt[0];n.center[1]=n.brokenAt[1];n.center[2]=n.brokenAt[2];n.pending=10;}
   if(n.pending<=0)return;--n.pending;fx=n.center[0];fy=n.center[1];fz=n.center[2];}
  struct Cand{int32_t p[3];int d;};std::vector<Cand> best;const size_t cap=s.perTick>0?(size_t)s.perTick:0;if(!cap)return;
@@ -410,14 +413,14 @@ inline void NukerWork(){auto& n=Nuker();NukerShared s;{std::lock_guard<std::mute
   else if(d<best.front().d){std::pop_heap(best.begin(),best.end(),worse);best.back()={{p[0],p[1],p[2]},d};std::push_heap(best.begin(),best.end(),worse);}}
  std::sort(best.begin(),best.end(),[](const Cand& a,const Cand& b){return a.d<b.d;});if(best.empty())return;
  const uint64_t destroy=Virtual0(c,gm,0x10);if(!destroy)return;
- const float savedA=*(float*)(gm+0x24),savedB=*(float*)(gm+0x20);const int32_t swingA=*(int32_t*)(c.actor+0x430);const uint8_t swingB=*(uint8_t*)(c.actor+0x45d);
+ const float savedA=*(float*)(gm+0x24),savedB=*(float*)(gm+0x20);const int32_t swingA=*(int32_t*)(c.actor+F_ACTOR(0x430));const uint8_t swingB=*(uint8_t*)(c.actor+F_ACTOR(0x45d));
  *(float*)(gm+0x20)=1.f;*(float*)(gm+0x24)=1.f;
  n.nuking=true;
  for(auto& b:best){if(!NukerAllowed(RegionBlock(c,region,b.p),s))continue;const float dy=pos[1]-((float)b.p[1]+0.5f),dx=pos[0]-((float)b.p[0]+0.5f),dz=pos[2]-((float)b.p[2]+0.5f);
   const float ax=fabsf(dx),ay=fabsf(dy),az=fabsf(dz);uint8_t face;if(ax>=ay&&ax>=az)face=(uint8_t)((dx>0)|4);else if(ay>=az)face=(uint8_t)(dy>0);else face=(uint8_t)((dz>0)|2);
   int32_t at[3]={b.p[0],b.p[1],b.p[2]};reinterpret_cast<void(*)(uint64_t,int32_t*,uint8_t)>(destroy)(gm,at,face);}
  n.nuking=false;
- *(float*)(gm+0x24)=savedA;*(float*)(gm+0x20)=savedB;if(s.noSwing){*(int32_t*)(c.actor+0x430)=swingA;*(uint8_t*)(c.actor+0x45d)=swingB;}}
+ *(float*)(gm+0x24)=savedA;*(float*)(gm+0x20)=savedB;if(s.noSwing){*(int32_t*)(c.actor+F_ACTOR(0x430))=swingA;*(uint8_t*)(c.actor+F_ACTOR(0x45d))=swingB;}}
 inline void NukerTick(){if(Nuker().fault)return;__try{NukerWork();}__except(EXCEPTION_EXECUTE_HANDLER){Nuker().fault=true;if(actionLog)actionLog("Nuker: fault caught, module stopped until restart");}}
 
 
@@ -436,7 +439,7 @@ struct ScaffoldShared{std::mutex guard;bool enabled=false,lockY=false,ghost=true
 inline ScaffoldShared& Scaffold(){static auto* s=new ScaffoldShared;return *s;}
 inline ActionStep StepScaffoldCheck(AbrPlace cell,float reach){return [cell,reach](ActionCtx& x){const float r=std::min(AbrReach(*x.c,x.actor),reach);AbrPlace p{};return AbrFind(*x.c,x.actor,cell.pos,r,&p)?1:2;};}
 inline void ScaffoldWork(){auto& s=Scaffold();ScaffoldShared cfg;{std::lock_guard<std::mutex> lock(s.guard);if(!s.enabled)return;cfg.lockY=s.lockY;cfg.ghost=s.ghost;cfg.extend=s.extend;cfg.placements=s.placements;cfg.range=s.range;cfg.delay=s.delay;cfg.switchDelay=s.switchDelay;}
- Context c{};if(!Local(&c))return;uint64_t st{};float pos[6]{},lift=0;if(!Read(c.actor+0x240,&st)||!st)return;for(int i=0;i<6;++i)Read(st+0x18*(i/3)+(i%3)*4,&pos[i]);
+ Context c{};if(!Local(&c))return;uint64_t st{};float pos[6]{},lift=0;if(!Read(c.actor+F_ACTOR(0x240),&st)||!st)return;for(int i=0;i<6;++i)Read(st+0x18*(i/3)+(i%3)*4,&pos[i]);
  uintptr_t off{};if(Element(c.registry,c.entity,"OffsetsComponent",0x44,&off))Read(off,&lift);const int feetY=(int)floorf(pos[1]-lift);
  if(!cfg.lockY||!s.hasY||ActionOnGround(c.actor)||feetY<=s.y){s.y=feetY-1;s.hasY=true;}
  if(s.active)return;if(s.placed&&!s.hasPlaced)return;if(s.placed&&ActionMs(s.placedAt)<=(double)cfg.delay)return;

@@ -10,6 +10,8 @@
 // by Offset. With Safe it pauses on an auth input reporting HandledTeleport (input bit 37), when the player was in water
 // or lava (WasInWaterFlagComponent, WasInLavaFlagComponent), without a region, or when the block at the feet
 // (floor(x), floor(y - height offset), floor(z)) is a ladder, vine or scaffolding.
+// 1.26.70: packets (0x1e +0x170, 0x0e +0x30, 0x90 / 0x13 +0x3c, 0x90 +0x88) and component sizes are unchanged; the actor
+// state pointer is F_ACTOR and the block name is at legacy+0xf0 (F_BLOCKLEGACY).
 #pragma once
 #include "game_combat.hpp"
 #include "game_packets.hpp"
@@ -50,11 +52,11 @@ inline uint64_t AntiCrystalBlockAt(uint64_t function,uint64_t region,const int32
 // False when Safe asks to leave the packet alone.
 inline bool AntiCrystalAllowed(){if(!AntiCrystal().safe)return true;Context c{};if(!Local(&c))return false;
  if(Has(c.registry,c.entity,"WasInWaterFlagComponent")||Has(c.registry,c.entity,"WasInLavaFlagComponent"))return false;
- uint64_t owner{},position{},legacy{};float pos[3],lift=0;uintptr_t element{};if(!Read(c.actor+0x1f0,&owner)||!owner)return true;
+ uint64_t owner{},position{},legacy{};float pos[3],lift=0;uintptr_t element{};if(!Read(c.actor+F_ACTOR(0x1f0),&owner)||!owner)return true;
  const uint64_t regionOf=Virtual0(c,owner,0x68);if(!regionOf)return true;uint64_t region{};if(!CallGetter(regionOf,owner,&region)||!region)return true;
- if(!Read(c.actor+0x240,&position)||!position||!Floats(position,pos,3))return false;if(Element(c.registry,c.entity,"OffsetsComponent",0x44,&element))Floats(element,&lift,1);
+ if(!Read(c.actor+F_ACTOR(0x240),&position)||!position||!Floats(position,pos,3))return false;if(Element(c.registry,c.entity,"OffsetsComponent",0x44,&element))Floats(element,&lift,1);
  const int32_t at[3]={(int32_t)floorf(pos[0]),(int32_t)floorf(pos[1]-lift),(int32_t)floorf(pos[2])};const uint64_t getBlock=Virtual0(c,region,0x10);
- const uint64_t block=getBlock?AntiCrystalBlockAt(getBlock,region,at):0;char name[96]{};if(!block||!Read(block+0x68,&legacy)||!legacy||!Text(legacy+0xe8,name,sizeof(name)))return false;
+ const uint64_t block=getBlock?AntiCrystalBlockAt(getBlock,region,at):0;char name[96]{};if(!block||!Read(block+0x68,&legacy)||!legacy||!Text(legacy+F_BLOCKLEGACY(0xe8),name,sizeof(name)))return false;
  const std::string text=name;return text.find("ladder")==std::string::npos&&text.find("vine")==std::string::npos&&text.find("scaffolding")==std::string::npos;}
 inline void AntiCrystalSend(uintptr_t packet){auto& s=AntiCrystal();if(!s.enabled)return;const int id=CrystalPacketId(packet);
  if(id==0x90){uint64_t bits{};if(s.safe&&Read(packet+0x88,&bits)&&((bits>>37)&1))return;}else if(id!=0x13)return;

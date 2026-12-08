@@ -29,6 +29,9 @@
 // - Null Movement (SprintIntent, PlayerAuthInput send, GameUpdate): when both keys of an axis are held the winner (last
 //   or first pressed) keeps its direction and the other key is cleared from the input word (input+0), the 0x90 input
 //   bits and the move vectors. Suspended while Freecam is active; state is zeroed when it is not applicable.
+// 1.26.70 (reports/port-1.26.70/movea.md): actor+0x240 -> +0x248 (F_ACTOR), item vtable +0x120 -> +0x118 (VT_ITEM); the dismount
+//   hook is in tools/port70/map.d/movea.json; components, MoveInput, the collision shape lists and the PlayerAuthInput fields
+//   are unchanged. Not proved: byte +0 of BoatMovementComponent (see MoveCDismountWork).
 #pragma once
 #include "game_movement.hpp"
 #include "game_movement3.hpp"
@@ -80,10 +83,10 @@ inline float MoveCSignedFill(float other,bool negative){const float v=other!=0.f
 
 // ---- Glide: GameUpdate (every frame)
 inline void MoveCGlideWork(){auto& m=MoveC();if(!m.glide)return;Context c{};if(!Local(&c)||ActionOnGround(c.actor))return;uint64_t sv{};float vy{};
- if(!Read(c.actor+0x240,&sv)||!sv||!Read(sv+0x1c,&vy))return;const float limit=-m.glideFall.load();if(vy<limit)*(float*)(sv+0x1c)=limit;}
+ if(!Read(c.actor+F_ACTOR(0x240),&sv)||!sv||!Read(sv+0x1c,&vy))return;const float limit=-m.glideFall.load();if(vy<limit)*(float*)(sv+0x1c)=limit;}
 
 // ---- Jetpack: LevelTick
-inline void MoveCJetpackWork(){auto& m=MoveC();if(!m.jetpack)return;Context c{};if(!Local(&c)||!MoveCClientLevel(c))return;float pitch{},yaw{};uint64_t sv{};if(!RotRead(c.actor,&pitch,&yaw)||!Read(c.actor+0x240,&sv)||!sv)return;
+inline void MoveCJetpackWork(){auto& m=MoveC();if(!m.jetpack)return;Context c{};if(!Local(&c)||!MoveCClientLevel(c))return;float pitch{},yaw{};uint64_t sv{};if(!RotRead(c.actor,&pitch,&yaw)||!Read(c.actor+F_ACTOR(0x240),&sv)||!sv)return;
  const float k=0.01745329238474369f,p=pitch*k,y=yaw*k,s=m.jetSpeed.load();
  *(float*)(sv+0x18)=s*(-std::sin(y))*std::cos(p);*(float*)(sv+0x1c)=s*(-std::sin(p));*(float*)(sv+0x20)=std::cos(y)*std::cos(p)*s;}
 
@@ -108,11 +111,11 @@ inline void MoveCBoatWork(){auto& m=MoveC();if(!m.boat)return;Context c{};if(!Lo
  else if(bits&1)vy=-V;
  else{const bool down=StickyHasInput(c)&&CombatNoInterface()&&MoveCShiftHeld();
   if(down)vy=-V;else vy=m.boatGlide?-m.boatGlideSpeed.load():0.f;}
- uint64_t sv{};if(!Read(vehicle+0x240,&sv)||!sv)return;*(float*)(sv+0x18)=vx;*(float*)(sv+0x1c)=vy;*(float*)(sv+0x20)=vz;
+ uint64_t sv{};if(!Read(vehicle+F_ACTOR(0x240),&sv)||!sv)return;*(float*)(sv+0x18)=vx;*(float*)(sv+0x1c)=vy;*(float*)(sv+0x20)=vz;
  if(boat){uintptr_t comp{};if(Element(c.registry,vid,"BoatMovementComponent",0x14,&comp)){float steer{};if(Read(comp+8,&steer)){const float turn=(float)((bits>>16)&1)-(float)((bits>>15)&1);*(float*)(comp+8)=(turn+steer)*0.8999999761581421f;}}}}
 // Dismount hook: true = cancel (the game function is not called).
 inline bool MoveCDismountWork(){auto& m=MoveC();if(!m.boat)return false;Context c{};if(!Local(&c))return false;uint32_t vid{};bool boat=false;const uintptr_t vehicle=MoveCBoatVehicle(c,&vid,&boat);if(!vehicle)return false;
- bool lenient=ActionOnGround(vehicle);if(!lenient){uintptr_t comp{};uint8_t first{};lenient=Element(c.registry,vid,"BoatMovementComponent",0x14,&comp)&&Read(comp,&first)&&first==0;}
+ bool lenient=ActionOnGround(vehicle);if(!lenient){uintptr_t comp{};uint8_t first{};lenient=!Unported70()&&Element(c.registry,vid,"BoatMovementComponent",0x14,&comp)&&Read(comp,&first)&&first==0;}   // port70: byte +0 of BoatMovementComponent is not proved in 1.26.70 (the +8 float and the 0x14 size are); read as "not lenient", like a missing component
  if(lenient&&MoveCShiftHeld())return false;return true;}
 inline bool MoveCDismountGuarded(){__try{return MoveCDismountWork();}__except(EXCEPTION_EXECUTE_HANDLER){return false;}}
 using MoveCDismountFunction=uint64_t(*)(uint64_t);inline MoveCDismountFunction moveCDismountOriginal=nullptr;
@@ -141,7 +144,7 @@ inline int InstallPhaseHook(void(*log)(const char*)){shapesPhase=MoveCPhaseGuard
 // "Can glide": airborne, chest slot holds an elytra with more than 1 durability left, no water or lava, not flying, not riding.
 inline bool MoveCCanGlide(const Context& c){if(ActionOnGround(c.actor))return false;const uint64_t armor=EquipmentContainer(c,c.actor,1);if(!armor||ActionSize(c,armor)<=1)return false;
  const uint64_t chest=ActionStackAt(c,armor,1);if(!chest||!ActionNameIs(chest,"elytra"))return false;
- const uint64_t item=ActionItem(chest);const uint64_t top=item?Virtual0(c,item,0x120):0;const int maximum=top?reinterpret_cast<short(*)(uint64_t)>(top)(item):0;if(maximum>0&&ArmorDurability(c,chest)<=1)return false;
+ const uint64_t item=ActionItem(chest);const uint64_t top=item?Virtual0(c,item,VT_ITEM(0x120)):0;const int maximum=top?reinterpret_cast<short(*)(uint64_t)>(top)(item):0;if(maximum>0&&ArmorDurability(c,chest)<=1)return false;
  if(LocalHas(c,0x78e89f39u)||LocalHas(c,0x832a2768u)||LocalFlying(c))return false;
  const uintptr_t f=MoveCFlagsElement(c);if(!f)return true;uint64_t v{};return Read(f,&v)&&!((v>>2)&1);}
 inline void MoveCElytraEdge(bool on){auto& m=MoveC();if(m.wasElytra.exchange(on)==on)return;   // enabled or disabled: cancel the sequences, drop the inventory request, reset the flags
@@ -160,7 +163,7 @@ inline void MoveCElytraFirework(const Context& c,float horizontal){auto& m=MoveC
  m.lastRocket=ActionNs();}
 inline void MoveCElytraWork(){auto& m=MoveC();if(m.cancelSequence.exchange(false)){ActionCancel(kElytraAction);}
  if(!m.elytra)return;Context c{};if(!Local(&c)||!MoveCClientLevel(c)||!MoveCGliding(c))return;const uintptr_t input=Move3Input(c);float pitch{},yaw{};uint64_t sv{};
- if(!input||!RotRead(c.actor,&pitch,&yaw)||!Read(c.actor+0x240,&sv)||!sv)return;const int mode=m.elytraMode.load();uint32_t bits{};if(!Read(input+0x10,&bits))return;auto key=[&](int b){return (float)((bits>>b)&1);};
+ if(!input||!RotRead(c.actor,&pitch,&yaw)||!Read(c.actor+F_ACTOR(0x240),&sv)||!sv)return;const int mode=m.elytraMode.load();uint32_t bits{};if(!Read(input+0x10,&bits))return;auto key=[&](int b){return (float)((bits>>b)&1);};
  float* v=(float*)(sv+0x18);const float k=0.01745329238474369f;
  if(mode==0){const bool pc=m.pitchControl.load();const float f=key(13)-key(14),s=key(16)-key(15),y=yaw*k;
   float dirX,dirY,dirZ;

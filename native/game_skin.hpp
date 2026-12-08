@@ -6,6 +6,9 @@
 // +0xa8.
 // - File: %APPDATA%\Nickel\skins\<name>.png. Messages module.skin_stealer.result.*; the module then turns
 // itself off.
+// 1.26.70: the same offsets, except the player name (actor +0xbe8 -> +0xc00). Level vtable slots 0x9f8 / 0xa78, hit
+// result +0x18 / +0x38 / +0x48, list head +8; read live on the local player's entry: skin pointer at entry+0xa0
+// (shared_ptr, control block next to it), format 4, 128 x 128, data and size 0x10000 at +0xa0 / +0xa8.
 #pragma once
 #include "game_packets.hpp"
 #include <shlobj.h>
@@ -38,12 +41,13 @@ inline bool SkinFaceOf(const Context& c,uint64_t actor,uint8_t* out){
  for(int y=0;y<8;++y)for(int x=0;x<8;++x){uint32_t base{},hat{};const uint64_t row=(8*f+y*f)*w;if(!Read(data+4*(row+8*f+x*f),&base)||!Read(data+4*(row+40*f+x*f),&hat))return false;
   const uint32_t px=(hat>>24)>=128?hat:base;memcpy(out+4*(y*8+x),&px,4);out[4*(y*8+x)+3]=255;}
  return true;}
-inline void SkinStealerWork(){Context c{};if(!Local(&c))return;uint64_t level{},hit{},holder{},actor{};int32_t kind{};uint32_t entity{};uintptr_t owners{},slot{};
+inline void SkinStealerWork(){Context c{};if(!Local(&c))return;
+ uint64_t level{},hit{},holder{},actor{};int32_t kind{};uint32_t entity{};uintptr_t owners{},slot{};
  auto say=[&](const std::string& text){ClientMessage(c,text);};
  bool target=Read(c.actor+0x200,&level)&&level;if(target){const uint64_t get=Virtual0(c,level,0xa78);target=get&&CallGetter(get,level,&hit)&&hit&&Read(hit+0x18,&kind)&&kind==1&&Read(hit+0x38,&holder)&&holder&&Read(hit+0x48,&entity);}
  if(target)target=Storage(holder+0x30,Fnv("ActorOwnerComponent"),&owners)&&InStorage(owners,entity,8,&slot)&&Read(slot,&actor)&&actor&&Has(holder+0x30,entity,"PlayerComponent");
  if(!target){say("Aim at a player before activating Skin Stealer");return;}
- char name[256]{};RawText(actor+0xbe8,name,sizeof(name));const std::string who=name;
+ char name[256]{};RawText(actor+F_ACTOR(0xbe8),name,sizeof(name));const std::string who=name;
  uintptr_t element{};uint64_t unique{};if(!Element(holder+0x30,entity,"ActorUniqueIDComponent",8,&element)||!Read(element,&unique)){say("Player '"+who+"' is not available");return;}
  const uint64_t listOf=Virtual0(c,level,0x9f8);uint64_t list{},head{},node{},entry=0;if(listOf&&CallGetter(listOf,level,&list)&&list&&Read(list+8,&head)&&head&&Read(head,&node))
   for(int guard=0;guard<4096&&node&&node!=head;++guard){uint64_t key{};if(Read(node+0x20,&key)&&key==unique){entry=node+0x20;break;}if(!Read(node,&node))break;}

@@ -1,0 +1,5 @@
+{
+ "comment": "group scripts (script_api21.hpp, script_engine.hpp). The two game addresses these files reach are already mapped: 0x2af140 (Inventory::dropSlot, items fragment) and 0x2ceda40 (eye position, core fragment, through PcStartRaw). Proofs: reports/port-1.26.70/scripts.md.",
+ "code": {},
+ "data": {}
+}

@@ -1,0 +1,3 @@
+{"classes": {
+ "Client": {"note": "group packfile. Slot 0x2f0 -> 0x248: thunk `mov rcx,[rcx+0x1c8 -> +0x1d0]; mov rax,[rcx]; mov rax,[rax+0x260]; jmp` in both builds (0x65acda0 -> 0x7962ed0), neighbours +0x248/+0x250/+0x270 in the same order; MinecraftGame slot +0x260 = `mov rax,[rcx+0x228 -> +0x230]; ret`; live result = pack manager (vtable 0x10364390). GuiData 0x668 -> 0x678: live screen floats at +0x40. Both already in layout.json", "points": [["0x668", "0x678"]], "slots": [["0x2f0", "0x248"]]}
+}}

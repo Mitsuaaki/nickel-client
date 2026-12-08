@@ -27,7 +27,7 @@
 //   the plain inventory: answering its window with a local window 0 made it reject the closes, and the inventory never
 //   opened again. Pending
 //   state is dropped after 3000 ms. The GameUpdate part also runs while the module is off (cleanup).
-//   The container model is *(actor+0x5c8), its type byte at +0x51 (-1 = player inventory).
+//   The container model is *(actor+0x5c8) (+0x5e0 in 1.26.70), its type byte at +0x51 (-1 = player inventory).
 // - Auto Fish. The player casts; the module follows the player's fishing hook (ActorTypeComponent == 0x4d, synched
 //   data item 5 = owner unique id) and detects a bite from ActorEventPacket 0x1b event 13 for the hook's runtime id or,
 //   with Motion Detection, a hook settled in water for 1000 ms (moves <= 0.05) that dips by 0.1. Water = material byte
@@ -40,7 +40,7 @@
 // - Regen. Mines redstone ore (minecraft:redstone_ore, lit_redstone_ore, deepslate_redstone_ore,
 //   lit_deepslate_redstone_ore; exact names) with the generic block breaker also used by Bed Breaker: sub-chunk palette
 //   scan of the 3 x 3 chunks (1 ms budget, changed sub-chunks, round robin), pauses (no external input data, player
-//   breaking, Creative / Spectator, health <= 0, Scaffold or Nuker on). Absorption (attribute 13): full when
+//   breaking, Creative / Spectator, health <= 0, Scaffold or Nuker on). Absorption (attribute 13; 14 in 1.26.70): full when
 //   min(Cap, max if > 0) - 0.01 <= current. Stop: nothing starts and a running break is cancelled while full; Queue:
 //   the break holds (breaker state 3, "Queued") once progress + 2 x per-tick >= 0.99999 or progress >= Queue
 //   Threshold while full; Always: ignored.
@@ -54,8 +54,11 @@
 //   ore; event 3601 at the same block forgets it.
 //   Breaker: action-queue slot switch (Ghost Switch = silent, else 50 ms), rotation to the face centre (mode 2 Silent
 //   Rotations / 1, priority 3) when Rotate, start / continue destroy on the game mode with the slot and actor+0xb4a
-//   forced, 1000 ms to start, 1500 ms stall, confirmation by SubChunkSetBlock or 1500 ms; a cancelled target is
+//   (+0xb62 in 1.26.70) forced, 1000 ms to start, 1500 ms stall, confirmation by SubChunkSetBlock or 1500 ms; a cancelled target is
 //   remembered for the next choice.
+// 1.26.70 (reports/port-1.26.70/playerbc.md): region vtable +0x148 -> +0x150 (chunk) and +0x198 -> +0x1a0 (clip), +0x28
+//   unchanged; subchunks at chunk+0x228 (still 0x68 bytes, storages at +0x30 / +0x38); the palette / words getters fill
+//   {data, count} (Span70); actor fields through F_ACTOR; packets, hit result, game mode slots and fields unchanged.
 #pragma once
 #include "game_player.hpp"
 #include "game_bed_breaker.hpp"
@@ -165,7 +168,7 @@ struct FasterInvShared{std::recursive_mutex guard;std::atomic<bool> enabled{fals
 inline FasterInvShared& FasterInv(){static auto* s=new FasterInvShared;return *s;}
 inline thread_local bool fasterInvLocalReceive=false;   // set while our ContainerOpenPacket is handled locally (not an incoming packet)
 inline bool FasterInvSchedulerIdle(){auto& s=Inventory();std::lock_guard<std::recursive_mutex> l(s.guard);return s.state==0;}
-inline bool FasterInvOpen(uintptr_t actor){uint64_t model{};int8_t type{};return Read(actor+0x5c8,&model)&&model&&Read(model+0x51,&type)&&type==-1;}
+inline bool FasterInvOpen(uintptr_t actor){uint64_t model{};int8_t type{};return Read(actor+F_ACTOR(0x5c8),&model)&&model&&Read(model+0x51,&type)&&type==-1;}
 // Activation: everything cleared, timer started.
 inline void FasterInvActivate(){auto& s=FasterInv();std::lock_guard<std::recursive_mutex> l(s.guard);s.pending=0;s.absorb=s.openWanted=s.openLocal=s.closing=false;s.windows.clear();s.at=ActionNs();s.timed=true;}
 inline void FasterInvSendWork(uintptr_t packet){auto& s=FasterInv();if(!s.enabled)return;const int id=PcPacketId(packet);if(id!=0x2f&&id!=0x21)return;const bool idle=FasterInvSchedulerIdle();   // read before our lock (the scheduler sends under its own lock)
@@ -229,7 +232,7 @@ inline bool AutoFishRod(uintptr_t actor){Context c{};return Client(&c)&&ActionNa
 inline bool AutoFishLooksAtWater(uintptr_t actor){Context c{};if(!Local(&c)||c.actor!=actor)return false;const uint64_t region=ActorRegion(c);if(!region)return false;
  float pos[3],pitch{},yaw{};if(!ActorPos(actor,pos)||!RotRead(actor,&pitch,&yaw))return false;{float fp{},fy{};if(FreeLookCameraAngles(c,&fp,&fy)){pitch=fp;yaw=fy;}}
  const float pr=pitch*0.01745329238474369f,yr=yaw*0.01745329238474369f;const float cp=cosf(pr),sp=sinf(pr),sy=sinf(yr),cy=cosf(yr);const float dx=-sy*cp,dz=cy*cp;
- const float to[3]={pos[0]+dx*24.0f,pos[1]-sp*24.0f,pos[2]+dz*24.0f};const uint64_t clipOf=Virtual0(c,region,0x198);if(!clipOf)return false;
+ const float to[3]={pos[0]+dx*24.0f,pos[1]-sp*24.0f,pos[2]+dz*24.0f};const uint64_t clipOf=Virtual0(c,region,VT_BLOCKSOURCE(0x198));if(!clipOf)return false;
  using Clip=void*(*)(uint64_t,void*,const float*,const float*,bool,bool,int,bool,bool,uint64_t,const std::function<bool()>*,bool);static const std::function<bool()> accept=[]{return true;};
  alignas(16) uint8_t res[0x200]{};reinterpret_cast<Clip>(clipOf)(region,res,pos,to,false,true,25,false,false,actor,&accept,false);
  uint64_t weak{};memcpy(&weak,res+0x40,8);if(weak&&InterlockedDecrement((volatile long*)(weak+0xc))==0){uint64_t t{},rel{};if(Read(weak,&t)&&Read(t+8,&rel)&&rel)reinterpret_cast<void(*)(uint64_t)>(rel)(weak);}
@@ -302,17 +305,18 @@ inline void RgClearCaches(RgState& st){st.level=0;st.region=0;st.category.clear(
 inline void RgScanSub(const Context& c,RgState& st,BbSub& sub,uint64_t address,int cx,int cz,int index,int minY){sub.pos.clear();sub.l0=sub.l1=sub.s0=sub.s1=0;
  if(!Read(address+0x30,&sub.l0)||!Read(address+0x38,&sub.l1))return;sub.s0=BbPalette(c,sub.l0);sub.s1=BbPalette(c,sub.l1);
  for(int layer=0;layer<2;++layer){const uint64_t storage=layer?sub.l1:sub.l0;if(!storage)continue;const uint64_t palette=Virtual(c,storage,0xa8),bitsOf=Virtual(c,storage,0xa0),wordsOf=Virtual(c,storage,0x90);if(!palette||!bitsOf||!wordsOf)continue;
-  uint64_t out[2]{};reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(palette)(storage,out);if(!out[0]||!out[1])continue;const uint32_t entries=(uint32_t)std::min<uint64_t>(out[0],4096);
+  uint64_t out[2]{};reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(palette)(storage,out);Span70(out);if(!out[0]||!out[1])continue;const uint32_t entries=(uint32_t)std::min<uint64_t>(out[0],4096);
   static uint8_t match[4096];bool any=false;for(uint32_t i=0;i<entries;++i){uint64_t b{};match[i]=Read(out[1]+8ull*i,&b)&&RgOre(st,b);any=any||match[i];}if(!any)continue;
   auto add=[&](uint32_t at){sub.pos.push_back({cx*16+(int32_t)(at>>8),minY+16*index+(int32_t)(at&15),cz*16+(int32_t)((at>>4)&15)});};
   const int bits=reinterpret_cast<int(*)(uint64_t)>(bitsOf)(storage);if(bits<=0){if(match[0])for(uint32_t at=0;at<4096;++at)add(at);continue;}if(bits>32)continue;
-  uint64_t words[2]{};reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(wordsOf)(storage,words);if(!words[0]||!words[1])continue;const uint32_t per=32/bits,mask=bits==32?0xffffffffu:((1u<<bits)-1);
+  uint64_t words[2]{};reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(wordsOf)(storage,words);Span70(words);if(!words[0]||!words[1])continue;const uint32_t per=32/bits,mask=bits==32?0xffffffffu:((1u<<bits)-1);
   for(uint32_t at=0;at<4096;++at){const uint32_t word=at/per;if(word>=words[0])break;uint32_t v{};if(!Read(words[1]+4ull*word,&v))break;const uint32_t pick=(v>>((at%per)*bits))&mask;if(pick<entries&&match[pick])add(at);}}}
-// Absorption (attribute 13) full: min(Cap, maximum when > 0) - 0.01 <= current.
-inline bool RgAbsorptionFull(const Context& c,int cap){float cur{},top{};if(!PcAttribute(c,13,&cur,&top))return false;const float limit=0.0f<top?std::min((float)cap,top):(float)cap;return limit+-0.01f<=cur;}
-// Per-tick destroy progress of a block with `slot` temporarily selected (MC 0x376b010).
+// Absorption (attribute 13, 14 in 1.26.70) full: min(Cap, maximum when > 0) - 0.01 <= current.
+inline bool RgAbsorptionFull(const Context& c,int cap){float cur{},top{};if(!PcAttribute(c,V70(13u,14u),&cur,&top))return false;const float limit=0.0f<top?std::min((float)cap,top):(float)cap;return limit+-0.01f<=cur;}
+// Per-tick destroy progress of a block with `slot` temporarily selected (MC 0x376b010; in 1.26.70 the function takes
+// the player instead of the game mode: its callers pass *(gamemode+8)).
 inline float RgPerTick(const BbCtx& x,int slot,uint64_t block){int32_t* sel=ActionSelected(x.actor);if(!sel||!block||!x.gm)return 0;const int32_t saved=*sel;*sel=slot;
- const float p=reinterpret_cast<float(*)(uint64_t,uint64_t)>(x.c.base+Rva(0x376b010))(x.gm,block);*sel=saved;return p;}
+ const float p=reinterpret_cast<float(*)(uint64_t,uint64_t)>(x.c.base+Rva(0x376b010))(V70(0,1)?x.actor:x.gm,block);*sel=saved;return p;}
 struct RgCost{int slot=-1;int ticks=0;bool ok=false;};
 // Break cost: best slot (Item Profiles first, strictly faster than the current slot), ticks = ceil(0.99999 / per tick);
 // only valid results are kept for the tick.
@@ -342,7 +346,7 @@ inline bool RgSame(const int32_t* a,const int32_t* b){return a[0]==b[0]&&a[1]==b
 inline bool RgValid(RgState& st,const BbCtx& x){const RgBreaker& b=st.br;const float lim=x.range+.75f;if(BbDist2(x.eye,b.N)>lim*lim||BbSupport(x,b.N))return false;
  return RgSame(b.N,b.P)?RgOre(st,BbBlock(x,b.P)):BbSolid(BbBlock(x,b.N));}
 inline bool RgGone(RgState& st,const BbCtx& x){const RgBreaker& b=st.br;return RgSame(b.N,b.P)?!RgOre(st,BbBlock(x,b.P)):!BbSolid(BbBlock(x,b.N));}
-inline void RgCall(RgState& st,const BbCtx& x,const std::function<void()>& f){int32_t* sel=ActionSelected(x.actor);uint8_t* breaking=(uint8_t*)(x.actor+0xb4a);if(!sel)return;
+inline void RgCall(RgState& st,const BbCtx& x,const std::function<void()>& f){int32_t* sel=ActionSelected(x.actor);uint8_t* breaking=(uint8_t*)(x.actor+F_ACTOR(0xb4a));if(!sel)return;
  const int32_t saved=*sel;const uint8_t was=*breaking;*sel=st.br.slot;*breaking=1;f();*sel=saved;*breaking=was;}
 inline void RgBroken(RgState& st,const BbCtx& x){auto& b=st.br;b.state=4;b.gone=RgGone(st,x);b.second=false;b.confirm=ActionNs();}
 inline void RgStart(RgState& st,const RgConfig& cfg,const BbCtx& x){auto& b=st.br;bool done=false;const uint64_t f=Virtual0(x.c,x.gm,0x08);if(!f)return;
@@ -391,9 +395,10 @@ inline RgStopResult RgBreakerTick(RgState& st,const RgConfig& cfg,const BbCtx& x
 inline void RgSnap(RgState& st,const BbCtx* x){auto& s=Regen();RgSnapshot n{};const auto& b=st.br;n.state=b.active?b.state:0;n.uncover=b.active&&!RgSame(b.N,b.P);memcpy(n.n,b.N,12);memcpy(n.p,b.P,12);
  if(n.state==4)n.progress=1.f;else if((n.state==2||n.state==3)&&x&&x->gm){float p{};Read(x->gm+0x24,&p);n.progress=std::clamp(p,0.f,1.f);}
  std::lock_guard<std::mutex> l(s.guard);s.snap=n;}
-// Player context: position (+0x240), box (+0x248), region, game mode, Range; walls are not ray-tested by Regen.
-inline bool RgContext(const Context& c,const RgConfig& cfg,BbCtx* x){*x=BbCtx{};x->c=c;x->actor=c.actor;Read(c.actor+0xac8,&x->gm);x->region=ActorRegion(c);uint64_t where{},bb{};
- if(!x->region||!x->gm||!Read(c.actor+0x240,&where)||!where||!Floats(where,x->eye,3)||!Read(c.actor+0x248,&bb)||!bb||!Floats(bb,x->box,6)||!Read(x->region+0x3a,&x->minY))return false;
+// Player context: position (+0x240; +0x248 in 1.26.70), box (+0x248; +0x250), region, game mode, Range; walls are not
+// ray-tested by Regen.
+inline bool RgContext(const Context& c,const RgConfig& cfg,BbCtx* x){*x=BbCtx{};x->c=c;x->actor=c.actor;Read(c.actor+F_ACTOR(0xac8),&x->gm);x->region=ActorRegion(c);uint64_t where{},bb{};
+ if(!x->region||!x->gm||!Read(c.actor+F_ACTOR(0x240),&where)||!where||!Floats(where,x->eye,3)||!Read(c.actor+F_ACTOR(0x248),&bb)||!bb||!Floats(bb,x->box,6)||!Read(x->region+0x3a,&x->minY))return false;
  x->range=cfg.range;x->noWalls=false;return true;}
 
 // ---- LevelTick (also while the module is off, for the cleanup)
@@ -402,12 +407,12 @@ inline void RegenWork(){auto& s=Regen();auto& st=RgData();std::lock_guard<std::r
  if(!cfg.enabled){if(!st.br.active&&!st.region){RgSnap(st,nullptr);return;}RgRemember(st,RgStop(st,ctx?&x:nullptr,true));RgClearCaches(st);st.memory=false;st.locked=false;st.steal=false;RgSnap(st,nullptr);return;}
  if(!ctx){RgRemember(st,RgStop(st,nullptr,true));RgClearCaches(st);RgSnap(st,nullptr);return;}
  rgLastCtx=x;rgCurrentCtx=&rgLastCtx;rgTickThread=GetCurrentThreadId();   // kept until the rotation manager pops its stack ("reached" callback)
- uint64_t level{};Read(c.actor+0x200,&level);if(level!=st.level||x.region!=st.region){RgClearCaches(st);st.level=level;st.region=x.region;}
+ uint64_t level{};Read(c.actor+F_ACTOR(0x200),&level);if(level!=st.level||x.region!=st.region){RgClearCaches(st);st.level=level;st.region=x.region;}
  // Scan, 1 ms budget
- const int64_t t0=ActionNs();auto late=[&]{return ActionMs(t0)>1.0;};++st.gen;const uint64_t chunkAt=Virtual(c,x.region,0x148);
+ const int64_t t0=ActionNs();auto late=[&]{return ActionMs(t0)>1.0;};++st.gen;const uint64_t chunkAt=Virtual(c,x.region,VT_BLOCKSOURCE(0x148));
  if(chunkAt){const int fx=(int)std::floor(x.eye[0]),fz=(int)std::floor(x.eye[2]);static const int offs[9][2]={{0,0},{-1,0},{1,0},{0,-1},{0,1},{-1,-1},{-1,1},{1,-1},{1,1}};st.active.clear();
   for(auto& o:offs){int cp[2]={(fx>>4)+o[0],(fz>>4)+o[1]};const uint64_t chunk=reinterpret_cast<uint64_t(*)(uint64_t,int*)>(chunkAt)(x.region,cp);if(!chunk)continue;uint64_t begin{},end{};
-   if(!Read(chunk+0x1c8,&begin)||!Read(chunk+0x1d0,&end)||end<begin)continue;const uint32_t count=(uint32_t)std::min<uint64_t>((end-begin)/0x68,64);const uint64_t key=((uint64_t)(uint32_t)cp[0]<<32)|(uint32_t)cp[1];BbChunk& r=st.chunks[key];
+   if(!Read(chunk+F_LEVELCHUNK(0x1c8),&begin)||!Read(chunk+F_LEVELCHUNK(0x1d0),&end)||end<begin)continue;const uint32_t count=(uint32_t)std::min<uint64_t>((end-begin)/0x68,64);const uint64_t key=((uint64_t)(uint32_t)cp[0]<<32)|(uint32_t)cp[1];BbChunk& r=st.chunks[key];
    if(r.chunk!=chunk||r.begin!=begin||(r.read&&r.count!=count)){r.chunk=chunk;r.begin=begin;r.count=count;r.read=false;r.x=cp[0];r.z=cp[1];r.subs.assign(count,BbSub{});}r.count=count;if(r.subs.size()!=count)r.subs.resize(count);r.gen=st.gen;st.active.push_back(key);}
   for(auto it=st.chunks.begin();it!=st.chunks.end();)it=it->second.gen==st.gen?std::next(it):st.chunks.erase(it);if(st.robin>=st.active.size())st.robin=0;
   std::vector<uint64_t> dirty;std::vector<BbShared::Hit> hits;{std::lock_guard<std::mutex> l(s.pendGuard);dirty.swap(s.dirty);hits.swap(s.hits);}
@@ -419,10 +424,10 @@ inline void RegenWork(){auto& s=Regen();auto& st=RgData();std::lock_guard<std::r
    for(uint32_t i=0;i<r.count;++i){const uint64_t a=r.begin+0x68ull*i;uint64_t l0{},l1{};if(!Read(a+0x30,&l0)||!Read(a+0x38,&l1))continue;BbSub& sub=r.subs[i];if(l0!=sub.l0||l1!=sub.l1||BbPalette(c,l0)!=sub.s0||BbPalette(c,l1)!=sub.s1)scan(r,i);}}
   // Break confirmation (SubChunkSetBlock)
   if(st.br.active&&st.br.state==4)for(auto& h:hits){if(h.layer!=0)continue;int cp[2]={st.br.N[0]>>4,st.br.N[2]>>4};const uint64_t chunk=reinterpret_cast<uint64_t(*)(uint64_t,int*)>(chunkAt)(x.region,cp);uint64_t begin{};
-   if(!chunk||!Read(chunk+0x1c8,&begin))continue;const int i=(st.br.N[1]-x.minY)>>4;if(i<0||h.sub!=begin+0x68ull*i)continue;
+   if(!chunk||!Read(chunk+F_LEVELCHUNK(0x1c8),&begin))continue;const int i=(st.br.N[1]-x.minY)>>4;if(i<0||h.sub!=begin+0x68ull*i)continue;
    if(h.index!=(uint16_t)((st.br.N[1]&15)|((st.br.N[2]&15)<<4)|((st.br.N[0]&15)<<8)))continue;if(!st.br.gone)st.br.gone=true;else st.br.second=true;}}
  // Pauses
- {float h{};const bool alive=PlayerHealth(c,&h)&&0.0f<h;uint8_t breaking{};Read(c.actor+0xb4a,&breaking);int32_t gameType=-1;uintptr_t type{};if(Element(c.registry,c.entity,"ActorGameTypeComponent",4,&type))Read(type,&gameType);
+ {float h{};const bool alive=PlayerHealth(c,&h)&&0.0f<h;uint8_t breaking{};Read(c.actor+F_ACTOR(0xb4a),&breaking);int32_t gameType=-1;uintptr_t type{};if(Element(c.registry,c.entity,"ActorGameTypeComponent",4,&type))Read(type,&gameType);
   if(!StickyHasInput(c)||breaking||gameType==1||gameType==6||!alive||cfg.othersOn){RgRemember(st,RgStop(st,&x,true));RgSnap(st,&x);return;}}
  // Target choice
  if(!st.br.active){

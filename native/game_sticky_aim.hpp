@@ -4,6 +4,7 @@
 //   saved x (1 - Reduction / 100). Otherwise the saved value is put back.
 // - The sensitivity lives in the option layer read by Aim Assist (key = input mode).
 // - Disabling puts the saved value back and forgets the last target.
+// 1.26.70: the option pointer array starts at options+0x20 (+0x10 before), so option #0x18d is at +0xc88.
 #pragma once
 #include "game_aim_assist.hpp"
 #include "game_events.hpp"
@@ -15,7 +16,7 @@ struct StickyAimShared{std::atomic<bool> enabled{false},targetOnly{false},resetP
 inline StickyAimShared& StickyAim(){static auto* s=new StickyAimShared;return *s;}
 
 // Option layer of type 3 (the one holding the sensitivities), as walked by AimSensitivity.
-inline uint64_t StickyLayer(const Context& c){const uint64_t options=GameOptions(c);uint64_t node{},inner{},next{};int32_t kind{};if(!options||!Read(options+0xc78,&node))return 0;
+inline uint64_t StickyLayer(const Context& c){const uint64_t options=GameOptions(c);uint64_t node{},inner{},next{};int32_t kind{};if(!options||!Read(options+F_OPTIONS(0x10)+8ull*0x18d,&node))return 0;
  for(int guard=0;;++guard){if(!node||guard>16||!Read(node+8,&inner)||!inner)return 0;if(!Read(inner+0x238,&next))return 0;if(!next)break;node=next;}
  return Read(inner+0x1d4,&kind)&&kind==3?node:0;}
 // Hash-map entry of the layer for a key (FNV-1a over the 4 key bytes); 0 when missing.

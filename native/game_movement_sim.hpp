@@ -2,16 +2,16 @@
 //
 // A self-contained re-implementation of the game's local player movement, run on a copy of the player's state, one
 // call of MsTick = one game tick. Nothing is written to the game; the world is only read:
-// - block collision shapes through BlockSource vtable +0xb0 (fetch collision shapes: region, std::vector of 0x30-byte
+// - block collision shapes through BlockSource vtable +0xb0 (1.26.70: +0xb8; fetch collision shapes: region, std::vector of 0x30-byte
 //   records {+8 AABB, +0x20 block position, +0x2c flag}, query box, 1, 0, 0) into a game-allocated vector of 0x2000
-//   records; chunk presence through BlockSource vtable +0x148 (chunk position {x, z});
-// - blocks through vtable +0x10 (layer 0) and +0x28 (liquid layer); names from BlockLegacy +0xe8, flag bytes
+//   records; chunk presence through BlockSource vtable +0x148 (1.26.70: +0x150; chunk position {x, z});
+// - blocks through vtable +0x10 (layer 0) and +0x28 (liquid layer); names from BlockLegacy +0xe8 (1.26.70: +0xf0), flag bytes
 //   BlockLegacy +0x28 (0 = air) / +0x29 (bit 1 liquid, (b & 0x17) == 0x14 solid); liquid depth from the NBT
-//   "states" / "liquid_depth" of the block (+0xf0);
+//   "states" / "liquid_depth" of the block (+0xf0; 1.26.70: +0xf8);
 // - components of the local entity: AABB shape 0xbac1b3cf (0x20: box + width/height), fall distance 0xce6b34f6,
 //   actor data flags (bits 1 sneak, 2 riding, 3 sprint, 32 glide, 57 swim, 114 crawl), abilities 0x6de78dc5, game
 //   mode 0x88d3eddf, on ground 0xc29078a0, move input (vector +0x24, flags +0x60), head rotation 0xbabe7211,
-//   attributes (9 = movement speed, value +0x7c), effects (8 jump boost, 24 levitation, 27 slow falling, 33 weaving),
+//   attributes (9 = movement speed, 10 in 1.26.70, value +0x7c), effects (8 jump boost, 24 levitation, 27 slow falling, 33 weaving),
 //   armor enchantments (depth strider 7, soul speed 36, swift sneak 37, riptide 30 on the held item), elytra in the
 //   chest slot, leather boots, firework rockets attached to the player (entity type 72).
 // Physics implemented (same constants as the game): collision stepping axis by axis against the shapes with the 0.6
@@ -100,7 +100,7 @@ inline float MsEyeOff(const MsEnv& e,const uint8_t* s){return e.cfg[0xc]?MF(0xb0
 // ---- world reads ---------------------------------------------------------------------------------------------
 inline uint64_t MsVirtual(const MsEnv& e,uint64_t object,uint32_t off){return Virtual0(e.c,object,off);}
 inline uint64_t MsBlock(const MsEnv& e,const int32_t* p){return RegionBlock(e.c,e.region,p);}
-inline uint64_t MsLiquidLayer(const MsEnv& e,const int32_t* p){const uint64_t f=MsVirtual(e,e.region,0x28);return f?reinterpret_cast<uint64_t(*)(uint64_t,const int32_t*)>(f)(e.region,p):0;}
+inline uint64_t MsLiquidLayer(const MsEnv& e,const int32_t* p){const uint64_t f=MsVirtual(e,e.region,VT_BLOCKSOURCE(0x28));return f?reinterpret_cast<uint64_t(*)(uint64_t,const int32_t*)>(f)(e.region,p):0;}
 inline bool MsLegacy(uint64_t block,uint8_t* a,uint8_t* b){return BlockFlags(block,a,b);}
 inline bool MsAir(uint64_t block){uint8_t a{},b{};return MsLegacy(block,&a,&b)&&a==0;}
 inline bool MsSolidBlock(uint64_t block){uint8_t a{},b{};return MsLegacy(block,&a,&b)&&(b&0x17)==0x14;}
@@ -108,7 +108,7 @@ inline std::string MsName(uint64_t block){std::string n;if(block)XrayBlockName((
 // Chunks present over the box (all of them).
 inline bool MsLoaded(const MsEnv& e,const float* box){
  const int x0=(int)std::floor(box[0])>>4,x1=(int)std::floor(box[3])>>4,z0=(int)std::floor(box[2])>>4,z1=(int)std::floor(box[5])>>4;
- if(x0>x1||z0>z1)return true;const uint64_t f=MsVirtual(e,e.region,0x148);if(!f)return false;
+ if(x0>x1||z0>z1)return true;const uint64_t f=MsVirtual(e,e.region,VT_BLOCKSOURCE(0x148));if(!f)return false;
  for(int x=x0;x<=x1;++x)for(int z=z0;z<=z1;++z){const int32_t cp[2]={x,z};if(!reinterpret_cast<uint64_t(*)(uint64_t,const int32_t*)>(f)(e.region,cp))return false;}
  return true;
 }
@@ -124,7 +124,7 @@ inline bool MsBoxSane(const float* b){
 }
 // Fetch the collision records over a box into the game vector (capacity 0x2000 records, cleared first).
 inline bool MsFetch(MsEnv& e,const float* box){
- MsShapes& v=*e.shapes;const uint64_t f=MsVirtual(e,e.region,0xb0);if(!f)return false;
+ MsShapes& v=*e.shapes;const uint64_t f=MsVirtual(e,e.region,VT_BLOCKSOURCE(0xb0));if(!f)return false;
  if(!v.v[0]||(v.v[2]-v.v[0])/0x30<0x2000){const uint64_t fresh=MsAllocate(0x2000ull*0x30);if(!fresh)return false;
   if(v.v[0])MsFree(v.v[0],v.v[2]-v.v[0]);v.v[0]=v.v[1]=fresh;v.v[2]=fresh+0x2000ull*0x30;}
  v.v[1]=v.v[0];float q[6];memcpy(q,box,24);
@@ -154,7 +154,7 @@ inline void MsCellShapes(MsEnv& e,const int32_t* cell,std::vector<float>& out){
 // Liquid at a cell: {lava, height (8 - depth & 7), falling (depth > 7), valid}; layer 0 then the liquid layer.
 struct MsLiquid{bool lava=false;int height=0;bool falling=false;bool valid=false;};
 inline int MsLiquidDepth(uint64_t block){
- const uint64_t states=NbtNode(block+0xf0,"states");if(!states)return 0;const uint64_t tag=states+0x40;uint8_t type{};if(!Read(tag+0x28,&type)||type!=10)return 0;
+ const uint64_t states=NbtNode(block+F_BLOCK(0xf0),"states");if(!states)return 0;const uint64_t tag=states+0x40;uint8_t type{};if(!Read(tag+0x28,&type)||type!=10)return 0;
  const uint64_t depth=NbtNode(tag,"liquid_depth");if(!depth)return 0;uint8_t t{};int32_t v{};if(!Read(depth+0x40+0x28,&t)||t!=3||!Read(depth+0x40+8,&v))return 0;return v;
 }
 inline void MsLiquidOf(uint64_t block,MsLiquid* out){
@@ -1152,7 +1152,7 @@ inline void MsTick(MsEnv& e,MsOutput& out,MsState& st,const MsInput& input){
 // ---- initialisation from the local player -----------------------------------------------------------------------
 // Rotation: pitch, head yaw (ActorHeadRotationComponent, else body yaw), body yaw.
 inline bool MsRotation(const MsEnv& e,float* r){
- uint64_t rot{};float p{},y{};if(!Read(e.actor+0x250,&rot)||!rot||!Read(rot,&p)||!Read(rot+4,&y))return false;
+ uint64_t rot{};float p{},y{};if(!Read(e.actor+F_ACTOR(0x250),&rot)||!rot||!Read(rot,&p)||!Read(rot+4,&y))return false;
  float head=y;const uintptr_t h=MsComponent(e,0xbabe7211u,8);if(h)Read(h,&head);
  r[0]=p;r[1]=head;r[2]=y;return true;
 }
@@ -1165,7 +1165,7 @@ inline void MsDefaults(uint8_t* s){
 // State from the entity: feet position (AABB bottom centre), velocity, rotation, dimensions, flags, speed, abilities.
 inline bool MsFromActor(MsEnv& e,uint8_t* s){
  uint64_t bbp{},st{};float bb[6],vel[3],rot[3];
- if(!Read(e.actor+0x248,&bbp)||!bbp||!Floats(bbp,bb,6)||!Read(e.actor+0x240,&st)||!st||!Floats(st+0x18,vel,3)||!MsRotation(e,rot))return false;
+ if(!Read(e.actor+F_ACTOR(0x248),&bbp)||!bbp||!Floats(bbp,bb,6)||!Read(e.actor+F_ACTOR(0x240),&st)||!st||!Floats(st+0x18,vel,3)||!MsRotation(e,rot))return false;
  const float pos[3]={(bb[0]+bb[3])*0.5f,bb[1],(bb[2]+bb[5])*0.5f};
  memcpy(s+0x58,s+0x4c,12);memcpy(s+0x4c,pos,12);
  memcpy(s+0x70,s+0x64,12);memcpy(s+0x64,vel,12);
@@ -1180,7 +1180,7 @@ inline bool MsFromActor(MsEnv& e,uint8_t* s){
  MB(0x1a6)=MsFlag(e,1);MB(0x1a2)=MsFlag(e,3);MB(0x1b8)=MsFlag(e,0x39);MB(0x1dc)=MsFlag(e,0x20);
  MI(0x1e8)=MsRockets(e);
  MB(0x1ee)=MsFlag(e,0x72);MB(0x1fc)=MsFlag(e,2);
- {float cur{},top{};if(Attribute(e.c.registry,e.c.entity,9,&cur,&top)){MF(0x134)=cur;MF(0x138)=MB(0x1a2)?cur/1.2999999523162842f:cur;}}
+ {float cur{},top{};if(Attribute(e.c.registry,e.c.entity,V70(9,10),&cur,&top)){MF(0x134)=cur;MF(0x138)=MB(0x1a2)?cur/1.2999999523162842f:cur;}}
  if(const uintptr_t ab=MsComponent(e,0x6de78dc5u,0x10)){uint8_t b{};Read(ab+4,&b);MB(0x1fd)=b&1;MB(0x1fe)=(b>>1)&1;MB(0x1db)=(b>>4)&1;}
  MB(0x1ff)=1;
  {static const uint32_t table[6]={1,2,0,0,0,6};int32_t mode=-1;if(const uintptr_t gm=MsComponent(e,0x88d3eddfu,4))Read(gm,&mode);

@@ -6,6 +6,8 @@
 //   (bit 0 and bit 21 of *(input), bit 0 of the flag byte at input+0x60, the bits Path Finder writes). The first update
 //   after the window clears them unless the player holds sneak himself (bit 0 of the held-keys word at input+0x10).
 // - Disabling ends the window; the next input update releases the sneak.
+// 1.26.70: same packet (+0x170), same transaction (+8, +0x70) and same MoveInputComponent (0x64 bytes, +0, +0x10, +0x60);
+// only the actor state pointer moved (F_ACTOR).
 #pragma once
 #include "game_actions.hpp"
 #include <atomic>
@@ -25,7 +27,7 @@ inline void AutoCrouchSendWork(uintptr_t packet){auto& s=AutoCrouch();if(!s.enab
 inline void AutoCrouchSend(uintptr_t packet){auto& s=AutoCrouch();if(s.sendFault)return;__try{AutoCrouchSendWork(packet);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&s.sendFault,1);if(actionLog)actionLog("Auto Crouch Reset: fault caught (send), module stopped until restart");}}
 
 inline void AutoCrouchInputWork(uint64_t input,uint64_t state){auto& s=AutoCrouch();if(!input)return;if(!s.enabled&&!s.pressed)return;
- Context c{};uint64_t mine{};if(!Local(&c)||!Read(c.actor+0x240,&mine)||mine!=state)return;
+ Context c{};uint64_t mine{};if(!Local(&c)||!Read(c.actor+F_ACTOR(0x240),&mine)||mine!=state)return;
  uint32_t& bits=*(uint32_t*)input;uint8_t& flags=*(uint8_t*)(input+0x60);const bool held=(*(uint32_t*)(input+0x10))&1u;
  const int64_t now=ActionNs();const bool want=s.enabled&&now>=s.from.load()&&now<s.until.load();
  if(want){bits|=1u|(1u<<21);flags|=1;s.pressed=true;}

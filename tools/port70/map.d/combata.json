@@ -1,0 +1,12 @@
+{
+ "comment": "group combata (game_combat, game_aim_assist, game_hitbox, game_criticals, game_reach, game_sticky_aim). Proofs: reports/port-1.26.70/combata.md.",
+ "code": {
+  "0x4e0a4a7": "0xe62c90",
+  "0x4e0a73a": "0xe62f1a",
+  "0x376f1a0": "0x3a7aa20",
+  "0x3d281b0": "0x538db60"
+ },
+ "data": {
+  "0xf15a0f0": "0x10447dd0"
+ }
+}

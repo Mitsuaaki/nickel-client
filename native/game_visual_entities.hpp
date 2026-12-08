@@ -1,6 +1,7 @@
 // Read-only entity snapshot used by Visuals (layouts shared with game_events.hpp ReadVitals/ActorByRuntimeId;
-// bounds at actor+0x248, RenderPosition and offsets). No game calls, hooks or writes. Team classification is unknown.
+// bounds at actor+0x248 (1.26.70: +0x250), RenderPosition and offsets). No game calls, hooks or writes. Team classification is unknown.
 // Invisible flag: ActorDataFlagComponent (stride 0x18), bit 5.
+// 1.26.70: same components, strides and flag bits (read on 30 live entities); name at actor+0xc00, health is attribute 7.
 #pragma once
 #include <algorithm>
 #include <vector>
@@ -24,7 +25,7 @@ inline bool ReadVisualFeet(const Context& context,float out[3]){
 }
 inline bool ReadVisualIdentity(uintptr_t registry,uint32_t entity,uintptr_t actor,VisualIdentity* out){
  if(!out)return false;out->name[0]=out->display[0]=0;
- if(actor)RawText(actor+0xbe8,out->name,sizeof(out->name));
+ if(actor)RawText(actor+F_ACTOR(0xbe8),out->name,sizeof(out->name));
  uintptr_t element{};uint64_t begin{},end{};
  if(Element(registry,entity,"SynchedActorDataComponent",0x48,&element)&&Read(element,&begin)&&Read(element+8,&end)&&end>=begin&&(end-begin)%8==0&&(end-begin)>=0x28&&(end-begin)<=0x8000){uint64_t item{};if(Read(begin+0x20,&item)&&item)RawText(item+0x10,out->display,sizeof(out->display));}
  return true;
@@ -71,13 +72,13 @@ inline int ReadVisualEntities(VisualEntity* out,int capacity,float range,const n
   if(!InStorage(positions,entity,12,&element)||!Floats(element,position,3))continue;
   const float dx=position[0]-origin[0],dy=position[1]-origin[1],dz=position[2]-origin[2];const float square=dx*dx+dy*dy+dz*dz;
   if(!nickel::visual::within_visual_range(square,range))continue;
-  if(!InStorage(owners,entity,8,&slot)||!Read(slot,&actor)||!actor||!Read(actor+0x248,&box)||!box||!Floats(box,bounds,6))continue;
+  if(!InStorage(owners,entity,8,&slot)||!Read(slot,&actor)||!actor||!Read(actor+F_ACTOR(0x248),&box)||!box||!Floats(box,bounds,6))continue;
   {float raw{};if(offsetsS&&InStorage(offsetsS,entity,0x44,&element)){if(!Floats(element,&raw,1))continue;offset=raw;}}
   const float width=bounds[3]-bounds[0],height=bounds[4]-bounds[1],depth=bounds[5]-bounds[2];
   if(width<=0||height<=0||depth<=0||width>128||height>128||depth>128)continue;
   VisualEntity item{};item.actor=actor;uint64_t flags{};if(flagsS&&InStorage(flagsS,entity,0x18,&element)&&Read(element,&flags))item.invisible=(flags&(1ull<<5))!=0;{uint32_t packed{};item.player=playerS&&Packed(playerS,entity,&packed);}
   {int32_t type{};if(typeS&&InStorage(typeS,entity,4,&element)&&Read(element,&type))item.living=(type&0x100)!=0;}
-  {float health{},maxHealth{};if(attributesS&&InStorage(attributesS,entity,0x50,&element)&&AttributeAt(element,6,&health,&maxHealth)){item.health=health;item.maxHealth=maxHealth;item.healthKnown=true;}}
+  {float health{},maxHealth{};if(attributesS&&InStorage(attributesS,entity,0x50,&element)&&AttributeAt(element,V70(6,7),&health,&maxHealth)){item.health=health;item.maxHealth=maxHealth;item.healthKnown=true;}}
   if(IsVisualBot(context,entity,item.player,roster,&botStorages))continue;
   if(!runtimeS||!InStorage(runtimeS,entity,8,&element)||!Read(element,&item.id))continue;
   item.minimum[0]=position[0]-width*.5f;item.minimum[1]=position[1]-offset;item.minimum[2]=position[2]-depth*.5f;

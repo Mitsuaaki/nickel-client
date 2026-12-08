@@ -1,0 +1,9 @@
+{
+ "comment": "group highlight (native/game_highlight.hpp). Proofs: reports/port-1.26.70/highlight.md.",
+ "code": {
+  "0x6698e30": "0x487c350"
+ },
+ "data": {
+  "0x128c5048": "0x1395d330"
+ }
+}

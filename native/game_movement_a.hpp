@@ -23,6 +23,9 @@
 //   vector (input+0x24 / +0x28 and the arg 12 vector), jump (bits 7, 26 with a rising-edge bit 25) and sprint (bit 8);
 //   the outgoing PlayerAuthInput (id 0x90) gets the same keys (input bits 10..13, 3, 6, 0x3d, 0x3c, 4) and the vector at
 //   +0x64 / +0x80. Leaving the screen resets the state.
+// 1.26.70 (reports/port-1.26.70/movea.md): the hooks and the client predicate are in tools/port70/map.d/movea.json;
+//   actor+0x240 -> +0x248 (F_ACTOR); ClientInstance vtable +0x798 -> +0x6c8 (VT_CLIENT); the item vtable slots +0x98 / +0xa8,
+//   the components, MoveInput and PlayerAuthInput fields are unchanged.
 #pragma once
 #include "game_movement.hpp"
 #include "game_movement3.hpp"
@@ -66,11 +69,11 @@ inline bool NoSlowCancelWork(void* entityId,void* weakItem){
  int32_t mine{},target{};if(!Read(c.actor+0x18,&mine)||!Read(reinterpret_cast<uintptr_t>(entityId),&target)||mine!=target)return false;
  uint64_t control{};if(!Read(reinterpret_cast<uintptr_t>(weakItem),&control)||!control)return false;
  int32_t strong{};uint64_t item{};if(!Read(control+8,&strong)||!strong||!Read(control,&item)||!item)return false;
- const uint64_t isFood=Virtual0(c,item,0x98);if(!isFood)return false;const bool food=reinterpret_cast<uint8_t(*)(uint64_t)>(isFood)(item)!=0;
+ const uint64_t isFood=Virtual0(c,item,VT_ITEM(0x98));if(!isFood)return false;const bool food=reinterpret_cast<uint8_t(*)(uint64_t)>(isFood)(item)!=0;
  if(s.all)return true;if(s.food&&food)return true;
- if(s.charge&&!food){const uint64_t chargeable=Virtual0(c,item,0xa8);if(chargeable&&reinterpret_cast<uint8_t(*)(uint64_t)>(chargeable)(item)!=0)return true;
+ if(s.charge&&!food){const uint64_t chargeable=Virtual0(c,item,VT_ITEM(0xa8));if(chargeable&&reinterpret_cast<uint8_t(*)(uint64_t)>(chargeable)(item)!=0)return true;
   // vtable +0xa8 is false for the bow on this game version (it stayed slowed while charging): charged items by name too
-  char name[64]{};if(Text(item+0xd8,name,sizeof(name))&&(!strcmp(name,"bow")||!strcmp(name,"crossbow")||!strcmp(name,"trident")))return true;}
+  char name[64]{};if(Text(item+F_ITEM(0xd8),name,sizeof(name))&&(!strcmp(name,"bow")||!strcmp(name,"crossbow")||!strcmp(name,"trident")))return true;}
  return false;}
 inline bool NoSlowCancel(void* entityId,void* weakItem){__try{return NoSlowCancelWork(entityId,weakItem);}__except(EXCEPTION_EXECUTE_HANDLER){return false;}}
 using ItemUseSlowdownFunction=void(*)(void*,void*,void*);
@@ -83,7 +86,7 @@ inline void MoveATickWork(){
  if(blocks){uintptr_t storage{},element{};if(Storage(c.registry,0xf6091f58u,&storage)&&InStorage(storage,c.entity,12,&element)){*reinterpret_cast<uint64_t*>(element)=0;*reinterpret_cast<uint32_t*>(element+8)=0;}}
  if(stop){const uintptr_t in=Move3Input(c);uint32_t bits{};uint64_t sv{};
   if(in&&Read(in+0x10,&bits)){const bool moving=(bits&(0xfu<<13))!=0;
-   if(!moving&&Read(c.actor+0x240,&sv)&&sv){*reinterpret_cast<float*>(sv+0x18)=0;*reinterpret_cast<float*>(sv+0x20)=0;}}}}
+   if(!moving&&Read(c.actor+F_ACTOR(0x240),&sv)&&sv){*reinterpret_cast<float*>(sv+0x18)=0;*reinterpret_cast<float*>(sv+0x20)=0;}}}}
 inline void MoveATick(){static volatile long stopped_=0;if(!game::FeatureStopped(&stopped_))__try{MoveATickWork();}__except(game::FeatureFault("MoveATick",&stopped_,GetExceptionInformation())){game::FeatureFlush();}}
 
 // ---- Auto Sprint (SprintIntent) ----
@@ -118,14 +121,14 @@ inline bool InventoryFocused(){DWORD pid{};const HWND hwnd=GetForegroundWindow()
 // comes from the game's allocator (MallocRedirect), so it is released there: freeing it on this module's heap corrupted
 // the game heap ("inventory_screen" is 16 characters, so never inline).
 inline bool InventoryScreenIs(const Context& c,const char* wanted){
- const uint64_t get=Virtual0(c,c.client,0x798);if(!get)return false;alignas(8) uint8_t text[32]{};
+ const uint64_t get=Virtual0(c,c.client,VT_CLIENT(0x798));if(!get)return false;alignas(8) uint8_t text[32]{};
  reinterpret_cast<void*(*)(uint64_t,void*)>(get)(c.client,text);char name[32]{};const bool ok=Text(reinterpret_cast<uintptr_t>(text),name,sizeof(name));
  uint64_t capacity{};memcpy(&capacity,text+0x18,8);if(capacity>15){uint64_t heap{};memcpy(&heap,text,8);if(heap)MoveBFree(heap,capacity+1);}   // the game's heap, not ours
  return ok&&strcmp(name,wanted)==0;}
 inline bool InventoryClientPredicate(const Context& c){return reinterpret_cast<uint8_t(*)(uint64_t)>(c.base+Rva(0x65b0a70))(c.client)!=0;}
 inline void InventoryReset(){auto& m=InventoryMove();std::lock_guard<std::mutex> l(m.guard);m.state=InventoryMoveState{};}
 inline void InventorySprintWork(uint64_t input,uint64_t state,uint64_t vector){
- if(!MoveA().inventory)return;Context c{};uint64_t mine{};if(!Local(&c)||!Read(c.actor+0x240,&mine)||mine!=state||!input||!vector)return;
+ if(!MoveA().inventory)return;Context c{};uint64_t mine{};if(!Local(&c)||!Read(c.actor+F_ACTOR(0x240),&mine)||mine!=state||!input||!vector)return;
  if(StickyHasInput(c)||InventoryClientPredicate(c)||!InventoryScreenIs(c,"inventory_screen")||!InventoryFocused()){InventoryReset();return;}
  const bool w=InventoryScan(0x11),s=InventoryScan(0x1f),a=InventoryScan(0x1e),d=InventoryScan(0x20),jump=InventoryKey(0x20),sprint=InventoryKey(0xA2);
  const float sx=(float)a-(float)d,sz=(float)w-(float)s;float x=0,z=0;

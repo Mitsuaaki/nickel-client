@@ -8,7 +8,7 @@
 //   UpdateBlockPacket (0x15) is handled locally: position at +0x30, layer 0 at +0x3c, flags 3 at +0x40, block network id
 //   at +0x44 (payload layout read from the game's own description of the packet: Block Position +0, Layer +0xc,
 //   Flags +0x10, Block Runtime ID +0x14). The network id is read from an air block found next to the anchor
-//   (*(block+0x114), the id the game puts in its own transactions); without one nothing is done.
+//   (*(block+0x114), 1.26.70: +0x11c; the id the game puts in its own transactions); without one nothing is done.
 // - If the server refuses the click, its own block update is not sent again: the anchor comes back when the chunk is
 //   reloaded or the block is touched.
 #pragma once
@@ -27,7 +27,7 @@ inline AnchorOptimizerShared& AnchorOptimizer(){static auto* s=new AnchorOptimiz
 inline void AnchorOptimizerClear(){auto& s=AnchorOptimizer();std::lock_guard<std::mutex> lock(s.guard);s.pending.clear();}
 
 inline bool AnchorOptimizerIsAir(const Context& c,const int32_t* pos,int32_t* id){uint64_t legacy{};char name[96]{};const uint64_t block=AnchorBlock(c,pos);
- if(!block||!Read(block+0x68,&legacy)||!legacy||!Text(legacy+0xe8,name,sizeof(name)))return false;if(strcmp(name,"air")&&strcmp(name,"minecraft:air"))return false;return Read(block+0x114,id);}
+ if(!block||!Read(block+0x68,&legacy)||!legacy||!Text(legacy+F_BLOCKLEGACY(0xe8),name,sizeof(name)))return false;if(strcmp(name,"air")&&strcmp(name,"minecraft:air"))return false;return Read(block+F_BLOCK(0x114),id);}
 // Network id of air, read from an air block around the cell (above first: an anchor that can be clicked has air near it).
 inline bool AnchorOptimizerAir(const Context& c,const int32_t* pos,int32_t* id){
  static const int around[][3]={{0,1,0},{0,2,0},{1,0,0},{-1,0,0},{0,0,1},{0,0,-1},{1,1,0},{-1,1,0},{0,1,1},{0,1,-1},{0,3,0},{0,-1,0}};

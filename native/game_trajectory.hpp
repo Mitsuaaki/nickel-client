@@ -14,6 +14,10 @@
 // first point is dropped when the origin is closer to the camera than "speed" blocks.
 // "Other Players" only walks PlayerComponent entities (mobs' held items are not read), and other players' yaw comes
 // from *(actor+0x250) rather than their head rotation.
+// 1.26.70 (reports/port-1.26.70/combatb.md): actor +0x240 / +0x248 / +0x250 -> +8 and +0x5e0 -> +0x5f8 (F_ACTOR), use
+// duration actor->vtable[0x498] -> [0x4a8], BlockSource::clip region->vtable[0x198] -> [0x1a0] (same arguments, same
+// hit result); Item vtable[0x28], region vtable[0x28], Block +0x68, material +0x28 (water 5), the dimension chain
+// *(actor+0x1f0) -> vtable[0x68] and the component sizes did not move.
 #pragma once
 #include "game_hand.hpp"
 #include <algorithm>
@@ -41,13 +45,13 @@ inline float BowLaunchSpeed(float power,int duration){if(power>0&&std::isfinite(
  const int drawn=duration>36000?72000-duration:duration;if(drawn<=0)return 0;const float t=(float)drawn/20.f;const float f=std::min(1.f,(t*t+2.f*t)/3.f);return 3.f*f;}
 // Item in the selected slot (*(actor+0x5e0): slot +0x10, container *(+0xb8), vtable[0x38])
 inline bool TrajectoryPrepare(const Context& context,uint64_t actor,float alpha,TrajectoryParams* out){
- uint64_t supplies{},inventory{};int32_t selected{};if(!Read(actor+0x5e0,&supplies)||!supplies||!Read(supplies+0x10,&selected)||selected<0||selected>40||!Read(supplies+0xb8,&inventory)||!inventory)return false;
+ uint64_t supplies{},inventory{};int32_t selected{};if(!Read(actor+F_ACTOR(0x5e0),&supplies)||!supplies||!Read(supplies+0x10,&selected)||selected<0||selected>40||!Read(supplies+0xb8,&inventory)||!inventory)return false;
  const uint64_t get=Virtual(context,inventory,0x38);if(!get)return false;const uint64_t stack=reinterpret_cast<uint64_t(*)(uint64_t,int)>(get)(inventory,selected);if(!ValidStack(stack))return false;
  const uint64_t item=ItemOf(stack);char full[64]{};if(!item||!Text(item+0xd8,full,sizeof(full)))return false;int kind{};if(!TrajectoryKind(full,&kind))return false;
  TrajectoryParams params=TrajectoryBds(kind);
  if(kind==0){const char* n=!strncmp(full,"minecraft:",10)?full+10:full;if(strcmp(n,"bow"))return false;
-  const uint64_t useOf=Virtual(context,actor,0x498);const int duration=useOf?reinterpret_cast<int(*)(uint64_t)>(useOf)(actor):0;if(duration<=0)return false;
-  const uint64_t powerOf=Virtual(context,item,0x28);if(!powerOf)return false;const float power=reinterpret_cast<float(*)(uint64_t,uint64_t,int,float)>(powerOf)(item,stack,duration,alpha);
+  const uint64_t useOf=Virtual(context,actor,VT_ACTOR(0x498));const int duration=useOf?reinterpret_cast<int(*)(uint64_t)>(useOf)(actor):0;if(duration<=0)return false;
+  const uint64_t powerOf=Virtual(context,item,VT_ITEM(0x28));if(!powerOf)return false;const float power=reinterpret_cast<float(*)(uint64_t,uint64_t,int,float)>(powerOf)(item,stack,duration,alpha);
   params.speed=BowLaunchSpeed(power,duration);if(!(params.speed>0))return false;}
  *out=params;return true;
 }
@@ -62,14 +66,14 @@ inline void TrajectoryBodies(const Context& context,uint64_t shooter,const float
  out.clear();uintptr_t owners{};if(!Storage(context.registry,Fnv("ActorOwnerComponent"),&owners))return;uint64_t begin{},end{};if(!Read(owners+0x20,&begin)||!Read(owners+0x28,&end)||end<begin||(end-begin)>4*65536)return;
  for(uint64_t at=begin;at<end;at+=4){uint32_t entity{};uintptr_t slot{},element{};uint64_t actor{},box{};float b[6];if(!Read(at,&entity)||entity>=0xfffc0000u)continue;
   if(!InStorage(owners,entity,8,&slot)||!Read(slot,&actor)||!actor||actor==shooter)continue;int32_t type{};if(!Element(context.registry,entity,"ActorTypeComponent",4,&element)||!Read(element,&type)||!(type&0x100))continue;
-  if(!Read(actor+0x248,&box)||!box||!Floats(box,b,6))continue;float d2=0;for(int i=0;i<3;++i){const float c=std::clamp(start[i],b[i],b[i+3])-start[i];d2+=c*c;}if(std::sqrt(d2)>256)continue;
+  if(!Read(actor+F_ACTOR(0x248),&box)||!box||!Floats(box,b,6))continue;float d2=0;for(int i=0;i<3;++i){const float c=std::clamp(start[i],b[i],b[i+3])-start[i];d2+=c*c;}if(std::sqrt(d2)>256)continue;
   TrajectoryBody body{{b[0]-.3f,b[1]-.3f,b[2]-.3f,b[3]+.3f,b[4]+.3f,b[5]+.3f},actor};out.push_back(body);}
 }
 struct TrajectoryPath{std::vector<std::array<float,3>> points;bool hit=false;float box[6]{};uint64_t actor=0;};   // actor: the mob hit, 0 for a block
 // Flight simulation
 inline void TrajectorySimulate(const Context& context,uint64_t shooter,uint64_t region,const TrajectoryParams& p,const float* start,const float* velocity,const std::vector<TrajectoryBody>& bodies,TrajectoryPath& path){
  path.points.clear();path.hit=false;path.actor=0;for(int i=0;i<3;++i)if(!std::isfinite(start[i])||!std::isfinite(velocity[i]))return;
- const uint64_t clipOf=Virtual(context,region,0x198),blockOf=Virtual(context,region,0x28);if(!clipOf||!blockOf)return;
+ const uint64_t clipOf=Virtual(context,region,VT_BLOCKSOURCE(0x198)),blockOf=Virtual(context,region,VT_BLOCKSOURCE(0x28));if(!clipOf||!blockOf)return;
  using Clip=void*(*)(uint64_t,void*,const float*,const float*,bool,bool,int,bool,bool,uint64_t,const std::function<bool()>*,bool);
  static const std::function<bool()> accept=[]{return true;};
  float pos[3]={start[0],start[1],start[2]},v[3]={velocity[0],velocity[1],velocity[2]},travelled=0;path.points.push_back({pos[0],pos[1],pos[2]});
@@ -99,14 +103,14 @@ inline void TrajectoryVelocity(const TrajectoryParams& p,const float* motion,flo
 // Script trace (projectile.trace): flight of a `kind` projectile thrown by the local player from `start` along (yaw,
 // pitch), with the type's default (BDS) parameters; mobs are hit as in the drawing.
 inline bool TrajectoryTrace(const Context& c,int kind,const float* start,float yaw,float pitch,TrajectoryPath* path){
- uint64_t owner{};if(!Read(c.actor+0x1f0,&owner)||!owner)return false;const uint64_t regionOf=Virtual(c,owner,0x68);if(!regionOf)return false;const uint64_t region=reinterpret_cast<uint64_t(*)(uint64_t)>(regionOf)(owner);if(!region)return false;
- const TrajectoryParams p=TrajectoryBds(kind);float motion[3]{};uint64_t state{};if(Read(c.actor+0x240,&state)&&state)Floats(state+0x18,motion,3);
+ uint64_t owner{};if(!Read(c.actor+F_ACTOR(0x1f0),&owner)||!owner)return false;const uint64_t regionOf=Virtual(c,owner,0x68);if(!regionOf)return false;const uint64_t region=reinterpret_cast<uint64_t(*)(uint64_t)>(regionOf)(owner);if(!region)return false;
+ const TrajectoryParams p=TrajectoryBds(kind);float motion[3]{};uint64_t state{};if(Read(c.actor+F_ACTOR(0x240),&state)&&state)Floats(state+0x18,motion,3);
  float vel[3];TrajectoryVelocity(p,motion,yaw,pitch,vel);std::vector<TrajectoryBody> bodies;TrajectoryBodies(c,c.actor,start,bodies);TrajectorySimulate(c,c.actor,region,p,start,vel,bodies,*path);return path->hit;}
 // Lines for one shooter, appended to `out` (world coordinates)
 template<class Emit> inline void TrajectoryShooter(const Context& context,uint64_t actor,const TrajectoryParams& p,const float* start,float yaw,float pitch,const float* camera,Emit emit){
- uint64_t owner{};if(!Read(actor+0x1f0,&owner)||!owner)return;const uint64_t regionOf=Virtual(context,owner,0x68);if(!regionOf)return;const uint64_t region=reinterpret_cast<uint64_t(*)(uint64_t)>(regionOf)(owner);if(!region)return;
+ uint64_t owner{};if(!Read(actor+F_ACTOR(0x1f0),&owner)||!owner)return;const uint64_t regionOf=Virtual(context,owner,0x68);if(!regionOf)return;const uint64_t region=reinterpret_cast<uint64_t(*)(uint64_t)>(regionOf)(owner);if(!region)return;
  std::vector<TrajectoryBody> bodies;TrajectoryBodies(context,actor,start,bodies);
- uint64_t state{};float motion[3]{};if(Read(actor+0x240,&state)&&state)Floats(state+0x18,motion,3);
+ uint64_t state{};float motion[3]{};if(Read(actor+F_ACTOR(0x240),&state)&&state)Floats(state+0x18,motion,3);
  const float r=.017453292f,cp=std::cos(pitch*r),sy=std::sin(yaw*r),sp=std::sin(pitch*r),cy=std::cos(yaw*r);const float dir[3]={-sy*cp,-sp,cy*cp};float vel[3];
  if(!p.normalized){for(int i=0;i<3;++i)vel[i]=dir[i]*p.speed;}
  else{float w[3];for(int i=0;i<3;++i)w[i]=motion[i]+p.factor*dir[i];const float l=std::sqrt(w[0]*w[0]+w[1]*w[1]+w[2]*w[2]);if(l>1e-6f)for(int i=0;i<3;++i)vel[i]=w[i]/l*p.speed;else vel[0]=vel[1]=vel[2]=0;}

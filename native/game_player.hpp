@@ -1,7 +1,9 @@
 // Player modules without a hook of their own.
-// - Fast Use: hook on MC 0x65c0c40 (reader of the "no use before" field ClientInstance+0x328), result forced to 0.
+// - Fast Use: hook on MC 0x65c0c40 (reader of the "no use before" field ClientInstance+0x328; 1.26.70: +0x338, the
+// getter is ClientInstance vtable +0xa78 instead of +0xba8), result forced to 0.
 // - Item Use Delay Fix: 6 "nop"s at MC 0x6586c08 (the "now + 200 ms" write after an attack); game bytes
-// ff 15 92 93 41 09 restored on disable.
+// ff 15 92 93 41 09 restored on disable. Not ported to 1.26.70: the function was rebuilt (three such writes instead of
+// four) and the one after an attack is not identified.
 // - Auto Respawn (LevelTick): health <= 0 for Delay s -> RespawnPacket 0x2d (+0x3c = 2, +0x40 runtime id), retried
 // every 1000 ms.
 // - Fast Eat (LevelTick): ItemInUseComponent (0x10 bytes) holding food (vtable +0x98) -> remaining duration (+8)
@@ -15,6 +17,7 @@
 // - Auto Tool: ContinueDestroyBlock (hook #27) before the game call, once per break with progress >= Minimum, picks
 // the fastest slot (Item Profiles "Custom Speed", else item->vtable[0x2c0]); LevelTick switches back when the
 // player stops breaking (actor+0xb4a) and Switch Back is on.
+// 1.26.70: the Item vtable lost its slot +0xf8, every later slot is 8 lower (VT_ITEM); health is attribute 7.
 #pragma once
 #include "game_actions.hpp"
 #include "game_rotation.hpp"
@@ -41,7 +44,10 @@ inline uint64_t* UseDelayDetour(void* self,uint64_t* out){uint64_t* r=useDelayOr
 inline int InstallFastUseHook(void(*log)(const char*)){static int state=0;if(state)return state;const uint8_t bytes[10]={0x48,0x89,0xd0,0x48,0x8b,0x89,0x28,0x03,0x00,0x00};
  state=InstallOne(0x65c0c40,bytes,10,(void*)UseDelayDetour,(void**)&useDelayOriginal,"Fast Use",log);return state;}
 // ---- Item Use Delay Fix
-inline int PatchUseDelay(bool on,void(*log)(const char*)){static bool applied=false;if(on==applied)return 1;uintptr_t base{};uint32_t size{};if(!Supported(&base,&size))return -1;
+inline int PatchUseDelay(bool on,void(*log)(const char*)){
+ // 1.26.70: the same call in the rebuilt function: the "now + 200 ms" write that follows gameMode->attack (vtable +0x78), a
+ // call of the client's setter (vtable +0xbb0 -> +0xa80, `mov [rcx+0x328 -> 0x338],rdx`); also a 6-byte call [rip+disp32].
+ static bool applied=false;if(on==applied)return 1;uintptr_t base{};uint32_t size{};if(!Supported(&base,&size))return -1;
  uint8_t* at=(uint8_t*)(base+Rva(0x6586c08));const uint8_t call[6]={0xff,0x15,0x92,0x93,0x41,0x09},nops[6]={0x90,0x90,0x90,0x90,0x90,0x90};uint8_t now[6]{};for(int i=0;i<6;++i)if(!Read((uintptr_t)at+i,&now[i]))return -1;
  // The call is RIP-relative (call [rip+disp32]): its bytes differ between builds, so the original bytes read before the
  // patch are the ones put back, never the reference build's constant.
@@ -51,10 +57,10 @@ inline int PatchUseDelay(bool on,void(*log)(const char*)){static bool applied=fa
  DWORD old{};if(!VirtualProtect(at,6,PAGE_EXECUTE_READWRITE,&old))return -1;memcpy(at,on?nops:original,6);VirtualProtect(at,6,old,&old);FlushInstructionCache(GetCurrentProcess(),at,6);applied=on;
  if(log)log(on?"Item Use Delay Fix: patch applied":"Item Use Delay Fix: original bytes restored");return 1;}
 
-// Current health (attribute 6, +0x7c); negative values are accepted (the test is <= 0).
+// Current health (attribute 6, 1.26.70: 7; +0x7c); negative values are accepted (the test is <= 0).
 inline bool PlayerHealth(const Context& c,float* health){uintptr_t element{};uint64_t begin{},end{},table{};
  if(!Element(c.registry,c.entity,"AttributesComponent",0x50,&element)||!Read(element,&begin)||!Read(element+8,&end)||!Read(element+0x18,&table)||end<begin||!table)return false;
- const uint64_t count=(end-begin)/4;if(!count||count>256)return false;for(uint64_t i=0;i<count;++i){uint32_t id{};if(!Read(begin+i*4,&id))return false;if(id==6)return Read(table+i*0x88+0x7c,health)&&std::isfinite(*health);}return false;}
+ const uint64_t count=(end-begin)/4;if(!count||count>256)return false;for(uint64_t i=0;i<count;++i){uint32_t id{};if(!Read(begin+i*4,&id))return false;if(id==V70(6u,7u))return Read(table+i*0x88+0x7c,health)&&std::isfinite(*health);}return false;}
 // Stack speed against a block: Item Profiles (Custom Speed), then item->vtable[0x2c0].
 inline std::string PlayerLower(std::string s){for(auto& ch:s)ch=(char)std::tolower((unsigned char)ch);return s;}
 inline float PlayerSpeed(const Context& c,uint64_t stack,uint64_t block,const std::vector<PlayerProfile>& profiles){const uint64_t item=ActionItem(stack);if(!item)return 1.f;
@@ -62,7 +68,7 @@ inline float PlayerSpeed(const Context& c,uint64_t stack,uint64_t block,const st
   std::string blockName;XrayBlockName(block,&blockName);
   for(auto& p:profiles){bool match=p.items.empty()?(!p.name.empty()&&PlayerLower(bare).find(PlayerLower(p.name))!=std::string::npos):std::find(p.items.begin(),p.items.end(),id)!=p.items.end();if(!match)continue;
    if(p.blocks.empty()||std::find(p.blocks.begin(),p.blocks.end(),blockName)!=p.blocks.end())return p.speed;}}
- const uint64_t f=Virtual0(c,item,0x2c0);return f?reinterpret_cast<float(*)(uint64_t,uint64_t,uint64_t)>(f)(item,stack,block):1.f;}
+ const uint64_t f=Virtual0(c,item,VT_ITEM(0x2c0));return f?reinterpret_cast<float(*)(uint64_t,uint64_t,uint64_t)>(f)(item,stack,block):1.f;}
 inline int PlayerBestSlot(const Context& c,uintptr_t actor,uint64_t block,int current,const std::vector<PlayerProfile>& profiles){const uint64_t box=ActionContainer(actor);const int size=ActionSize(c,box),n=size<9?size:9;
  if(current<0||current>=n)return -1;int best=current;float score=PlayerSpeed(c,ActionStackAt(c,box,current),block,profiles);
  for(int i=0;i<n;++i){const float s=PlayerSpeed(c,ActionStackAt(c,box,i),block,profiles);if(s>score){score=s;best=i;}}return best;}
@@ -78,7 +84,7 @@ inline void PlayerTickWork(){auto& s=Players();std::lock_guard<std::mutex> l(s.g
     if(p.object){*(uint64_t*)(p.object+0x30)=0;*(int32_t*)(p.object+0x38)=0;*(uint8_t*)(p.object+0x3c)=2;*(uint64_t*)(p.object+0x40)=id;SendPacket(c,p.object);s.sent=true;s.sentAt=ActionNs();}ReleasePacket(p);}}}
  if(!have)return;
  // Fast Eat
- if(s.fastEat){uintptr_t comp{};uint64_t p{},item{};if(Element(c.registry,c.entity,"ItemInUseComponent",0x10,&comp)&&Read(comp,&p)&&p&&Read(p,&item)&&item){const uint64_t f=Virtual0(c,item,0x98);
+ if(s.fastEat){uintptr_t comp{};uint64_t p{},item{};if(Element(c.registry,c.entity,"ItemInUseComponent",0x10,&comp)&&Read(comp,&p)&&p&&Read(p,&item)&&item){const uint64_t f=Virtual0(c,item,VT_ITEM(0x98));
    if(f&&reinterpret_cast<bool(*)(uint64_t)>(f)(item)){int32_t* left=(int32_t*)(comp+8);int32_t v{};if(Read((uintptr_t)left,&v)){if(v>=s.eatSpeed)*left=v-s.eatSpeed;else if(v>=1)*left=v-1;}}}}
  // Anti AFK
  if(s.afk!=s.wasAfk){s.afkAt=ActionNs();s.afkSense=false;s.wasAfk=s.afk;}
@@ -86,7 +92,7 @@ inline void PlayerTickWork(){auto& s=Players();std::lock_guard<std::mutex> l(s.g
   if(s.afkRotate){RotRequest r;r.module=kRotAntiAfk;r.yaw=s.afkSense?25.f:-25.f;r.pitch=0;r.relative=true;r.mode=0;r.priority=0;RotSubmit(std::move(r));s.afkSense=!s.afkSense;}}
  // Auto Tool: switch back once the player stops breaking
  if(s.wasTool&&!s.tool){AutoToolStop(s,&c);}s.wasTool=s.tool;
- if(s.tool&&s.toolChosen){uint8_t breaking{};Read(c.actor+0xb4a,&breaking);if(!breaking)AutoToolStop(s,&c);}}
+ if(s.tool&&s.toolChosen){uint8_t breaking{};Read(c.actor+F_ACTOR(0xb4a),&breaking);if(!breaking)AutoToolStop(s,&c);}}
 inline void PlayerTick(){static volatile long stopped_=0;if(!game::FeatureStopped(&stopped_))__try{PlayerTickWork();}__except(game::FeatureFault("PlayerTick",&stopped_,GetExceptionInformation())){game::FeatureFlush();}}
 // ---- ContinueDestroyBlock (before the game call)
 inline void AutoToolDestroyWork(uint64_t gm,const int32_t* pos){auto& s=Players();std::lock_guard<std::mutex> l(s.guard);if(!s.tool||s.toolChosen)return;float progress{};if(!Read(gm+0x24,&progress)||progress<s.toolMin)return;
@@ -112,9 +118,9 @@ inline int TotemFind(const Context& c,uintptr_t actor){const uint64_t box=Action
 inline int TotemMove(const Context& c,uintptr_t actor){if(TotemHeld(c,actor))return 5;const int slot=TotemFind(c,actor);if(slot<0)return 5;uint8_t count{};Read(ActionStackAt(c,ActionContainer(actor),slot)+0x22,&count);return InvMoveStack(c,actor,0xc,slot,0x22,0,count);}
 inline int ArmorSlotOf(const std::string& n){auto ends=[&](const char* e){const size_t l=strlen(e);return n.size()>l&&!n.compare(n.size()-l,l,e);};
  if(ends("_helmet")||ends("_cap"))return 0;if(ends("_chestplate")||ends("_tunic"))return 1;if(ends("_leggings"))return 2;if(ends("_boots"))return 3;return -1;}
-inline float ArmorScore(const Context& c,uint64_t stack){const uint64_t item=ActionItem(stack);if(!item)return 0;const uint64_t f=Virtual0(c,item,0x1d0);float v=f?(float)reinterpret_cast<int(*)(uint64_t)>(f)(item):0;
+inline float ArmorScore(const Context& c,uint64_t stack){const uint64_t item=ActionItem(stack);if(!item)return 0;const uint64_t f=Virtual0(c,item,VT_ITEM(0x1d0));float v=f?(float)reinterpret_cast<int(*)(uint64_t)>(f)(item):0;
  auto lvl=[&](int id){const int l=EnchantLevel(c,stack,(int16_t)id);return l>0?(float)l:0.f;};return v+lvl(0)+.5f*(lvl(1)+lvl(3)+lvl(4)+lvl(5));}
-inline int ArmorDurability(const Context& c,uint64_t stack){const uint64_t item=ActionItem(stack);if(!item)return 0;const uint64_t top=Virtual0(c,item,0x120);if(!top)return 0;const int maximum=reinterpret_cast<short(*)(uint64_t)>(top)(item);
+inline int ArmorDurability(const Context& c,uint64_t stack){const uint64_t item=ActionItem(stack);if(!item)return 0;const uint64_t top=Virtual0(c,item,VT_ITEM(0x120));if(!top)return 0;const int maximum=reinterpret_cast<short(*)(uint64_t)>(top)(item);
  uint64_t data{};const int damage=Read(stack+0x10,&data)&&data?NbtInt(data,"Damage"):0;return std::max(0,maximum-damage);}
 inline bool ArmorChoose(const Context& c,uintptr_t actor,int* slot,int* piece){const uint64_t armor=EquipmentContainer(c,actor,1);if(!armor)return false;const int pieces=ActionSize(c,armor);
  const uint64_t box=ActionContainer(actor);int32_t* sel=ActionSelected(actor);const int n=ActionSize(c,box);float bestGain=-1;int bestDur=-1;bool found=false;

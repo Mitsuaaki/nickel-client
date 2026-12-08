@@ -4,7 +4,7 @@
 // - Aim target (level->vtable[0xa78] hit result, kind at +0x18):
 //   * block (kind 0, cell at +0x20): the block must be "minecraft:bedrock" or "minecraft:obsidian" and the cell
 //     above "minecraft:air". The ActorOwnerComponent storage is walked from its last entity to its first; the
-//     first actor whose AABB (*(actor+0x248)) overlaps the cell above (strict bounds) blocks the place:
+//     first actor whose AABB (*(actor+0x248); 1.26.70: +0x250) overlaps the cell above (strict bounds) blocks the place:
 //     an end crystal (ActorTypeComponent 0x47) becomes the break target, any other actor gives a valid target
 //     with nothing to do. Without one: place target on the clicked block.
 //   * entity (kind 1): the hit actor, if it is an end crystal, is the break target.
@@ -48,7 +48,7 @@ inline uintptr_t AutoCrystalOccupant(const Context& c,const int32_t* pos){uintpt
  if(!Storage(c.registry,Fnv("ActorOwnerComponent"),&owners)||!Read(owners+0x20,&begin)||!Read(owners+0x28,&end)||end<begin||(end-begin)%4||(end-begin)>4*65536)return 0;
  const float x=(float)pos[0],y=(float)(pos[1]+1),z=(float)pos[2];const float x1=x+1.0f,y1=y+1.0f,z1=z+1.0f;
  for(uint64_t at=end;at>begin;){at-=4;uint32_t entity{};if(!Read(at,&entity))break;if(entity>=0xfffc0000u)continue;
-  uintptr_t slot{};uint64_t actor{},box{};if(!InStorage(owners,entity,8,&slot)||!Read(slot,&actor)||!actor||!Read(actor+0x248,&box)||!box)continue;
+  uintptr_t slot{};uint64_t actor{},box{};if(!InStorage(owners,entity,8,&slot)||!Read(slot,&actor)||!actor||!Read(actor+F_ACTOR(0x248),&box)||!box)continue;
   float b[6]{};bool ok=true;for(int i=0;i<6&&ok;++i)ok=Read(box+i*4,&b[i]);if(!ok)continue;
   if(!(b[0]<x1)||!(b[1]<y1)||!(b[2]<z1))continue;if(b[5]<=z)continue;if(b[4]<=y||b[3]<=x)continue;return (uintptr_t)actor;}
  return 0;}

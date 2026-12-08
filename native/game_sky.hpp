@@ -4,6 +4,7 @@
 // - FrameSkyInsertEvent (hook #219, game RVA 0x6655de0: cancel +0x40, index +0x50, extra passes +0x54);
 // - FancySkiesEvent (hook #32, game RVA 0x5afc2f0: forces the fancy skies option);
 // - FogSetupEvent (fog hook at game RVA 0x5390350, shared with No Render: colour at +0x424).
+// 1.26.70: same sky types (0..10, same switch order) and type 5 / 7 objects; the fog object's fields are 8 higher.
 #pragma once
 #include "game_materials.hpp"
 #include "game_events.hpp"
@@ -35,8 +36,8 @@ inline void SkyInsertWork(SkyEvent& ev){
    if(s.waiting&&s.loadsSeen==loads){const int before=s.frames;if(before!=0x550){s.frames=before+1;if(before>0x3b&&before+1!=0x550){s.active=true;ev.cancel=true;}}}
    else{s.waiting=true;s.loadsSeen=loads;s.frames=1;}return;}
   s.waiting=false;if(state!=1&&state!=2)return;s.active=true;
-  Context context{};if(!Client(&context))return;const uint64_t get=Virtual0(context,context.client,0x5c8);uint64_t holder{},fog{};if(!get||!CallGetter(get,context.client,&holder)||!holder||!Read(holder+0x480,&fog)||!fog)return;
-  if(*(const uint8_t*)(fog+0x968)||*(const uint8_t*)(fog+0x96b))return;
+  Context context{};if(!Client(&context))return;const uint64_t get=Virtual0(context,context.client,VT_CLIENT(0x5c8));uint64_t holder{},fog{};if(!get||!CallGetter(get,context.client,&holder)||!holder||!Read(holder+F_LEVELRENDERER(0x480),&fog)||!fog)return;
+  if(*(const uint8_t*)(fog+F_LEVELRENDERERPLAYER(0x968))||*(const uint8_t*)(fog+F_LEVELRENDERERPLAYER(0x96b)))return;
   const int mode=c.mode<0||c.mode>4?0:c.mode;float* zenith=(float*)(obj+0x8);float* horizon=(float*)(obj+0x18);memcpy(zenith,skyModes[mode].color,16);memcpy(horizon,skyModes[mode].color,16);
   const int64_t now=SkyNow();const int64_t dt=s.timed?now-s.lastNs:now;s.lastNs=now;s.timed=true;
   double phase=s.phase+((double)c.speed*((double)dt/1e6/1000.0))/skyModes[mode].seconds;phase-=std::floor(phase);s.phase=phase;
@@ -59,8 +60,8 @@ using FancySkiesFunction=bool(*)(void*);inline FancySkiesFunction fancySkiesOrig
 inline bool FancySkiesDetour(void* self){bool result=fancySkiesOriginal(self);auto& s=Sky();if(!s.config.enabled||s.fault)return result;
  const int state=(int)Materials().skyState;if(state==3&&!s.config.overridePack)return result;if(state==4)return result;if(!(s.waiting&&s.frames==0x550))result=true;return result;}
 inline void SkyFogWork(void* object){auto& s=Sky();if(!s.config.enabled)return;const uint64_t fog=(uint64_t)object;
- const bool off=!(s.active&&SkyOverworld());if(*(const uint8_t*)(fog+0x968)||*(const uint8_t*)(fog+0x96b)||*(const uint8_t*)(fog+0x96a)||off)return;
- const int mode=s.config.mode<0||s.config.mode>4?0:s.config.mode;memcpy((void*)(fog+0x424),skyModes[mode].color,16);}
+ const bool off=!(s.active&&SkyOverworld());if(*(const uint8_t*)(fog+F_LEVELRENDERERPLAYER(0x968))||*(const uint8_t*)(fog+F_LEVELRENDERERPLAYER(0x96b))||*(const uint8_t*)(fog+F_LEVELRENDERERPLAYER(0x96a))||off)return;
+ const int mode=s.config.mode<0||s.config.mode>4?0:s.config.mode;memcpy((void*)(fog+F_LEVELRENDERERPLAYER(0x424)),skyModes[mode].color,16);}
 inline void SkyFogListener(void* fog){__try{SkyFogWork(fog);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Sky().fault,1);}}
 inline void ConfigureSky(const SkyConfig& c){auto& s=Sky();AcquireSRWLockExclusive(&s.lock);s.config=c;if(!c.enabled)s.active=false;ReleaseSRWLockExclusive(&s.lock);InterlockedExchange(&Materials().overridePack,c.overridePack?1:0);}
 inline int InstallSkyHooks(void(*log)(const char*)){

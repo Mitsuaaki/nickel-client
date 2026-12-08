@@ -3,14 +3,14 @@
 // - mod:rotate(yaw, pitch, {mode, priority, smooth}) / mod:aimAt(target, options) through the rotation manager
 // (modes camera 0, visible 1, silent 2, packet 3; priorities ambient 0, aim 1, combat 2, action 3, view 4;
 // default silent / aim);
-// - world.raycast(from, to, liquids) (BlockSource::clip, region->vtable[0x198]), world.findBlocks(name, radius
+// - world.raycast(from, to, liquids) (BlockSource::clip, region->vtable[0x198], 0x1a0 in 1.26.70), world.findBlocks(name, radius
 // 1..12, at most 256), world.placeBlock(pos) (range 5, placed like Auto Block Reset, arm swing);
 // - mod:useItem({slot, ghost, disable, waitForAim, aimTolerance, switchDelay, restoreDelay, done}) via the action queue;
 // - player.useItemOn(pos, face) (arm 3, block transaction, click point near the face centre with slight jitter),
 // player.releaseItem() (gamemode->vtable[0x80]);
 // - inventory: item, size, held, offhand, armor, find, hotbarFind, swap, equip, toOffhand (direct ItemStackRequest), drop
 // (Inventory::dropSlot: the whole stack, or one item at a time for a smaller count);
-// - container (the chest-like window shown, as Chest Stealer: model *(player+0x5c8), enum 7 / 0x3a / 0x1e): isOpen,
+// - container (the chest-like window shown, as Chest Stealer: model *(player+0x5c8), +0x5e0 in 1.26.70, enum 7 / 0x3a / 0x1e): isOpen,
 // type, size, item, items, take / put (whole stacks, to the first free slot: inventory 9.. then 0..8, or the first
 // empty container slot), close (ContainerClosePacket);
 // - player.simulate (game_simulate.hpp), projectile.trace / projectile.aim (game_trajectory.hpp, the ballistic solver
@@ -36,9 +36,9 @@ void ScriptSubmitRotation(const ScriptModule& m,float yaw,float pitch,lua_State*
  ScriptRotOptions(L,optionsIdx,r);const int index=m.index;r.predicate=[index](uintptr_t){return index>=0&&Host().At(index).enabled;};game::Rotations().enabled[r.module]=true;scriptWantsRotations=true;game::RotSubmit(std::move(r));}
 int ModRotate21(lua_State* L){Script* s=ScriptOf(L);if(s->loading)luaL_error(L,"modules can rotate once the script has loaded");ScriptModule& m=ModuleOf(L,1);ScriptSubmitRotation(m,(float)luaL_checknumber(L,2),(float)luaL_checknumber(L,3),L,4);return 0;}
 int ModAimAt21(lua_State* L){ScriptModule& m=ModuleOf(L,1);float target[3],eye[3];if(!LocalEye(eye)){lua_pushboolean(L,0);return 1;}
- if(lua_isnumber(L,2)){game::Context c{};uintptr_t actor{};uint64_t bb{};float box[6]{};if(!game::Local(&c)||!game::ActorByRuntimeId(c.registry,(uint64_t)lua_tonumber(L,2),&actor)||!game::Read(actor+0x248,&bb)||!bb||!game::Floats(bb,box,6)){lua_pushboolean(L,0);return 1;}
+ if(lua_isnumber(L,2)){game::Context c{};uintptr_t actor{};uint64_t bb{};float box[6]{};if(!game::Local(&c)||!game::ActorByRuntimeId(c.registry,(uint64_t)lua_tonumber(L,2),&actor)||!game::Read(actor+F_ACTOR(0x248),&bb)||!bb||!game::Floats(bb,box,6)){lua_pushboolean(L,0);return 1;}
   float predict=0;if(lua_istable(L,3)){lua_rawgetfield(L,3,"predict");if(lua_isnumber(L,-1))predict=std::clamp((float)lua_tonumber(L,-1),0.f,1.f);lua_pop(L,1);}
-  if(predict>0){uint64_t st{};float v[3]{};if(game::Read(actor+0x240,&st)&&st&&game::Floats(st+0x18,v,3))for(int i=0;i<3;++i){box[i]+=v[i]*predict;box[i+3]+=v[i]*predict;}}
+  if(predict>0){uint64_t st{};float v[3]{};if(game::Read(actor+F_ACTOR(0x240),&st)&&st&&game::Floats(st+0x18,v,3))for(int i=0;i<3;++i){box[i]+=v[i]*predict;box[i+3]+=v[i]*predict;}}
   for(int i=0;i<3;++i)target[i]=std::clamp(eye[i],box[i],box[i+3]);target[1]=std::clamp(eye[1],box[1]+(box[4]-box[1])*.2f,box[4]-(box[4]-box[1])*.1f);}
  else if(!ReadVector(L,2,target)){lua_pushboolean(L,0);return 1;}
  const float dx=target[0]-eye[0],dy=target[1]-eye[1],dz=target[2]-eye[2];ScriptSubmitRotation(m,-std::atan2(dx,dz)*57.2958f,-std::atan2(dy,std::sqrt(dx*dx+dz*dz))*57.2958f,L,3);lua_pushboolean(L,1);return 1;}
@@ -46,7 +46,7 @@ int ModAimAt21(lua_State* L){ScriptModule& m=ModuleOf(L,1);float target[3],eye[3
 const char* scriptFaces[6]={"Down","Up","North","South","West","East"};
 int WorldRaycast(lua_State* L){game::Context c{};if(!game::Local(&c))return 0;const uint64_t region=game::ActorRegion(c);if(!region)luaL_error(L,"the world is not available");float from[3],to[3];
  if(!ReadVector(L,1,from))luaL_error(L,"expected a vector");if(!ReadVector(L,2,to))luaL_error(L,"expected a vector");const bool liquids=lua_toboolean(L,3)!=0;
- const uint64_t clipOf=game::Virtual0(c,region,0x198);if(!clipOf){lua_pushnil(L);return 1;}using Clip=void*(*)(uint64_t,void*,const float*,const float*,bool,bool,int,bool,bool,uint64_t,const std::function<bool()>*,bool);
+ const uint64_t clipOf=game::Virtual0(c,region,VT_BLOCKSOURCE(0x198));if(!clipOf){lua_pushnil(L);return 1;}using Clip=void*(*)(uint64_t,void*,const float*,const float*,bool,bool,int,bool,bool,uint64_t,const std::function<bool()>*,bool);
  static const std::function<bool()> accept=[]{return true;};const float span=std::sqrt((to[0]-from[0])*(to[0]-from[0])+(to[1]-from[1])*(to[1]-from[1])+(to[2]-from[2])*(to[2]-from[2]));alignas(16) uint8_t res[0x200]{};
  reinterpret_cast<Clip>(clipOf)(region,res,from,to,liquids,true,(int)span+1,false,false,c.actor,&accept,false);
  uint64_t weak{};memcpy(&weak,res+0x40,8);if(weak&&InterlockedDecrement((volatile long*)(weak+0xc))==0){uint64_t t{},rel{};if(game::Read(weak,&t)&&game::Read(t+8,&rel)&&rel)reinterpret_cast<void(*)(uint64_t)>(rel)(weak);}
@@ -57,11 +57,11 @@ int WorldRaycast(lua_State* L){game::Context c{};if(!game::Local(&c))return 0;co
  else if(type==3){lua_pushstring(L,"none");lua_setfield(L,-2,"type");}else{PushVector(L,hit);lua_setfield(L,-2,"position");}return 1;}
 int WorldFindBlocks(lua_State* L){game::Context c{};if(!game::Local(&c))return 0;const uint64_t region=game::ActorRegion(c);if(!region)luaL_error(L,"the world is not available");
  std::string want=luaL_checkstring(L,1);std::transform(want.begin(),want.end(),want.begin(),[](unsigned char ch){return (char)std::tolower(ch);});const int r=std::clamp((int)luaL_optinteger(L,2,8),1,12);
- uint64_t st{};float p[3]{},lift=0;if(!game::Read(c.actor+0x240,&st)||!st||!game::Floats(st,p,3)){lua_newtable(L);return 1;}uintptr_t off{};if(game::Element(c.registry,c.entity,"OffsetsComponent",0x44,&off))game::Floats(off,&lift,1);
+ uint64_t st{};float p[3]{},lift=0;if(!game::Read(c.actor+F_ACTOR(0x240),&st)||!st||!game::Floats(st,p,3)){lua_newtable(L);return 1;}uintptr_t off{};if(game::Element(c.registry,c.entity,"OffsetsComponent",0x44,&off))game::Floats(off,&lift,1);
  const int fx=(int)std::floor(p[0]),fy=(int)std::floor(p[1]-lift),fz=(int)std::floor(p[2]);int16_t minY{},maxY{};game::Read(region+0x3a,&minY);game::Read(region+0x38,&maxY);
  lua_newtable(L);int n=0;std::unordered_map<uint64_t,bool> cache;
  for(int dx=-r;dx<=r&&n<256;++dx)for(int dy=-r;dy<=r&&n<256;++dy){const int y=fy+dy;if(y<minY||y>=maxY)continue;for(int dz=-r;dz<=r&&n<256;++dz){const int32_t pos[3]={fx+dx,y,fz+dz};const uint64_t b=game::RegionBlock(c,region,pos);if(!b)continue;
-   auto f=cache.find(b);bool hit;if(f!=cache.end())hit=f->second;else{uint64_t legacy{};char full[96]{},bare[96]{};hit=false;if(game::Read(b+0x68,&legacy)&&legacy){game::Text(legacy+0xe8,full,sizeof(full));game::Text(legacy+0x98,bare,sizeof(bare));
+   auto f=cache.find(b);bool hit;if(f!=cache.end())hit=f->second;else{uint64_t legacy{};char full[96]{},bare[96]{};hit=false;if(game::Read(b+0x68,&legacy)&&legacy){game::Text(legacy+F_BLOCKLEGACY(0xe8),full,sizeof(full));game::Text(legacy+F_BLOCKLEGACY(0x98),bare,sizeof(bare));
      std::string a=full,bb=bare;std::transform(a.begin(),a.end(),a.begin(),[](unsigned char ch){return (char)std::tolower(ch);});std::transform(bb.begin(),bb.end(),bb.begin(),[](unsigned char ch){return (char)std::tolower(ch);});hit=a==want||bb==want;}cache[b]=hit;}
    if(hit){const float v[3]={(float)pos[0],(float)pos[1],(float)pos[2]};PushVector(L,v);lua_rawseti(L,-2,++n);}}}
  return 1;}
@@ -84,13 +84,13 @@ int PlayerUseItemOn(lua_State* L){game::Context c{};if(!game::Local(&c))return 0
  if(lua_isstring(L,2)){std::string f=lua_tostring(L,2);for(int i=0;i<6;++i)if(_stricmp(f.c_str(),scriptFaces[i])==0)face=i;}
  const int32_t pos[3]={(int32_t)std::floor(v[0]),(int32_t)std::floor(v[1]),(int32_t)std::floor(v[2])};int32_t* sel=game::ActionSelected(c.actor);if(!sel)return 0;const uint64_t stack=game::ActionHeld(c,c.actor);float me[3]{};if(!game::ActionPosition(c.actor,me))return 0;
  game::ActionSwing(c,c.actor,3);static const float n[6][3]={{0,-1,0},{0,1,0},{0,0,-1},{0,0,1},{-1,0,0},{1,0,0}};const float jitter=(float)(rand()%1000)/1000.f*.1f-.05f;float rel[3];for(int k=0;k<3;++k)rel[k]=.5f+.5f*n[face][k]+(n[face][k]==0?jitter:0);
- const uint64_t region=game::ActorRegion(c);int32_t runtime{};if(region)if(const uint64_t b=game::RegionBlock(c,region,pos))game::Read(b+0x114,&runtime);
+ const uint64_t region=game::ActorRegion(c);int32_t runtime{};if(region)if(const uint64_t b=game::RegionBlock(c,region,pos))game::Read(b+F_BLOCK(0x114),&runtime);
  uint8_t* t=game::NewUseTransaction(c,stack);*(int32_t*)(t+0x68)=0;memcpy(t+0x70,pos,12);*(int32_t*)(t+0x7c)=runtime;*(int32_t*)(t+0x84)=*sel;*(uint8_t*)(t+0x88)=0;*(uint8_t*)(t+0x80)=(uint8_t)face;memcpy(t+0xf0,me,12);memcpy(t+0xfc,rel,12);game::SendUseTransaction(c,c.actor,t);return 0;}
-int PlayerReleaseItem(lua_State* L){(void)L;game::Context c{};uint64_t gm{};if(!game::Local(&c)||!game::Read(c.actor+0xac8,&gm)||!gm)return 0;const uint64_t f=game::Virtual0(c,gm,0x80);if(f)reinterpret_cast<void(*)(uint64_t)>(f)(gm);return 0;}
+int PlayerReleaseItem(lua_State* L){(void)L;game::Context c{};uint64_t gm{};if(!game::Local(&c)||!game::Read(c.actor+F_ACTOR(0xac8),&gm)||!gm)return 0;const uint64_t f=game::Virtual0(c,gm,VT_GAMEMODE(0x80));if(f)reinterpret_cast<void(*)(uint64_t)>(f)(gm);return 0;}
 // ---- inventory
 void PushItem(lua_State* L,const game::Context& c,uint64_t stack){std::string id;if(!stack||!game::ActionItem(stack)||!game::ActionName(stack,&id)){lua_pushnil(L);return;}uint8_t count{};game::Read(stack+0x22,&count);lua_createtable(L,0,5);
  std::string full=id.find(':')==std::string::npos?"minecraft:"+id:id;lua_pushstring(L,full.c_str());lua_setfield(L,-2,"id");lua_pushstring(L,id.c_str());lua_setfield(L,-2,"name");lua_pushnumber(L,count);lua_setfield(L,-2,"count");
- const uint64_t item=game::ActionItem(stack);const uint64_t top=game::Virtual0(c,item,0x120);if(top){const int maximum=reinterpret_cast<short(*)(uint64_t)>(top)(item);if(maximum>0){uint64_t data{};const int damage=game::Read(stack+0x10,&data)&&data?game::NbtInt(data,"Damage"):0;
+ const uint64_t item=game::ActionItem(stack);const uint64_t top=game::Virtual0(c,item,VT_ITEM(0x120));if(top){const int maximum=reinterpret_cast<short(*)(uint64_t)>(top)(item);if(maximum>0){uint64_t data{};const int damage=game::Read(stack+0x10,&data)&&data?game::NbtInt(data,"Damage"):0;
    lua_pushnumber(L,std::max(0,maximum-damage));lua_setfield(L,-2,"durability");lua_pushnumber(L,maximum);lua_setfield(L,-2,"maxDurability");}}}
 bool InvContext(lua_State* L,game::Context* c,uint64_t* box){if(!game::Local(c)||!(*box=game::ActionContainer(c->actor)))luaL_error(L,"the inventory is not available");return true;}
 int InvItem(lua_State* L){game::Context c{};uint64_t box{};InvContext(L,&c,&box);const int n=game::ActionSize(c,box);const int slot=(int)luaL_checkinteger(L,1);if(slot<1||slot>n)luaL_error(L,"slots are numbered 1 to %d",n);PushItem(L,c,game::ActionStackAt(c,box,slot-1));return 1;}
@@ -129,32 +129,32 @@ void PushNbtCompound(lua_State* L,const game::Context& c,uint64_t compound){lua_
   else{uint64_t cur=node,parent{};for(int g=0;g<64;++g){if(!game::Read(cur+8,&parent)||!parent)return;uint64_t pr{};game::Read(parent+0x10,&pr);if(pr!=cur)break;cur=parent;}node=parent;}}}
 int WorldBlock(lua_State* L){game::Context c{};if(!game::Local(&c))return 0;const uint64_t region=game::ActorRegion(c);if(!region)return 0;float v[3];if(!ReadVector(L,1,v))luaL_error(L,"expected a vector");
  const int32_t pos[3]={(int32_t)std::floor(v[0]),(int32_t)std::floor(v[1]),(int32_t)std::floor(v[2])};const uint64_t block=game::RegionBlock(c,region,pos);if(!block)return 0;std::string name;
- uint64_t legacy{};char full[96]{};if(game::Read(block+0x68,&legacy)&&legacy&&game::Text(legacy+0xe8,full,sizeof(full)))name=full;uint8_t f0{},f1{};game::BlockFlags(block,&f0,&f1);int32_t runtime{};game::Read(block+0x114,&runtime);
+ uint64_t legacy{};char full[96]{};if(game::Read(block+0x68,&legacy)&&legacy&&game::Text(legacy+F_BLOCKLEGACY(0xe8),full,sizeof(full)))name=full;uint8_t f0{},f1{};game::BlockFlags(block,&f0,&f1);int32_t runtime{};game::Read(block+F_BLOCK(0x114),&runtime);
  lua_createtable(L,0,7);lua_pushstring(L,name.c_str());lua_setfield(L,-2,"name");lua_pushnumber(L,(double)(uint32_t)runtime);lua_setfield(L,-2,"runtimeId");
  lua_pushboolean(L,name=="minecraft:air"||name=="air");lua_setfield(L,-2,"isAir");lua_pushboolean(L,(f1&4)!=0);lua_setfield(L,-2,"solid");lua_pushboolean(L,(f1&2)!=0);lua_setfield(L,-2,"liquid");
- const float bp[3]={(float)pos[0],(float)pos[1],(float)pos[2]};PushVector(L,bp);lua_setfield(L,-2,"position");PushNbtCompound(L,c,game::SusTag(c,block+0xf0,"states",10));lua_setfield(L,-2,"states");return 1;}
+ const float bp[3]={(float)pos[0],(float)pos[1],(float)pos[2]};PushVector(L,bp);lua_setfield(L,-2,"position");PushNbtCompound(L,c,game::SusTag(c,block+F_BLOCK(0xf0),"states",10));lua_setfield(L,-2,"states");return 1;}
 int WorldIsLoaded(lua_State* L){game::Context c{};if(!game::Local(&c))return 0;const uint64_t region=game::ActorRegion(c);if(!region)luaL_error(L,"the world is not available");float v[3];if(!ReadVector(L,1,v))luaL_error(L,"expected a vector");
  const int x=(int)std::floor(v[0]),y=(int)std::floor(v[1]),z=(int)std::floor(v[2]);int16_t minY{},maxY{};game::Read(region+0x3a,&minY);game::Read(region+0x38,&maxY);
- const uint64_t chunkAt=game::Virtual(c,region,0x148);lua_pushboolean(L,y>=minY&&y<maxY&&chunkAt&&game::PfChunkRaw(chunkAt,region,x>>4,z>>4));return 1;}
+ const uint64_t chunkAt=game::Virtual(c,region,VT_BLOCKSOURCE(0x148));lua_pushboolean(L,y>=minY&&y<maxY&&chunkAt&&game::PfChunkRaw(chunkAt,region,x>>4,z>>4));return 1;}
 uintptr_t ScriptEntity(lua_State* L,const game::Context& c,int idx){const double id=luaL_checknumber(L,idx);uintptr_t actor{};return id>=0&&game::ActorByRuntimeId(c.registry,(uint64_t)id,&actor)?actor:0;}
 int PlayerAttack(lua_State* L){game::Context c{};if(!game::Local(&c))return 0;const uintptr_t target=ScriptEntity(L,c,1);lua_pushboolean(L,target&&target!=c.actor&&game::AttackActor(c,target));return 1;}
-int PlayerInteract(lua_State* L){game::Context c{};uint64_t gm{};if(!game::Local(&c)||!game::Read(c.actor+0xac8,&gm)||!gm)return 0;const uintptr_t target=ScriptEntity(L,c,1);if(!target||target==c.actor){lua_pushboolean(L,0);return 1;}
- float at[3]{};game::ActorPos(target,at);game::ActionSwing(c,c.actor,3);const uint64_t f=game::Virtual0(c,gm,0x70);lua_pushboolean(L,f&&reinterpret_cast<bool(*)(uint64_t,uintptr_t,const float*,int)>(f)(gm,target,at,0));return 1;}
-bool ScriptBreakArgs(lua_State* L,game::Context* c,uint64_t* gm,int32_t* pos,uint8_t* face){if(!game::Local(c)||!game::Read(c->actor+0xac8,gm)||!*gm)return false;float v[3];if(!ReadVector(L,1,v))luaL_error(L,"expected a vector");
+int PlayerInteract(lua_State* L){game::Context c{};uint64_t gm{};if(!game::Local(&c)||!game::Read(c.actor+F_ACTOR(0xac8),&gm)||!gm)return 0;const uintptr_t target=ScriptEntity(L,c,1);if(!target||target==c.actor){lua_pushboolean(L,0);return 1;}
+ float at[3]{};game::ActorPos(target,at);game::ActionSwing(c,c.actor,3);const uint64_t f=game::Virtual0(c,gm,VT_GAMEMODE(0x70));lua_pushboolean(L,f&&reinterpret_cast<bool(*)(uint64_t,uintptr_t,const float*,int)>(f)(gm,target,at,0));return 1;}
+bool ScriptBreakArgs(lua_State* L,game::Context* c,uint64_t* gm,int32_t* pos,uint8_t* face){if(!game::Local(c)||!game::Read(c->actor+F_ACTOR(0xac8),gm)||!*gm)return false;float v[3];if(!ReadVector(L,1,v))luaL_error(L,"expected a vector");
  for(int i=0;i<3;++i)pos[i]=(int32_t)std::floor(v[i]);*face=1;if(lua_isstring(L,2)){const char* f=lua_tostring(L,2);bool known=false;for(int i=0;i<6;++i)if(_stricmp(f,scriptFaces[i])==0){*face=(uint8_t)i;known=true;}if(!known)luaL_error(L,"unknown value \"%s\"",f);}return true;}
 int PlayerStartBreak(lua_State* L){game::Context c{};uint64_t gm{};int32_t pos[3];uint8_t face{};if(!ScriptBreakArgs(L,&c,&gm,pos,&face))return 0;const uint64_t f=game::Virtual0(c,gm,8);if(!f)return 0;bool done=false;
  const bool ok=reinterpret_cast<bool(*)(uint64_t,int32_t*,uint8_t,bool*)>(f)(gm,pos,face,&done);game::ActionSwing(c,c.actor,4);lua_pushboolean(L,ok);lua_pushboolean(L,done);return 2;}
 int PlayerContinueBreak(lua_State* L){game::Context c{};uint64_t gm{};int32_t pos[3];uint8_t face{};if(!ScriptBreakArgs(L,&c,&gm,pos,&face))return 0;const uint64_t f=game::Virtual0(c,gm,0x18);if(!f)return 0;bool done=false;float eye[3]{};LocalEye(eye);
  const bool ok=reinterpret_cast<bool(*)(uint64_t,int32_t*,uint8_t,float*,bool*)>(f)(gm,pos,face,eye,&done);game::ActionSwing(c,c.actor,4);lua_pushboolean(L,ok);lua_pushboolean(L,done);return 2;}
-int PlayerStopBreak(lua_State* L){game::Context c{};uint64_t gm{};if(!game::Local(&c)||!game::Read(c.actor+0xac8,&gm)||!gm)return 0;float v[3];if(!ReadVector(L,1,v))luaL_error(L,"expected a vector");int32_t pos[3]={(int32_t)std::floor(v[0]),(int32_t)std::floor(v[1]),(int32_t)std::floor(v[2])};
+int PlayerStopBreak(lua_State* L){game::Context c{};uint64_t gm{};if(!game::Local(&c)||!game::Read(c.actor+F_ACTOR(0xac8),&gm)||!gm)return 0;float v[3];if(!ReadVector(L,1,v))luaL_error(L,"expected a vector");int32_t pos[3]={(int32_t)std::floor(v[0]),(int32_t)std::floor(v[1]),(int32_t)std::floor(v[2])};
  const uint64_t f=game::Virtual0(c,gm,0x20);if(f)reinterpret_cast<void(*)(uint64_t,int32_t*)>(f)(gm,pos);return 0;}
 // ---- container (chest-like window shown)
 const char* ScriptContainerType(int t){static const char* names[]={"Container","Workbench","Furnace","Enchantment","BrewingStand","Anvil","Dispenser","Dropper","Hopper","Cauldron","MinecartChest","MinecartHopper","Horse","Beacon",
   "StructureEditor","Trade","CommandBlock","Jukebox","Armor","Hand","CompoundCreator","ElementConstructor","MaterialReducer","LabTable","Loom","Lectern","Grindstone","BlastFurnace","Smoker","Stonecutter","Cartography","Hud","JigsawEditor","SmithingTable","ChestBoat","DecoratedPot","Crafter"};
  if(t==-9)return "None";if(t==-1)return "Inventory";if(t>=0&&t<(int)(sizeof(names)/sizeof(names[0])))return names[t];return "Unknown";}
 struct ScriptBox{game::Context c{};uint8_t window=0;int8_t type=0;int e=0;uint64_t box=0;};
-bool ScriptOpenBox(ScriptBox* b){if(!game::Local(&b->c))return false;uint64_t model{},mgr{};uint8_t w{},t{};if(!game::Read(b->c.actor+0x5c8,&model)||!model||!game::Read(model+0x50,&w)||!game::Read(model+0x51,&t))return false;
- if(!game::PbOpenEnum(b->c,b->c.actor,w,t,&b->e))return false;if(!game::Read(b->c.actor+0xae0,&mgr)||!mgr||!(b->box=game::PbContainer(b->c,mgr,(uint8_t)b->e)))return false;b->window=w;b->type=(int8_t)t;return true;}
+bool ScriptOpenBox(ScriptBox* b){if(!game::Local(&b->c))return false;uint64_t model{},mgr{};uint8_t w{},t{};if(!game::Read(b->c.actor+F_ACTOR(0x5c8),&model)||!model||!game::Read(model+0x50,&w)||!game::Read(model+0x51,&t))return false;
+ if(!game::PbOpenEnum(b->c,b->c.actor,w,t,&b->e))return false;if(!game::Read(b->c.actor+F_ACTOR(0xae0),&mgr)||!mgr||!(b->box=game::PbContainer(b->c,mgr,(uint8_t)b->e)))return false;b->window=w;b->type=(int8_t)t;return true;}
 int ContainerIsOpen(lua_State* L){ScriptBox b;lua_pushboolean(L,ScriptOpenBox(&b));return 1;}
 int ContainerType(lua_State* L){ScriptBox b;lua_pushstring(L,ScriptOpenBox(&b)?ScriptContainerType(b.type):"None");return 1;}
 int ContainerSize(lua_State* L){ScriptBox b;lua_pushnumber(L,ScriptOpenBox(&b)?game::ActionSize(b.c,b.box):0);return 1;}
@@ -223,8 +223,8 @@ void ScriptsTeleport(uintptr_t packet){if(!ScriptsWant(ScriptEvent::Teleport))re
 void ScriptsPearlSend(uintptr_t packet){if(game::PacketId(packet)!=0x1e)return;game::Context c{};if(!game::Local(&c))return;if(game::ActionNameHas(game::ActionHeld(c,c.actor),"ender_pearl"))scriptPearlAt=game::ActionNs();}
 // SprintIntent (#19): input state at *(ev+0x40): +0x24 strafe, +0x28 forward, byte +0x60 (bit 4 jump, bit 0 sneak,
 // bit 1 sprint).
-void ScriptsMove(uint64_t input,uint64_t state,uint64_t moveVec){if(input){game::Context c{};uint64_t mine{};if(game::Local(&c)&&game::Read(c.actor+0x240,&mine)&&mine==state){scriptInputStrafe=*(float*)(input+0x24);scriptInputForward=*(float*)(input+0x28);scriptInputFlags=*(uint8_t*)(input+0x60);}}   // player.simulate default input
- if(!ScriptsWant(ScriptEvent::Move)||!input)return;{game::Context c{};uint64_t mine{};if(!game::Local(&c)||!game::Read(c.actor+0x240,&mine)||mine!=state)return;}float strafe=*(float*)(input+0x24),forward=*(float*)(input+0x28);uint8_t flags=*(uint8_t*)(input+0x60);
+void ScriptsMove(uint64_t input,uint64_t state,uint64_t moveVec){if(input){game::Context c{};uint64_t mine{};if(game::Local(&c)&&game::Read(c.actor+F_ACTOR(0x240),&mine)&&mine==state){scriptInputStrafe=*(float*)(input+0x24);scriptInputForward=*(float*)(input+0x28);scriptInputFlags=*(uint8_t*)(input+0x60);}}   // player.simulate default input
+ if(!ScriptsWant(ScriptEvent::Move)||!input)return;{game::Context c{};uint64_t mine{};if(!game::Local(&c)||!game::Read(c.actor+F_ACTOR(0x240),&mine)||mine!=state)return;}float strafe=*(float*)(input+0x24),forward=*(float*)(input+0x28);uint8_t flags=*(uint8_t*)(input+0x60);
  bool jump=flags&0x10,sneak=flags&1,sprint=flags&2;float s2=strafe,f2=forward;bool j2=jump,k2=sneak,r2=sprint;
  Dispatch(ScriptEvent::Move,[&](lua_State* L){NewEvent(L);lua_pushnumber(L,forward);lua_setfield(L,-2,"forward");lua_pushnumber(L,strafe);lua_setfield(L,-2,"strafe");lua_pushboolean(L,jump);lua_setfield(L,-2,"jump");
    lua_pushboolean(L,sneak);lua_setfield(L,-2,"sneak");lua_pushboolean(L,sprint);lua_setfield(L,-2,"sprint");return 1;},

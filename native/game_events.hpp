@@ -8,6 +8,9 @@
 // or modified. Hooks are installed only if the game image has the expected size and the first 16 bytes of every target
 // match the expected prologue. Reach is measured in the attack hook; the "local player attack" test compares mode+8
 // with the local actor.
+// 1.26.70 (reports/port-1.26.70/core.md): actor fields through F_ACTOR, attribute ids +1 (health 7, absorption 0xe,
+// attack damage 0xd, hunger 2), item vtable -8, I18n translate slot 0x50, block name at legacy+0xf0; the three packets
+// keep their layout (same factory code). CompoundTag reads (enchantments) are off there.
 #pragma once
 #include "game_read.hpp"
 #include "game_packet_hooks.hpp"
@@ -17,6 +20,9 @@
 #include <unordered_map>
 
 namespace game {
+// Palette / words getters of a subchunk storage (vtable +0xa8 / +0x90) fill {count, data}; 1.26.70 fills {data, count}:
+// call this after the getter to put the pair back in the reference order.
+inline void Span70(uint64_t* pair){if(V70(0,1)){const uint64_t data=pair[0];pair[0]=pair[1];pair[1]=data;}}
 inline bool ActorEntity(uintptr_t actor,uintptr_t* registry,uint32_t* entity){uint64_t found{};uint32_t id{};if(!actor||!Read(actor+0x10,&found)||!found||!Read(actor+0x18,&id)||(id&0x3ffff)==0x3ffff)return false;*registry=found;*entity=id;return true;}
 inline bool InStorage(uintptr_t storage,uint32_t entity,uint32_t stride,uintptr_t* element){uint32_t packed{};uint64_t pages{},page{};if(!Packed(storage,entity,&packed)||!Read(storage+0x50,&pages)||!Read(pages+((packed>>4)&0x3ff8),&page)||!page)return false;*element=page+(packed&0x7f)*stride;return true;}
 inline bool Has(uintptr_t registry,uint32_t entity,const char* component){uintptr_t storage{};uint32_t packed{};return Storage(registry,Fnv(component),&storage)&&Packed(storage,entity,&packed);}
@@ -37,7 +43,8 @@ inline bool Floats(uintptr_t address,float* out,int count){for(int i=0;i<count;+
 // MSVC std::string (16-byte inline buffer, size at +0x10, capacity at +0x18); non-printable characters are replaced
 inline bool Text(uintptr_t address,char* out,size_t capacity){uint64_t size{},room{},again{};if(!Read(address+0x10,&size)||!Read(address+0x18,&room)||size>room||size>=capacity)return false;uint64_t data=address;if(room>15&&(!Read(address,&data)||!data))return false;
  for(uint64_t i=0;i<size;++i){char byte{};if(!Read(data+i,&byte))return false;out[i]=(unsigned char)byte>=32?byte:'?';}out[size]=0;return Read(address+0x10,&again)&&again==size;}
-// Actor attribute (AttributesComponent, see ReadHealth): 6 = health, 0xd = absorption
+// Actor attribute (AttributesComponent, see ReadHealth): 6 = health, 0xd = absorption (1.26.70: every id is one higher,
+// read in the live game: 2 hunger, 7 health, 0xd attack damage, 0xe absorption; callers pass V70(old,old+1))
 inline bool AttributeAt(uintptr_t element,uint32_t wanted,float* current,float* maximum){
  uint64_t begin{},end{},table{};if(!Read(element,&begin)||!Read(element+8,&end)||!Read(element+0x18,&table)||end<begin||!table)return false;const uint64_t count=(end-begin)/4;if(!count||count>256)return false;
  for(uint64_t i=0;i<count;++i){uint32_t id{};if(!Read(begin+i*4,&id))return false;if(id!=wanted)continue;return Read(table+i*0x88+0x7c,current)&&Read(table+i*0x88+0x78,maximum)&&std::isfinite(*current)&&std::isfinite(*maximum);}
@@ -49,7 +56,7 @@ inline bool Attribute(uintptr_t registry,uint32_t entity,uint32_t wanted,float* 
 inline bool Reach(uintptr_t local,uintptr_t target,float* distance){
  uintptr_t lr{},tr{},lp{},tp{},lo{},to{};uint32_t le{},te{};uint64_t box{};float eye[3],pos[3],lift{},drop{},b[6];
  if(!ActorEntity(local,&lr,&le)||!ActorEntity(target,&tr,&te)||!Element(lr,le,"RenderPositionComponent",12,&lp)||!Element(tr,te,"RenderPositionComponent",12,&tp)||!Element(lr,le,"OffsetsComponent",0x44,&lo)||!Element(tr,te,"OffsetsComponent",0x44,&to))return false;
- if(!Read(target+0x248,&box)||!box||!Floats(lp,eye,3)||!Floats(tp,pos,3)||!Floats(lo,&lift,1)||!Floats(to,&drop,1)||!Floats(box,b,6))return false;
+ if(!Read(target+F_ACTOR(0x248),&box)||!box||!Floats(lp,eye,3)||!Floats(tp,pos,3)||!Floats(lo,&lift,1)||!Floats(to,&drop,1)||!Floats(box,b,6))return false;
  eye[1]=eye[1]-lift+1.62001f;const float halfX=(b[3]-b[0])/2,halfZ=(b[5]-b[2])/2,low=pos[1]-drop,high=low+(b[4]-b[1]);
  const float x=std::fmin(std::fmax(eye[0],pos[0]-halfX),pos[0]+halfX)-eye[0],y=std::fmin(std::fmax(eye[1],low),high)-eye[1],z=std::fmin(std::fmax(eye[2],pos[2]-halfZ),pos[2]+halfZ)-eye[2];
  *distance=std::sqrt(x*x+y*y+z*z);return std::isfinite(*distance)&&*distance<64;
@@ -147,9 +154,9 @@ inline int ReadVitals(Vital* out,int capacity,float range){
  uint64_t begin{},end{};if(!Read(owners+0x20,&begin)||!Read(owners+0x28,&end)||end<begin||(end-begin)%4||(end-begin)>4*65536)return 0;int count=0;
  for(uint64_t at=begin;at<end&&count<capacity;at+=4){uint32_t entity{};uintptr_t element{},slot{};uint64_t actor{},box{};float position[3],health{},maximum{},extra{},unused{},drop{},b[6];if(!Read(at,&entity))return count;if(entity>=0xfffc0000u||entity==context.entity)continue;
   if(!InStorage(positions,entity,12,&element)||!Floats(element,position,3)||std::fabs(position[0]-origin[0])>range||std::fabs(position[1]-origin[1])>range||std::fabs(position[2]-origin[2])>range)continue;
-  if(!Attribute(context.registry,entity,6,&health,&maximum)||!(maximum>0))continue;if(Attribute(context.registry,entity,0xd,&extra,&unused)&&extra>0)health+=extra;
+  if(!Attribute(context.registry,entity,V70(6,7),&health,&maximum)||!(maximum>0))continue;if(Attribute(context.registry,entity,V70(0xd,0xe),&extra,&unused)&&extra>0)health+=extra;
   Vital vital{};if(!Element(context.registry,entity,"RuntimeIDComponent",8,&element)||!Read(element,&vital.id))continue;vital.x=position[0];vital.z=position[2];vital.top=position[1]+.25f;vital.health=health;vital.player=Has(context.registry,entity,"PlayerComponent");
-  if(InStorage(owners,entity,8,&slot)&&Read(slot,&actor)&&actor&&Read(actor+0x248,&box)&&box&&Floats(box,b,6)&&Element(context.registry,entity,"OffsetsComponent",0x44,&element)&&Floats(element,&drop,1))vital.top=position[1]-drop+(b[4]-b[1]);
+  if(InStorage(owners,entity,8,&slot)&&Read(slot,&actor)&&actor&&Read(actor+F_ACTOR(0x248),&box)&&box&&Floats(box,b,6)&&Element(context.registry,entity,"OffsetsComponent",0x44,&element)&&Floats(element,&drop,1))vital.top=position[1]-drop+(b[4]-b[1]);
   out[count++]=vital;}
  return count;
 }
@@ -160,9 +167,9 @@ inline bool ReadDimension(int* dimension){Context context{};uintptr_t storage{},
 struct Target{bool player;char name[96];float health,maximum,absorption,hurt,distance;uintptr_t actor;};
 // Virtual function of a game object, if its vtable is in the image and the function in code (0 otherwise)
 inline uint64_t Virtual0(const Context& context,uint64_t object,uint32_t offset){uint64_t table{},function{};return object&&Read(object,&table)&&table>=context.base&&table<context.base+context.size&&Read(table+offset,&function)&&InCode(context,function)?function:0;}
-inline bool LocalIdentity(uint64_t* id,char* name,size_t capacity){Context context{};if(!Local(&context))return false;uintptr_t element{};if(!Element(context.registry,context.entity,"RuntimeIDComponent",8,&element)||!Read(element,id))return false;if(name&&!Text(context.actor+0xbe8,name,capacity))name[0]=0;return true;}
+inline bool LocalIdentity(uint64_t* id,char* name,size_t capacity){Context context{};if(!Local(&context))return false;uintptr_t element{};if(!Element(context.registry,context.entity,"RuntimeIDComponent",8,&element)||!Read(element,id))return false;if(name&&!Text(context.actor+F_ACTOR(0xbe8),name,capacity))name[0]=0;return true;}
 // Name of a PLAYER from its runtime id (std::string at actor+0xbe8); false for any other entity
-inline bool PlayerName(uint64_t id,char* name,size_t capacity){Context context{};uintptr_t actor{},registry{};uint32_t entity{};return Local(&context)&&ActorByRuntimeId(context.registry,id,&actor)&&ActorEntity(actor,&registry,&entity)&&Has(registry,entity,"PlayerComponent")&&Text(actor+0xbe8,name,capacity)&&name[0];}
+inline bool PlayerName(uint64_t id,char* name,size_t capacity){Context context{};uintptr_t actor{},registry{};uint32_t entity{};return Local(&context)&&ActorByRuntimeId(context.registry,id,&actor)&&ActorEntity(actor,&registry,&entity)&&Has(registry,entity,"PlayerComponent")&&Text(actor+F_ACTOR(0xbe8),name,capacity)&&name[0];}
 // Player list container: level->vtable[0x9f8](level), read without a call when it is a plain accessor
 // (see ReadPlayerNames)
 inline bool PlayerContainer(const Context& context,uint64_t* container){
@@ -172,7 +179,8 @@ inline bool PlayerContainer(const Context& context,uint64_t* container){
  return *container!=0;
 }
 // Name of a non-player entity: key = actor->vtable[0xf0](actor, &string);
-// name = i18n->vtable[0x80](i18n, &string, &key, &empty shared_ptr), i18n = object at game RVA 0x128d1290.
+// name = i18n->vtable[0x80](i18n, &string, &key, &empty shared_ptr), i18n = object at game RVA 0x128d1290
+// (1.26.70: slot 0x50, same function).
 // Two game calls. The returned strings belong to the game's allocator and are never freed (a few dozen bytes); the result
 // is cached per entity TYPE (actor vtable), so there is one call per type.
 inline void EntityNameCall(uint64_t key,uint64_t i18n,uint64_t translate,uint64_t actor,char* out,size_t capacity){
@@ -186,15 +194,15 @@ inline std::string EntityId(const Context& context,uint64_t actor){char raw[96]{
 inline void EntityName(const Context& context,uint64_t actor,char* out,size_t capacity){
  struct Known{uint64_t table;char name[64];};static Known known[32]{};static int next=0;out[0]=0;uint64_t table{};if(!Read(actor,&table)||!table)return;
  for(auto& entry:known)if(entry.table==table){strncpy_s(out,capacity,entry.name,_TRUNCATE);return;}
- const uint64_t key=Virtual0(context,actor,0xf0),i18n=context.base+Rva(0x128d1290),translate=Virtual0(context,i18n,0x80);Known& slot=known[next++%32];slot.table=table;slot.name[0]=0;
+ const uint64_t key=Virtual0(context,actor,0xf0),i18n=context.base+Rva(0x128d1290),translate=Virtual0(context,i18n,VT_I18N(0x80));Known& slot=known[next++%32];slot.table=table;slot.name[0]=0;
  if(key&&translate)EntityNameCall(key,i18n,translate,actor,slot.name,sizeof(slot.name));strncpy_s(out,capacity,slot.name,_TRUNCATE);
 }
 inline bool FillTarget(const Context& context,uintptr_t actor,Target* target){
  uintptr_t registry{},element{};uint32_t entity{};if(!actor||actor==context.actor||!ActorEntity(actor,&registry,&entity)||Has(registry,entity,"LocalPlayerComponent"))return false;target->actor=actor;
- target->player=Has(registry,entity,"PlayerComponent");target->name[0]=0;if(target->player){if(!Text(actor+0xbe8,target->name,sizeof(target->name)))target->name[0]=0;}else EntityName(context,actor,target->name,sizeof(target->name));
- if(!Attribute(registry,entity,6,&target->health,&target->maximum)||!(target->maximum>0)||!(target->health>0))return false;float unused{};target->absorption=0;if(Attribute(registry,entity,0xd,&target->absorption,&unused))target->absorption=std::fmax(0.f,target->absorption);else target->absorption=0;
+ target->player=Has(registry,entity,"PlayerComponent");target->name[0]=0;if(target->player){if(!Text(actor+F_ACTOR(0xbe8),target->name,sizeof(target->name)))target->name[0]=0;}else EntityName(context,actor,target->name,sizeof(target->name));
+ if(!Attribute(registry,entity,V70(6,7),&target->health,&target->maximum)||!(target->maximum>0)||!(target->health>0))return false;float unused{};target->absorption=0;if(Attribute(registry,entity,V70(0xd,0xe),&target->absorption,&unused))target->absorption=std::fmax(0.f,target->absorption);else target->absorption=0;
  int32_t hurt{};target->hurt=Element(registry,entity,"MobHurtTimeComponent",4,&element)&&Read(element,&hurt)?std::fmin(std::fmax(hurt/10.f,0.f),1.f):0;
- uint64_t mine{},theirs{};float a[3],b[3];if(!Read(context.actor+0x240,&mine)||!Read(actor+0x240,&theirs)||!mine||!theirs||!Floats(mine,a,3)||!Floats(theirs,b,3))return false;
+ uint64_t mine{},theirs{};float a[3],b[3];if(!Read(context.actor+F_ACTOR(0x240),&mine)||!Read(actor+F_ACTOR(0x240),&theirs)||!mine||!theirs||!Floats(mine,a,3)||!Floats(theirs,b,3))return false;
  target->distance=std::sqrt((a[0]-b[0])*(a[0]-b[0])+(a[1]-b[1])*(a[1]-b[1])+(a[2]-b[2])*(a[2]-b[2]));return true;
 }
 inline bool ReadTarget(uint64_t id,Target* target){Context context{};uintptr_t actor{};return Local(&context)&&ActorByRuntimeId(context.registry,id,&actor)&&FillTarget(context,actor,target);}
@@ -212,37 +220,40 @@ inline uint64_t PredictNow(){LARGE_INTEGER f{},c{};QueryPerformanceFrequency(&f)
 inline int EffectLevel(uintptr_t registry,uint32_t entity,int id){uintptr_t element{};uint64_t begin{},end{};if(!Element(registry,entity,"MobEffectsComponent",0x18,&element)||!Read(element,&begin)||!Read(element+8,&end)||end<begin||(end-begin)>0xA8*64)return -1;
  for(uint64_t at=begin;at<end;at+=0xA8){int32_t got{},amp{};if(!Read(at,&got)||!Read(at+0x20,&amp))return -1;if(got==id)return amp;}return -1;}
 // Node of a CompoundTag std::map<std::string,Tag> (same walk as NbtInt): node address or 0
-inline uint64_t NbtNode(uint64_t compound,const char* key){uint64_t head{},stack[64]{};int depth=0;if(!Read(compound+8,&head)||!head||!Read(head+8,&stack[0])||!stack[0])return 0;depth=1;
+inline uint64_t NbtNode(uint64_t compound,const char* key){
+ uint64_t head{},stack[64]{};int depth=0;if(!Read(compound+8,&head)||!head||!Read(head+8,&stack[0])||!stack[0])return 0;depth=1;
  for(int visited=0;depth>0&&visited<256;++visited){const uint64_t node=stack[--depth];uint8_t nil{};if(!node||node==head||!Read(node+0x19,&nil)||nil)continue;uint64_t size{},room{},data=node+0x20,left{},right{};if(!Read(node+0x30,&size)||!Read(node+0x38,&room))return 0;if(room>15&&!Read(node+0x20,&data))return 0;
   bool same=size==strlen(key);for(uint64_t i=0;same&&i<size;++i){char byte{};if(!Read(data+i,&byte)||byte!=key[i])same=false;}if(same)return node;if(Read(node,&left)&&Read(node+0x10,&right)&&depth<62){stack[depth++]=left;stack[depth++]=right;}}return 0;}
 // Level of an enchantment on an ItemStack ("ench": list of compounds {id: short, lvl: short}), -1 if absent
-inline int EnchantLevel(const Context& c,uint64_t stack,int16_t id){uint64_t tag{};if(!Read(stack+0x10,&tag)||!tag)return -1;const uint64_t list=NbtNode(tag,"ench");uint8_t type{};uint64_t b{},e{};if(!list||!Read(list+0x68,&type)||type!=9||!Read(list+0x48,&b)||!Read(list+0x50,&e)||e<b||(e-b)>8*256)return -1;
+inline int EnchantLevel(const Context& c,uint64_t stack,int16_t id){
+ // 1.26.70: same layout. ListTag (vtable 0xf0af120) kept its 11 virtual functions unchanged: equals reads the id through vtable +0x28, the element type at +0x20 and the Tag* vector at +8 / +0x10 (node +0x48 / +0x50)
+ uint64_t tag{};if(!Read(stack+0x10,&tag)||!tag)return -1;const uint64_t list=NbtNode(tag,"ench");uint8_t type{};uint64_t b{},e{};if(!list||!Read(list+0x68,&type)||type!=9||!Read(list+0x48,&b)||!Read(list+0x50,&e)||e<b||(e-b)>8*256)return -1;
  for(uint64_t at=b;at<e;at+=8){uint64_t entry{};if(!Read(at,&entry)||!entry)continue;const uint64_t getId=Virtual0(c,entry,0x28);if(!getId)continue;uint64_t kind{};if(!CallGetter(getId,entry,&kind)||(uint8_t)kind!=10)continue;
   const uint64_t idNode=NbtNode(entry,"id"),lvlNode=NbtNode(entry,"lvl");uint8_t t1{},t2{};int16_t v1{},v2{};if(!idNode||!lvlNode||!Read(idNode+0x68,&t1)||t1!=2||!Read(lvlNode+0x68,&t2)||t2!=2||!Read(idNode+0x48,&v1)||v1!=id||!Read(lvlNode+0x48,&v2))continue;return v2;}return -1;}
 inline uint64_t StackItem(uint64_t stack){uint64_t holder{},item{};return stack&&Read(stack+8,&holder)&&holder&&Read(holder,&item)?item:0;}
 inline uint64_t StackAt(uint64_t function,uint64_t container,int slot){__try{return reinterpret_cast<uint64_t(*)(uint64_t,int)>(function)(container,slot);}__except(EXCEPTION_EXECUTE_HANDLER){return 0;}}
 // Expected damage of a hit from "attacker" on "target"
 inline float PredictDamage(const Context& c,uintptr_t attacker,uintptr_t target){
- uintptr_t ar{},tr{};uint32_t ae{},te{};if(!ActorEntity(attacker,&ar,&ae)||!ActorEntity(target,&tr,&te))return 0;float base=1,unused{};if(!Attribute(ar,ae,0xc,&base,&unused))base=1;
- float weapon=0;uint64_t inventory{};if(Read(attacker+0x5e0,&inventory)&&inventory){uint64_t container{};int32_t slot{};if(Read(inventory+0xb8,&container)&&container&&Read(inventory+0x10,&slot)){const uint64_t getItem=Virtual0(c,container,0x38);
+ uintptr_t ar{},tr{};uint32_t ae{},te{};if(!ActorEntity(attacker,&ar,&ae)||!ActorEntity(target,&tr,&te))return 0;float base=1,unused{};if(!Attribute(ar,ae,V70(0xc,0xd),&base,&unused))base=1;
+ float weapon=0;uint64_t inventory{};if(Read(attacker+F_ACTOR(0x5e0),&inventory)&&inventory){uint64_t container{};int32_t slot{};if(Read(inventory+0xb8,&container)&&container&&Read(inventory+0x10,&slot)){const uint64_t getItem=Virtual0(c,container,0x38);
   const uint64_t stack=getItem?StackAt(getItem,container,slot):0;const uint64_t item=StackItem(stack);
-  if(item){const int sharp=EnchantLevel(c,stack,9);weapon=sharp>=0?sharp*1.25f:0.f;const uint64_t dmg=Virtual0(c,item,0x128),bonus=Virtual0(c,item,0x130);
+  if(item){const int sharp=EnchantLevel(c,stack,9);weapon=sharp>=0?sharp*1.25f:0.f;const uint64_t dmg=Virtual0(c,item,VT_ITEM(0x128)),bonus=Virtual0(c,item,VT_ITEM(0x130));
    if(dmg)weapon+=(float)reinterpret_cast<int(*)(uint64_t)>(dmg)(item);if(bonus)weapon+=reinterpret_cast<float(*)(uint64_t,uintptr_t)>(bonus)(item,attacker);}}}
  float damage=base+weapon;const int strength=EffectLevel(ar,ae,5);if(strength>=0)for(int i=0;i<=strength;++i)damage=damage*1.3f+1;
  float out=damage;const int weakness=EffectLevel(ar,ae,0x12);if(weakness>=0){for(int i=weakness+2;i>1;--i){damage=damage*.8f-.5f;out=0;if(damage<0)break;out=damage;}}
- {uintptr_t element{},storage{};uint32_t packed{};float fall=0;const bool falling=Storage(ar,0xce6b34f6u,&storage)&&InStorage(storage,ae,4,&element)&&Read(element,&fall)&&fall>0;
+ {uintptr_t element{},storage{};uint32_t packed{};float fall=0;const bool falling=Storage(ar,0xce6b34f6u,&storage)&&InStorage(storage,ae,8,&element)&&Read(element,&fall)&&fall>0;
   const bool ground=Storage(ar,0xc29078a0u,&storage)&&Packed(storage,ae,&packed),water=Storage(ar,0x78e89f39u,&storage)&&Packed(storage,ae,&packed);
   if(falling&&!ground&&!water&&EffectLevel(ar,ae,0xf)==-1)out*=1.5f;}
  const float hit=truncf(out);if(!(hit>0))return 0;
  float armor=0,toughness=2,protect=0;{uintptr_t equipment{};uint64_t armorBox{};if(Element(tr,te,"ActorEquipmentComponent",0x10,&equipment)&&Read(equipment+8,&armorBox)&&armorBox){const uint64_t sizeOf=Virtual0(c,armorBox,0xa0),getItem=Virtual0(c,armorBox,0x38);
   int n=0;uint64_t count{};if(sizeOf&&CallGetter(sizeOf,armorBox,&count))n=(int)(uint32_t)count;float tough=0;int levels=0;
-  for(int i=0;i<n&&i<8&&getItem;++i){const uint64_t stack=StackAt(getItem,armorBox,i);const uint64_t item=StackItem(stack);if(!item)continue;const uint64_t av=Virtual0(c,item,0x1d0),tv=Virtual0(c,item,0x1d8);
+  for(int i=0;i<n&&i<8&&getItem;++i){const uint64_t stack=StackAt(getItem,armorBox,i);const uint64_t item=StackItem(stack);if(!item)continue;const uint64_t av=Virtual0(c,item,VT_ITEM(0x1d0)),tv=Virtual0(c,item,VT_ITEM(0x1d8));
    uint64_t v{};if(av&&CallGetter(av,item,&v))armor+=(float)(int32_t)v;if(tv&&CallGetter(tv,item,&v))tough+=(float)(int32_t)v;const int pl=EnchantLevel(c,stack,0);levels+=pl>0?pl:0;}
   if(n>0){toughness=tough*.25f+2;protect=(float)std::min(levels,20)*.04f;}}}
  const float d=armor-hit/toughness;const float reduce=d<=20?std::max(armor*.2f,d)/25:.8f;float resist=1;const int r=EffectLevel(tr,te,0xb);if(r>=0)resist=r<4?(r+1)*-.2f+1:0.f;
  return (1-protect)*hit*(1-reduce)*resist;}
 inline void PredictAttackWork(uintptr_t local,uintptr_t target){Context c{};uint64_t id{};if(!Local(&c)||!RuntimeId(target,&id))return;uintptr_t tr{};uint32_t te{};float max=20,cur{};
- if(!(ActorEntity(target,&tr,&te)&&Attribute(tr,te,6,&cur,&max)&&std::isfinite(max)&&max>0))max=20;const float damage=PredictDamage(c,local,target);auto& p=Predict();std::lock_guard<std::mutex> lock(p.guard);
+ if(!(ActorEntity(target,&tr,&te)&&Attribute(tr,te,V70(6,7),&cur,&max)&&std::isfinite(max)&&max>0))max=20;const float damage=PredictDamage(c,local,target);auto& p=Predict();std::lock_guard<std::mutex> lock(p.guard);
  const bool fresh=p.map.find(id)==p.map.end();Prediction& r=p.map[id];if(fresh)r.health=max;r.max=max;r.damage=damage;r.pending=true;r.attackNs=PredictNow();r.attacked=true;}
 inline void PredictAttackGuarded(uintptr_t local,uintptr_t target){if(Predict().fault)return;__try{PredictAttackWork(local,target);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Predict().fault,1);}}
 inline void PredictActorEvent(uint64_t id,uint8_t type){auto& p=Predict();std::lock_guard<std::mutex> lock(p.guard);auto f=p.map.find(id);if(f==p.map.end())return;Prediction& r=f->second;const uint64_t now=PredictNow();
@@ -252,7 +263,7 @@ inline void PredictActorEvent(uint64_t id,uint8_t type){auto& p=Predict();std::l
  r.health=std::max(0.f,r.health-applied);r.hurtNs=now;r.hurt=true;}
 inline void PredictLevelWork(uint64_t packet){int32_t event{};uint32_t data{};float pos[3];if(!Read(packet+0x30,&event)||event!=0x7d2||!Read(packet+0x40,&data)||!Floats(packet+0x34,pos,3))return;
  if(std::abs((int)((data>>16)&0xff)-0xf8)>12||std::abs((int)((data>>8)&0xff)-0x24)>12||std::abs((int)(data&0xff)-0x23)>12)return;Context c{};if(!Local(&c))return;auto& p=Predict();std::lock_guard<std::mutex> lock(p.guard);
- for(auto& e:p.map){Prediction& r=e.second;if(r.server||!(r.health>0))continue;float heal=0;uintptr_t actor{};uint64_t sv{};float at[3];if(ActorByRuntimeId(c.registry,e.first,&actor)&&actor&&Read(actor+0x240,&sv)&&sv&&Floats(sv,at,3)){const float dx=pos[0]-at[0],dy=pos[1]-at[1],dz=pos[2]-at[2],dist=std::sqrt(dx*dx+dy*dy+dz*dz);heal=dist<4?(dist*-.25f+1)*8:0;}
+ for(auto& e:p.map){Prediction& r=e.second;if(r.server||!(r.health>0))continue;float heal=0;uintptr_t actor{};uint64_t sv{};float at[3];if(ActorByRuntimeId(c.registry,e.first,&actor)&&actor&&Read(actor+F_ACTOR(0x240),&sv)&&sv&&Floats(sv,at,3)){const float dx=pos[0]-at[0],dy=pos[1]-at[1],dz=pos[2]-at[2],dist=std::sqrt(dx*dx+dy*dy+dz*dz);heal=dist<4?(dist*-.25f+1)*8:0;}
   r.health=std::min(r.health+heal,r.max);}}
 inline void PredictLevelGuarded(uint64_t packet){if(Predict().fault)return;__try{PredictLevelWork(packet);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Predict().fault,1);}}
 // Without a local player everything is cleared; otherwise a record hit more than 30 s ago is removed
@@ -287,24 +298,24 @@ inline uint64_t DebugBlockAt(uint64_t function,uint64_t region,const int32_t* po
 inline uint64_t DebugRegion(uint64_t function,uint64_t owner){__try{return reinterpret_cast<uint64_t(*)(uint64_t)>(function)(owner);}__except(EXCEPTION_EXECUTE_HANDLER){return 0;}}
 inline bool ReadDebug(DebugInfo* out,bool wantTarget){
  Context context{};if(!Local(&context))return false;uint64_t rotation{};float value{};
- if(Read(context.actor+0x250,&rotation)&&rotation&&Read(rotation,&value)&&std::isfinite(value)){out->pitch=value;out->pitchKnown=true;}
+ if(Read(context.actor+F_ACTOR(0x250),&rotation)&&rotation&&Read(rotation,&value)&&std::isfinite(value)){out->pitch=value;out->pitchKnown=true;}
  {uintptr_t owners{};uint64_t begin{},end{};if(Storage(context.registry,0x85b93800u,&owners)&&Read(owners+0x20,&begin)&&Read(owners+0x28,&end)&&end>=begin&&(end-begin)%4==0&&(end-begin)<=4ull*1048576){int count=0;for(uint64_t at=begin;at<end;at+=4){uint32_t entity{};if(!Read(at,&entity)){count=-1;break;}if(entity<0xfffc0000u)++count;}out->entities=count;}}
  {uintptr_t storage{},element{};int32_t type{};out->gameMode=Storage(context.registry,0x88d3eddfu,&storage)&&InStorage(storage,context.entity,4,&element)&&Read(element,&type)?type:-1;}
- float top{};out->healthKnown=Attribute(context.registry,context.entity,6,&out->health,&top);out->hungerKnown=Attribute(context.registry,context.entity,1,&out->hunger,&top);
+ float top{};out->healthKnown=Attribute(context.registry,context.entity,V70(6,7),&out->health,&top);out->hungerKnown=Attribute(context.registry,context.entity,V70(1,2),&out->hunger,&top);
  {uintptr_t storage{},element{};uint32_t packed{};out->ground=Storage(context.registry,0xc29078a0u,&storage)&&Packed(storage,context.entity,&packed);
   uint64_t bits{};if(Storage(context.registry,0xc67426f3u,&storage)&&InStorage(storage,context.entity,0x18,&element)&&Read(element,&bits)){out->sneak=(bits>>1)&1;out->sprint=(bits>>3)&1;}
   uint32_t word{};out->fly=Storage(context.registry,0x6de78dc5u,&storage)&&InStorage(storage,context.entity,0x10,&element)&&Read(element+4,&word)&&(word&1);out->flagsKnown=true;}
- {uint64_t gui{};float g[5]{};if(Read(context.client+0x668,&gui)&&gui&&Floats(gui+0x40,g,5)){out->gui=true;out->display[0]=g[0];out->display[1]=g[1];out->guiScale=g[4]>0?g[0]/g[4]:0;}}
+ {uint64_t gui{};float g[5]{};if(Read(context.client+F_CLIENT(0x668),&gui)&&gui&&Floats(gui+0x40,g,5)){out->gui=true;out->display[0]=g[0];out->display[1]=g[1];out->guiScale=g[4]>0?g[0]/g[4]:0;}}
  if(!wantTarget)return true;
  uint64_t level{},hit{};int32_t kind{};if(!Read(context.actor+0x200,&level)||!level)return true;const uint64_t getter=Virtual0(context,level,0xa78);if(!getter||!CallGetter(getter,level,&hit)||!hit||!Read(hit+0x18,&kind))return true;
  if(kind==0){if(!Read(hit+0x1c,&out->face)||!Read(hit+0x20,&out->block[0])||!Read(hit+0x24,&out->block[1])||!Read(hit+0x28,&out->block[2]))return true;out->target=1;
   uint64_t owner{},legacy{};if(Read(context.actor+0x1f0,&owner)&&owner){const uint64_t regionOf=Virtual0(context,owner,0x68);const uint64_t region=regionOf?DebugRegion(regionOf,owner):0;const uint64_t getBlock=region?Virtual0(context,region,0x10):0;
-   const uint64_t block=getBlock?DebugBlockAt(getBlock,region,out->block):0;if(block&&Read(block+0x68,&legacy)&&legacy&&!Text(legacy+0xe8,out->blockName,sizeof(out->blockName)))out->blockName[0]=0;}}
+   const uint64_t block=getBlock?DebugBlockAt(getBlock,region,out->block):0;if(block&&Read(block+0x68,&legacy)&&legacy&&!Text(legacy+F_BLOCKLEGACY(0xe8),out->blockName,sizeof(out->blockName)))out->blockName[0]=0;}}
  else if(kind==1){uint64_t holder{},actor{},mine{},theirs{};uint32_t entity{};uintptr_t owners{},slot{},registry{};float a[3],b[3];
   if(!Read(hit+0x38,&holder)||!holder||!Read(hit+0x48,&entity)||!Storage(holder+0x30,Fnv("ActorOwnerComponent"),&owners)||!InStorage(owners,entity,8,&slot)||!Read(slot,&actor)||!actor)return true;
-  if(!Read(context.actor+0x240,&mine)||!Read(actor+0x240,&theirs)||!mine||!theirs||!Floats(mine,a,3)||!Floats(theirs,b,3))return true;
+  if(!Read(context.actor+F_ACTOR(0x240),&mine)||!Read(actor+F_ACTOR(0x240),&theirs)||!mine||!theirs||!Floats(mine,a,3)||!Floats(theirs,b,3))return true;
   out->entityDistance=std::sqrt((b[0]-a[0])*(b[0]-a[0])+(b[1]-a[1])*(b[1]-a[1])+(b[2]-a[2])*(b[2]-a[2]));uint32_t id{};
-  if(ActorEntity(actor,&registry,&id)&&Has(registry,id,"PlayerComponent")){if(!Text(actor+0xbe8,out->entityName,sizeof(out->entityName)))out->entityName[0]=0;}else EntityName(context,actor,out->entityName,sizeof(out->entityName));out->target=2;}
+  if(ActorEntity(actor,&registry,&id)&&Has(registry,id,"PlayerComponent")){if(!Text(actor+F_ACTOR(0xbe8),out->entityName,sizeof(out->entityName)))out->entityName[0]=0;}else EntityName(context,actor,out->entityName,sizeof(out->entityName));out->target=2;}
  return true;
 }
 // Player head: player-list node whose *(node+0x20) equals the target's ActorUniqueIDComponent; skin = *(node+0xc0):

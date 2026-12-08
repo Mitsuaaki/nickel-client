@@ -1,0 +1,4 @@
+{"classes": {
+ "BlockSource": {"note": "group movesim. Vtable 0xf189a10 -> 0x1045f510. Fetch collision shapes: reference +0xb0 = 0x32d7ba0, 1.26.70 +0xb8 = 0x3fce540 (195 bytes, same instructions), worker 0x32d7c90 -> 0x3fce630 (847 / 849 instructions, only offsets of other classes differ; 0x30-byte records unchanged). +0x28 and +0x148 are proved in the playerbc / utility2 fragments.",
+                 "points": [], "slots": [["0x28", "0x28"], ["0xb0", "0xb8"], ["0x148", "0x150"]]}
+}}

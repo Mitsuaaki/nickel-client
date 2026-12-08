@@ -50,6 +50,12 @@ int main(){
  // Address translation: the reference build is the identity; 1.26.63.1 reproduces every verified point and data pair.
  {bool all=true;for(const auto& p:kPoints_1_26_63_1)all=all&&TranslateRva(kGameBuilds[1],p.from)==p.to;check(all,"every verified 1.26.63.1 code address translates exactly");}
  {bool all=true;for(const auto& p:kData_1_26_63_1)all=all&&TranslateRva(kGameBuilds[1],p.from)==p.to;check(all,"every 1.26.63.1 data address translates exactly");}
+ // 1.26.70.3 is recompiled: its table holds only the addresses ported by hand (tools/port_map.py), the rest give 0.
+ {bool all=true;for(const auto& p:kPoints_1_26_70_3)all=all&&TranslateRva(kGameBuilds[3],p.from)==p.to;check(all,"every ported 1.26.70.3 code address translates exactly");}
+ {bool all=true;for(const auto v:kUnported_1_26_70_3)all=all&&(!v||TranslateRva(kGameBuilds[3],v)==0u);check(all,"an address not ported to 1.26.70.3 translates to 0");}
+ {bool sorted=true;for(unsigned i=1;i<CountOf(kCode_1_26_70_3);++i)sorted=sorted&&kCode_1_26_70_3[i-1].rva<kCode_1_26_70_3[i].rva;check(sorted,"the 1.26.70.3 code bytes are sorted by address");}
+ {const int before=currentBuild;currentBuild=0;const bool reference=V70(0x6c0,0x6c8)==0x6c0;currentBuild=3;const bool recompiled=V70(0x6c0,0x6c8)==0x6c8;currentBuild=before;
+  check(reference&&recompiled,"V70 gives the reference value, or 1.26.70's in that build");}
  check(TranslateRva(kGameBuilds[1],0xf115f20u)==0xf115f00u&&TranslateRva(kGameBuilds[1],0x128c0f90u)==0x128c0f90u,"moved and unmoved data addresses");
  check(TranslateRva(kGameBuilds[0],0x376b010u)==0x376b010u&&TranslateRva(kGameBuilds[0],0x12345678u)==0x12345678u,"the reference build translates to itself");
  check(TranslateRva(kGameBuilds[1],0x128c0f98u)==0u,"a data address the profile does not know translates to 0");

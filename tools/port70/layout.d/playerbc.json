@@ -1,0 +1,12 @@
+{"classes": {
+ "Actor": {"note": "group playerbc. Container manager model shared_ptr: setter 0x2c7690 -> 0x337d930 and 3 readers, 'equal' instruction pairs; null live at +0x5e0 with no window open",
+           "points": [["0x5c8", "0x5e0"]], "slots": []},
+ "Item": {"note": "tag vector begin / end: live (wool, mutton, porkchop) and walkers 0x2cc4930 / 0x2cc4b40 -> 0x1975020 / 0x1975220; a tag grew from 0x30 to 0x38 bytes",
+          "points": [["0x1f8", "0x208"], ["0x200", "0x210"]], "slots": [["0x128", "0x120"]]},
+ "BlockSource": {"note": "vtable 0xf189a10 -> 0x1045f510 (live region), 66 -> 67 slots: slots 0..20 in place, one new slot after reference slot 20, the rest 8 higher (clip 0x32da2f0 -> 0x3fd0cb0, 1019 / 1019 instructions)",
+                 "points": [["0x3a", "0x3a"]], "slots": [["0x28", "0x28"], ["0x148", "0x150"], ["0x198", "0x1a0"]]},
+ "LevelChunk": {"note": "subchunk vector, 0x68 per subchunk in both: BlockSource slot 4 (0x32ce660 -> 0x3fc47f0) and live (24 subchunks at +0x228)",
+                "points": [["0x1c8", "0x228"], ["0x1d0", "0x230"]], "slots": []},
+ "GameMode": {"note": "0xf1a9e80 -> 0x10447940: slots 0..10 in place (start 323 / 323, continue 565 / 565 instructions, only fields of other objects differ)",
+              "points": [["0x24", "0x24"]], "slots": [["0x8", "0x8"], ["0x18", "0x18"], ["0x20", "0x20"], ["0x48", "0x48"]]}
+}}

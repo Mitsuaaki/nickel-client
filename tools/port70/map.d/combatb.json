@@ -1,0 +1,5 @@
+{
+ "comment": "group combatb (game_simulate, game_trajectory, game_bow_aimbot, game_pvp_bot). The only game address of these files, 0x2ceda40, is in the core fragment. Proofs: reports/port-1.26.70/combatb.md.",
+ "code": {},
+ "data": {}
+}

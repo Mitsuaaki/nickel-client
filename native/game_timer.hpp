@@ -5,6 +5,9 @@
 // - Enable stores the current rate; each tick stores it if not yet stored, then writes the chosen rate to both
 // timers; disable restores the stored rate to both.
 // Writes happen on the tick thread (disable takes effect on the next tick, or immediately when out of game).
+// 1.26.70: mc = *(client + 0x1e0), timers at mc + 0xf8 / + 0x100. The timer object is the same up to +0x20 (rate +0,
+// +8, scale +0xc, +0x10, +0x14: the game's two timer resets write them with the same instructions, MC 0xb84bc0 and
+// 0x599dbe0); it changed from +0x28 on (two time stamps removed).
 #pragma once
 #include "game_read.hpp"
 #include <atomic>
@@ -13,8 +16,9 @@
 namespace game {
 struct TimerShared{std::atomic<float> rate{20};std::atomic<bool> enabled{false};float saved=20;bool has=false;std::atomic<bool> fault{false};};
 inline TimerShared& Timer(){static auto* s=new TimerShared;return *s;}
-inline bool TimerClocks(uint64_t* simulation,uint64_t* render){Context c{};uint64_t mc{};return Client(&c)&&Read(c.client+0x1d0,&mc)&&mc&&Read(mc+0xe8,simulation)&&*simulation&&Read(mc+0xf0,render)&&*render;}
-inline void TimerSync(uint64_t a,uint64_t b){*(float*)(b+0x10)=*(float*)(a+0x10);*(float*)(b+8)=*(float*)(a+8);*(float*)(b+0x14)=*(float*)(a+0x14);}
+inline bool TimerClocks(uint64_t* simulation,uint64_t* render){Context c{};uint64_t mc{};return Client(&c)&&Read(c.client+F_CLIENT(0x1d0),&mc)&&mc&&Read(mc+V70(0xe8,0xf8),simulation)&&*simulation&&Read(mc+V70(0xf0,0x100),render)&&*render;}
+inline void TimerSync(uint64_t a,uint64_t b){
+ *(float*)(b+0x10)=*(float*)(a+0x10);*(float*)(b+8)=*(float*)(a+8);*(float*)(b+0x14)=*(float*)(a+0x14);}
 inline void(*utilityLog)(const char*)=nullptr;
 inline void TimerWork(){auto& t=Timer();uint64_t a{},b{};if(!TimerClocks(&a,&b)){static bool told=false;if(t.enabled&&!told&&utilityLog){told=true;utilityLog("Timer: game clocks not found");}return;}
  {static bool told=false;if(t.enabled&&!told&&utilityLog){told=true;char line[160];snprintf(line,sizeof(line),"Timer: clocks found, simulation %.2f tps, render %.2f tps, wanted %.2f",*(float*)a,*(float*)b,(float)t.rate);utilityLog(line);}}

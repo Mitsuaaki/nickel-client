@@ -29,17 +29,17 @@ inline AutoAnchorShared& AutoAnchor(){static auto* s=new AutoAnchorShared;return
 // Block of the local region at a cell.
 inline uint64_t AnchorBlock(const Context& c,const int32_t* pos){const uint64_t region=ActorRegion(c);return region?RegionBlock(c,region,pos):0;}
 inline bool AnchorIs(const Context& c,const int32_t* pos){uint64_t legacy{};char name[96]{};const uint64_t block=AnchorBlock(c,pos);
- return block&&Read(block+0x68,&legacy)&&legacy&&Text(legacy+0xe8,name,sizeof(name))&&strstr(name,"respawn_anchor");}
-// respawn_anchor_charge of the block's states; false when the state is missing.
+ return block&&Read(block+0x68,&legacy)&&legacy&&Text(legacy+F_BLOCKLEGACY(0xe8),name,sizeof(name))&&strstr(name,"respawn_anchor");}
+// respawn_anchor_charge of the block's states (CompoundTag at block+0xf0; 1.26.70: +0xf8); false when the state is missing.
 inline bool AnchorCharge(const Context& c,const int32_t* pos,int32_t* charge){const uint64_t block=AnchorBlock(c,pos);if(!block)return false;
- const uint64_t states=SusTag(c,block+0xf0,"states",10);const uint64_t tag=states?SusTag(c,states,"respawn_anchor_charge",3):0;return tag&&Read(tag+8,charge);}
+ const uint64_t states=SusTag(c,block+F_BLOCK(0xf0),"states",10);const uint64_t tag=states?SusTag(c,states,"respawn_anchor_charge",3):0;return tag&&Read(tag+8,charge);}
 inline bool AnchorCharged(const Context& c,const int32_t* pos){int32_t charge{};return AnchorIs(c,pos)&&AnchorCharge(c,pos,&charge)&&charge>0;}
 
 // Use the held item on a block face (game transaction type 0), as the original's use-on-block helper.
 inline void ActionUseOnBlock(const Context& c,uintptr_t actor,const int32_t* pos,uint8_t face){int32_t* sel=ActionSelected(actor);float me[3]{};if(!sel||!ActionPosition(actor,me))return;
  static const float n[6][3]={{0,-1,0},{0,1,0},{0,0,-1},{0,0,1},{-1,0,0},{1,0,0}};static std::mt19937 rng{std::random_device{}()};float rel[3]{};
  for(int k=0;k<3;++k){const float v=face<6?n[face][k]:0.0f;const float r=(float)(rng()>>8)*5.9604645e-08f*0.4f-0.2f;rel[k]=v*0.5f+0.5f+(1.0f-std::fabs(v))*r;}
- const uint64_t stack=ActionHeld(c,actor);int32_t runtime{};if(const uint64_t block=AnchorBlock(c,pos))Read(block+0x114,&runtime);
+ const uint64_t stack=ActionHeld(c,actor);int32_t runtime{};if(const uint64_t block=AnchorBlock(c,pos))Read(block+F_BLOCK(0x114),&runtime);
  uint8_t* t=NewUseTransaction(c,stack);*(int32_t*)(t+0x68)=0;memcpy(t+0x70,pos,12);*(int32_t*)(t+0x7c)=runtime;*(int32_t*)(t+0x84)=*sel;*(uint8_t*)(t+0x88)=0;*(uint8_t*)(t+0x80)=face;
  memcpy(t+0xf0,me,12);memcpy(t+0xfc,rel,12);SendUseTransaction(c,actor,t);}
 inline ActionStep StepUseOnBlock(std::array<int32_t,3> pos,uint8_t face){return [pos,face](ActionCtx& x){ActionSilentBegin(x);if(x.silent!=1)ActionSwing(*x.c,x.actor,3);

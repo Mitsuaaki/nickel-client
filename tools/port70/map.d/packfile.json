@@ -1,0 +1,8 @@
+{
+ "comment": "group packfile (menu.cpp ReadPackFileWork: a file of the active resource packs). Proofs: reports/port-1.26.70/packfile.md.",
+ "code": {
+  "0x17c2840": "0x19d9ee0",
+  "0x1158f0": "0xdd8460"
+ },
+ "data": {}
+}

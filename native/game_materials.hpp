@@ -7,6 +7,7 @@
 // - Sky.material.bin: the file on disk is patched once (8 entries without uniforms followed by "worldPos"); the blob
 // read by the game is replaced if it matches the file on disk (state 1) or if Override Pack Sky is on (state 2);
 // otherwise state 3; incomplete patch: state 4.
+// 1.26.70: same constructor (identical code); both material files keep their size and layout (8 entries each match).
 #pragma once
 #include "game_read.hpp"
 #include <MinHook.h>

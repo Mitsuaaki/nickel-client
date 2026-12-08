@@ -9,6 +9,7 @@
 //   -> switch to the slot (cancelled when outside the hotbar, min(size, 9)) -> [wait Switch Delay, only without
 //   Silent Use] -> use the held item. After the last shot: switch back to the original slot.
 // - When the sequence ends (finished or cancelled) the module turns itself off. Disabling cancels the sequence.
+// 1.26.70: nothing of this file moved (stack +0x10 / +0x22, compound size at +0x10: std::map behind the vtable).
 #pragma once
 #include "game_actions.hpp"
 #include "game_sus.hpp"

@@ -12,6 +12,11 @@
 // per chunk for the full-screen map (at most 16384 chunks, trimmed to 14336). The weak reference at A+0x1f0
 // is not locked; hook #251 accepts any thread (queued under lock). Everything runs under SEH: on the first
 // fault terrain reading is disabled until the game restarts.
+// 1.26.70 (reports/port-1.26.70/core.md, leftovers.md): both hooks are ported (level tick, subchunk set-block). BlockLegacy
+// no longer holds the map colour (its getMapColor, vtable +0x408, returns zero; the 16 bytes at +0x168 are gone): every
+// block has a map colour component instead, read in BlockColor the way the game's map item reads it. The rest of the path:
+// chunk getter at region vtable +0x150, subchunks [chunk+0x228, +0x230), name at legacy+0xf0, and the palette / words
+// getters return {data, count} instead of {count, data} (Span70, game_events.hpp).
 #pragma once
 #include "game_render.hpp"
 #include "game_visual_entities.hpp"
@@ -41,15 +46,24 @@ struct MapState{ULONGLONG loading=0;uint64_t level=0,tick=0;int n=-1,cells=0,cap
  std::unordered_map<uint64_t,MapChunk> tracked;std::unordered_map<uint64_t,MapColumns> columns;std::unordered_map<uint64_t,uint16_t> blockIndex;
  std::vector<std::pair<uint32_t,uint8_t>> palette;std::vector<uint64_t> cellKey;std::vector<uint8_t> cellValid;};
 
-inline uint64_t PaletteSize(const Context& context,uint64_t storage){if(!storage)return 0;const uint64_t get=Virtual(context,storage,0xa8);if(!get)return 0;uint64_t out[2]{};reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(get)(storage,out);return out[0];}
+inline uint64_t PaletteSize(const Context& context,uint64_t storage){if(!storage)return 0;const uint64_t get=Virtual(context,storage,0xa8);if(!get)return 0;uint64_t out[2]{};reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(get)(storage,out);Span70(out);return out[0];}
 // Colour index of a block (0 = transparent), cached by block address.
 inline uint16_t BlockColor(MapState& state,uint64_t block){
  auto found=state.blockIndex.find(block);if(found!=state.blockIndex.end())return found->second;uint16_t index=0;uint64_t legacy{};char name[40]{};
  if(block&&Read(block+0x68,&legacy)&&legacy&&state.palette.size()<65535){
-  const bool named=Text(legacy+0xe8,name,sizeof(name));
+  const bool named=Text(legacy+F_BLOCKLEGACY(0xe8),name,sizeof(name));
   if(named&&!strcmp(name,"minecraft:air")){}
   else if(named&&(!strcmp(name,"minecraft:water")||!strcmp(name,"minecraft:flowing_water"))){index=(uint16_t)state.palette.size();state.palette.push_back({0xFFFF4040u,(uint8_t)1});}
-  else{float c[4];if(Floats(legacy+0x168,c,4)&&c[3]>0){auto channel=[](float v){return (uint32_t)std::clamp((int)(v*255+.5f),0,255);};index=(uint16_t)state.palette.size();state.palette.push_back({0xFF000000u|(channel(c[2])<<16)|(channel(c[1])<<8)|channel(c[0]),(uint8_t)0});}}}
+  else{float c[4];bool got=false;if(!Unported70())got=Floats(legacy+0x168,c,4);
+   else{   // 1.26.70: what the map item does (MC 0x1ae2115..0x1ae2159, same instructions in 1.26.70): the block's map colour component {float rgba, +0x10 tint method} from the game's getter (block -> component or null), rgb times the tint method's colour (table getter, then its vtable +8 (out, region, position))
+    const uint32_t find=Rva(0x31664b0),tints=Rva(0x5d3de60);uint64_t part=0,owner{},where{};uint8_t tint=0;float at[3];Context context{};
+    if(find&&Local(&context))part=reinterpret_cast<uint64_t(*)(uint64_t)>(context.base+find)(block);got=part&&Floats(part,c,4);
+    // shortcut: the tint (grass, foliage: biome colours) is taken once per block, at the player's position; read it per column if biome borders must show
+    if(got&&tints&&Read(part+0x10,&tint)&&tint&&Read(context.actor+0x1f0,&owner)&&owner&&Read(context.actor+F_ACTOR(0x240),&where)&&where&&Floats(where,at,3)){
+     const uint64_t regionOf=Virtual(context,owner,0x68),region=regionOf?reinterpret_cast<uint64_t(*)(uint64_t)>(regionOf)(owner):0,method=region?reinterpret_cast<uint64_t(*)(uint8_t)>(context.base+tints)(tint):0,colorOf=Virtual(context,method,8);
+     int position[3]={(int)std::floor(at[0]),(int)std::floor(at[1]),(int)std::floor(at[2])};alignas(16) float t[4]{};
+     if(colorOf){reinterpret_cast<void*(*)(uint64_t,float*,uint64_t,int*)>(colorOf)(method,t,region,position);if(std::isfinite(t[0]+t[1]+t[2]))for(int i=0;i<3;++i)c[i]*=t[i];}}}   // the biome tints return alpha 0: the component's alpha is kept
+   if(got&&c[3]>0){auto channel=[](float v){return (uint32_t)std::clamp((int)(v*255+.5f),0,255);};index=(uint16_t)state.palette.size();state.palette.push_back({0xFF000000u|(channel(c[2])<<16)|(channel(c[1])<<8)|channel(c[0]),(uint8_t)0});}}}
  state.blockIndex.emplace(block,index);return index;
 }
 inline bool MapCopy(uint64_t from,void* to,size_t bytes){__try{memcpy(to,(const void*)from,bytes);return true;}__except(EXCEPTION_EXECUTE_HANDLER){return false;}}
@@ -58,12 +72,12 @@ inline bool MapCopy(uint64_t from,void* to,size_t bytes){__try{memcpy(to,(const 
 inline void ReadMapSub(const Context& context,MapState& state,MapSub& sub,uint64_t address){
  sub.column.fill(MapColumn{});sub.layer0=sub.layer1=sub.size0=sub.size1=0;if(!Read(address+0x30,&sub.layer0)||!Read(address+0x38,&sub.layer1))return;
  sub.size1=PaletteSize(context,sub.layer1);const uint64_t storage=sub.layer0;if(!storage)return;const uint64_t palette=Virtual(context,storage,0xa8),bitsOf=Virtual(context,storage,0xa0),wordsOf=Virtual(context,storage,0x90);if(!palette||!bitsOf||!wordsOf)return;
- uint64_t out[2]{};reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(palette)(storage,out);sub.size0=out[0];if(!out[0]||!out[1])return;const uint32_t entries=(uint32_t)std::min<uint64_t>(out[0],4096);
+ uint64_t out[2]{};reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(palette)(storage,out);Span70(out);sub.size0=out[0];if(!out[0]||!out[1])return;const uint32_t entries=(uint32_t)std::min<uint64_t>(out[0],4096);
  static uint16_t index[4096];static uint64_t blocks[4096];if(!MapCopy(out[1],blocks,8ull*entries))return;bool any=false;for(uint32_t i=0;i<entries;++i){index[i]=blocks[i]?BlockColor(state,blocks[i]):0;any=any||index[i];}if(!any)return;
  auto water=[&](uint16_t color){return state.palette[color].second!=0;};
  const int bits=reinterpret_cast<int(*)(uint64_t)>(bitsOf)(storage);
  if(bits<=0){const uint16_t color=index[0];if(!color)return;for(auto& column:sub.column)column={color,(uint8_t)15,(uint8_t)(water(color)?16:0)};return;}if(bits>32)return;
- uint64_t words[2]{};reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(wordsOf)(storage,words);if(!words[0]||!words[1])return;const uint32_t per=32/bits,mask=bits==32?0xffffffffu:((1u<<bits)-1);
+ uint64_t words[2]{};reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(wordsOf)(storage,words);Span70(words);if(!words[0]||!words[1])return;const uint32_t per=32/bits,mask=bits==32?0xffffffffu:((1u<<bits)-1);
  static uint32_t packed[4096];const uint32_t count=(uint32_t)std::min<uint64_t>(words[0],4096);if(!MapCopy(words[1],packed,4ull*count))return;
  auto at=[&](uint32_t i)->uint16_t{const uint32_t word=i/per;if(word>=count)return 0;const uint32_t pick=(packed[word]>>((i%per)*bits))&mask;return pick<entries?index[pick]:0;};
  for(uint32_t c=0;c<256;++c){int y=15;uint16_t color=0;for(;y>=0;--y){color=at(c*16+(uint32_t)y);if(color)break;}if(!color)continue;uint8_t depth=0;
@@ -97,7 +111,7 @@ inline void MapWork(void* levelPointer){
  uint64_t owner{},region{},where{};uintptr_t storage{},element{};int32_t dimension{};int16_t lowest{};float feet[3],lift{};
  if(!Read(context.actor+0x1f0,&owner)||!owner)return;const uint64_t regionOf=Virtual(context,owner,0x68);if(!regionOf)return;region=reinterpret_cast<uint64_t(*)(uint64_t)>(regionOf)(owner);if(!region)return;
  if(!Storage(context.registry,0xaf993816u,&storage)||!InStorage(storage,context.entity,4,&element)||!Read(element,&dimension)||!Read(region+0x3a,&lowest))return;
- if(!Read(context.actor+0x240,&where)||!where||!Floats(where,feet,3))return;if(Element(context.registry,context.entity,"OffsetsComponent",0x44,&element)&&Floats(element,&lift,1))feet[1]-=lift;
+ if(!Read(context.actor+F_ACTOR(0x240),&where)||!where||!Floats(where,feet,3))return;if(Element(context.registry,context.entity,"OffsetsComponent",0x44,&element)&&Floats(element,&lift,1))feet[1]-=lift;
  const int bx=(int)std::floor(feet[0]),by=(int)std::floor(feet[1]),bz=(int)std::floor(feet[2]),minimumY=lowest;const bool shading=shared.shading!=0;
  const float reach=shared.rotate?shared.zoom*1.41421356f:(float)shared.zoom;const int n=std::clamp((int)std::ceil(reach/16)+1,2,60),cells=2*n+1;
  if(n!=state.n){state.n=n;state.cells=cells;state.offsets.clear();for(int dx=-n;dx<=n;++dx)for(int dz=-n;dz<=n;++dz)state.offsets.push_back({dx,dz});
@@ -107,9 +121,9 @@ inline void MapWork(void* levelPointer){
  const int cap=dimension==1?std::max(0,(by-minimumY)>>4):-1;if(cap!=state.cap){state.cap=cap;for(auto& entry:state.tracked)if(entry.second.read)compose.insert(entry.first);}
  if((int)shading!=state.shading){state.shading=shading;std::fill(state.cellValid.begin(),state.cellValid.end(),(uint8_t)0);}
  double budget=1.0;LARGE_INTEGER frequency{},start{};QueryPerformanceFrequency(&frequency);QueryPerformanceCounter(&start);auto late=[&]{LARGE_INTEGER now{};QueryPerformanceCounter(&now);return (now.QuadPart-start.QuadPart)*1000.0/frequency.QuadPart>budget;};
- const uint64_t chunkAt=Virtual(context,region,0x148);if(!chunkAt)return;++state.tick;std::vector<uint64_t> visible;visible.reserve(state.offsets.size());
+ const uint64_t chunkAt=Virtual(context,region,VT_BLOCKSOURCE(0x148));if(!chunkAt)return;++state.tick;std::vector<uint64_t> visible;visible.reserve(state.offsets.size());
  for(auto& offset:state.offsets){int position[2]={(bx>>4)+offset.first,(bz>>4)+offset.second};const uint64_t chunk=reinterpret_cast<uint64_t(*)(uint64_t,int*)>(chunkAt)(region,position);if(!chunk)continue;
-  uint64_t begin{},end{};if(!Read(chunk+0x1c8,&begin)||!Read(chunk+0x1d0,&end)||end<begin)continue;const uint32_t count=(uint32_t)std::min<uint64_t>((end-begin)/0x68,64);const uint64_t key=ChunkKey(position[0],position[1]);MapChunk& record=state.tracked[key];
+  uint64_t begin{},end{};if(!Read(chunk+F_LEVELCHUNK(0x1c8),&begin)||!Read(chunk+F_LEVELCHUNK(0x1d0),&end)||end<begin)continue;const uint32_t count=(uint32_t)std::min<uint64_t>((end-begin)/0x68,64);const uint64_t key=ChunkKey(position[0],position[1]);MapChunk& record=state.tracked[key];
   if(record.chunk!=chunk||record.begin!=begin||record.count!=count){record.chunk=chunk;record.begin=begin;record.count=count;record.read=false;record.subs.assign(count,MapSub{});}record.seen=state.tick;visible.push_back(key);}
  for(auto it=state.tracked.begin();it!=state.tracked.end();){if(it->second.seen==state.tick){++it;continue;}const uint64_t key=it->first;if(state.columns.erase(key)){shade.insert(key);shade.insert(ChunkKey((int)(key>>32),(int)(uint32_t)key+1));}it=state.tracked.erase(it);}
  for(uint64_t key:visible)if(!state.tracked[key].read){budget=4.0;break;}   // 4 ms while visible chunks are still unread (first load, teleport), else 1 ms

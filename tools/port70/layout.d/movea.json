@@ -1,0 +1,8 @@
+{"classes": {
+ "Client": {"note": "group movea. ClientInstance vtable 0xf2ba330 -> 0x105b31b0: reference slots 239..246 are new slots 213..220 one to one (same shapes); +0x798 (top screen name, calls the scene stack's +0x160 in both; its twin +0x7a0 calls +0x168 in both)",
+            "points": [], "slots": [["0x798", "0x6c8"]]},
+ "Item": {"note": "group movea. 0xf101e80 -> 0x103dd390: slot 19 (+0x98) matched 1.0 and calls slot 25 (+0xc8, the food component getter) in both; +0xa8 lies between them, before the removed slot 31",
+          "points": [], "slots": [["0xa8", "0xa8"]]},
+ "BlockSource": {"note": "group movea. 0xf189a10 -> 0x1045f510: slot 5 (+0x28, the extra block layer) is the same function in both (0x32ce790 -> 0x3fc4930, only BlockLegacy +0xe0 -> +0xe8 differs); it lies before the slot inserted at +0xb0",
+                 "points": [], "slots": [["0x28", "0x28"]]}
+}}

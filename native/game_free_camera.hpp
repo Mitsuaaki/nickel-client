@@ -51,12 +51,12 @@ inline void ConfigureFreeCamera(bool enabled,const nickel::visual::CameraSetting
 
 // ---- Camera (CameraSetupEvent, hook #234, runs before the game)
 // Query on the local player's registry: storages 0x4f6047c7 (0x120-byte element: quaternion +0x30, position
-// +0x40) and 0x119e772b (marker).
+// +0x40; 1.26.70: 0x128-byte element, quaternion +0x38, position +0x48) and 0x119e772b (marker).
 inline int FreeCameraComponents(const Context& context,uintptr_t* cameras,int capacity){
  uintptr_t storage{},tag{};uint64_t begin{},end{};
  if(!Storage(context.registry,0x4f6047c7u,&storage)||!Storage(context.registry,0x119e772bu,&tag)||!Read(storage+0x20,&begin)||!Read(storage+0x28,&end)||end<begin||(end-begin)%4||(end-begin)>4*65536)return 0;
  int count=0;for(uint64_t at=begin;at<end&&count<capacity;at+=4){uint32_t entity{},packed{};uintptr_t element{};if(!Read(at,&entity))break;
-  if(entity>=0xfffc0000u||!Packed(tag,entity,&packed)||!InStorage(storage,entity,0x120,&element))continue;cameras[count++]=element;}
+  if(entity>=0xfffc0000u||!Packed(tag,entity,&packed)||!InStorage(storage,entity,V70(0x120,0x128),&element))continue;cameras[count++]=element;}
  return count;
 }
 inline void FreeCameraSetupWork(){
@@ -65,7 +65,8 @@ inline void FreeCameraSetupWork(){
  uintptr_t cameras[64]{};const int count=FreeCameraComponents(context,cameras,64);if(!count)return;
  // Walk the view from the end and initialise from the first camera found.
  const uintptr_t first=cameras[count-1];std::array<float,4> initial{};float position[3];
- if(!Floats(first+0x30,initial.data(),4)||!Floats(first+0x40,position,3))return;
+ const uint32_t quat=V70(0x30,0x38),spot=V70(0x40,0x48);   // quaternion, then position (7 floats in a row)
+ if(!Floats(first+quat,initial.data(),4)||!Floats(first+spot,position,3))return;
  // Yaw/pitch come from the analytic inverse of the quaternion formula used when writing (round-trip tested).
  float yaw{},pitch{};if(!nickel::visual::camera_angles(initial,&yaw,&pitch))return;
  nickel::visual::CameraVector shown{};std::array<float,4> rotation{};
@@ -76,7 +77,7 @@ inline void FreeCameraSetupWork(){
   shown=shared.camera.position;rotation=nickel::visual::camera_quaternion(shared.camera.yaw,shared.camera.pitch);}
  // No lock is held while writing into the game; every destination is re-read (finite values) before writing.
  const float output[3]={shown.x,shown.y,shown.z};
- for(int i=count-1;i>=0;--i){float old[7];if(!Floats(cameras[i]+0x30,old,7))continue;memcpy((void*)(cameras[i]+0x30),rotation.data(),16);memcpy((void*)(cameras[i]+0x40),output,12);}
+ for(int i=count-1;i>=0;--i){float old[7];if(!Floats(cameras[i]+quat,old,7))continue;memcpy((void*)(cameras[i]+quat),rotation.data(),16);memcpy((void*)(cameras[i]+spot),output,12);}
  InterlockedExchange(&FreeCameraState().seen,1);
 }
 inline void FreeCameraSetupGuarded(){__try{FreeCameraSetupWork();}__except(EXCEPTION_EXECUTE_HANDLER){FreeCameraFault();}}

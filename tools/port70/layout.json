@@ -1,0 +1,7 @@
+{
+ "comment": "Classes whose layout Nickel reads, for tools/port70/layout.py. vt = vtable RVA in 1.26.70, ref = in the reference build. points = [old, new] pairs checked by hand (live memory or disassembly) added to the votes; slots = [old, new] vtable offsets checked by hand.",
+ "classes": {
+  "Actor": {"vt": "0x10428d40", "ref": "0xf2dff10", "points": [["0x250", "0x258"]], "slots": []},
+  "Client": {"vt": "0x105b31b0", "ref": "0xf2ba330", "points": [], "slots": [["0x910", "0x840"], ["0x2f0", "0x248"], ["0x560", "0x4a0"], ["0x5c0", "0x500"], ["0x5c8", "0x508"], ["0x5f0", "0x530"], ["0xaf0", "0x9d0"], ["0xf0", "0x68"], ["0x370", "0x2c8"], ["0x9e8", "0x918"]]}
+ }
+}

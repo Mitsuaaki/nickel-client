@@ -24,7 +24,9 @@ public sealed class MinecraftConnection : IDisposable
   var processes=Process.GetProcessesByName("Minecraft.Windows");
   // With several instances running, NICKEL_TARGET_PID selects the target process.
   if(int.TryParse(Environment.GetEnvironmentVariable("NICKEL_TARGET_PID"),out var targetPid)&&targetPid>0)
-  {var kept=processes.Where(p=>p.Id==targetPid).ToArray();foreach(var other in processes)if(!kept.Contains(other))other.Dispose();processes=kept;}
+  {var kept=processes.Where(p=>p.Id==targetPid).ToArray();foreach(var other in processes)if(!kept.Contains(other))other.Dispose();processes=kept;
+   // NICKEL_TEST_PROCESS=1: the target may be a renamed copy of the game (GameBuilds.IsGameImage)
+   if(kept.Length==0&&!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NICKEL_TEST_PROCESS")))try{processes=new[]{Process.GetProcessById(targetPid)};}catch(ArgumentException){}}
   // With several Minecraft instances open and no NICKEL_TARGET_PID, the only one without a manually mapped client
   // (large private executable regions) is taken, when there is exactly one; otherwise the player closes the extra
   // instances. A single instance is used whatever else is loaded in it.

@@ -3,7 +3,7 @@
 //   "cobweb") in the hotbar, no sequence of this module running and Delay elapsed since the last one.
 // - Targets: every actor accepted by the common combat filter (Players Only, Anti Bot, Teams, local player skipped)
 //   whose box centre is within Range of the player. The closest one whose feet cell can take a web wins.
-// - Feet cell: the block cell under the centre of the target's box *(actor+0x248), at its lowest y. It must not
+// - Feet cell: the block cell under the centre of the target's box *(actor+0x248; 1.26.70: +0x250), at its lowest y. It must not
 //   already hold a web and must be placeable (AbrFind: replaceable, outside the local player's box, a solid neighbour
 //   whose click point is within the game's reach). Double Web adds the cell above when it is placeable too.
 // - Sequence (Ghost Place = silent switching, 1000 ms limit): find the web, use it on the neighbour face of each
@@ -28,7 +28,7 @@ inline AutoWebShared& AutoWeb(){static auto* s=new AutoWebShared;return *s;}
 
 inline bool AutoWebItem(uint64_t stack){return ActionNameIs(stack,"web")||ActionNameIs(stack,"cobweb");}
 inline bool AutoWebIsWeb(const Context& c,const int32_t* pos){uint64_t legacy{};char name[96]{};const uint64_t block=AnchorBlock(c,pos);
- return block&&Read(block+0x68,&legacy)&&legacy&&Text(legacy+0xe8,name,sizeof(name))&&strstr(name,"web");}
+ return block&&Read(block+0x68,&legacy)&&legacy&&Text(legacy+F_BLOCKLEGACY(0xe8),name,sizeof(name))&&strstr(name,"web");}
 // A cell that can take a web now: no web there yet, and a face to click within reach.
 inline bool AutoWebCell(const Context& c,const int32_t* pos,float reach,AbrPlace* out){return !AutoWebIsWeb(c,pos)&&AbrFind(c,c.actor,pos,reach,out);}
 
@@ -39,7 +39,7 @@ inline void AutoWebWork(){auto& s=AutoWeb();if(s.resetPending.exchange(false)){A
  float me[3]{};if(!ActionPosition(c.actor,me))return;const float reach=AbrReach(c,c.actor);if(!(reach>0.f))return;
  const float range=s.range.load();const bool playersOnly=s.playersOnly.load(),two=s.doubleWeb.load();
  float bestD=range*range;bool found=false;AbrPlace first{},second{};bool hasSecond=false;
- HitboxEachActor(c,[&](uintptr_t actor){if(!CombatTargetValid(c,actor,playersOnly))return;uint64_t bb{};float b[6];if(!Read(actor+0x248,&bb)||!bb||!Floats(bb,b,6))return;
+ HitboxEachActor(c,[&](uintptr_t actor){if(!CombatTargetValid(c,actor,playersOnly))return;uint64_t bb{};float b[6];if(!Read(actor+F_ACTOR(0x248),&bb)||!bb||!Floats(bb,b,6))return;
   const float cx=(b[0]+b[3])*0.5f,cz=(b[2]+b[5])*0.5f,dx=cx-me[0],dy=b[1]-me[1],dz=cz-me[2];const float d=dx*dx+dy*dy+dz*dz;if(!(d<=bestD))return;
   const int32_t feet[3]={(int32_t)std::floor(cx),(int32_t)std::floor(b[1]+0.01f),(int32_t)std::floor(cz)};AbrPlace a{};if(!AutoWebCell(c,feet,reach,&a))return;
   bestD=d;found=true;first=a;hasSecond=false;

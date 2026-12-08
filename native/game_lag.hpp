@@ -16,6 +16,8 @@
 // (ReceivePacket), in order, after the outgoing resend. Connection packets are never held and clear both queues.
 // RakNet, NetherNet and the local server (singleplayer) connections are all in this vector, so packets are held with
 // every transport.
+// 1.26.70: the send function keeps its four arguments and its prologue (address in the map), the Client slot is 0x840 and the
+// connection vector is [network+0xe0, +0xe8); +0x199, +0x118, peer->vtable[1], packet+0xc / +0x28 are unchanged.
 #pragma once
 #include "game_packets.hpp"
 #include "game_visual_entities.hpp"
@@ -37,12 +39,12 @@ inline void(*lagLog)(const char*)=nullptr;
 inline bool LagNeverHold(int id){switch(id){case 0:case 1:case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 11:case 61:case 82:case 83:case 84:case 85:case 94:case 113:case 115:case 143:case 193:case 0x138:case 0x154:return true;}return false;}
 // Connection packets.
 inline bool LagConnectionPacket(int id){return (id<=0x3d&&((0x2000000000000822ull>>id)&1))||id==0x55;}
-inline uint64_t LagNetwork(const Context& c){const uint64_t get=Virtual0(c,c.client,0x910);uint64_t sender{},net{};uint8_t closed{};if(!get||!CallGetter(get,c.client,&sender)||!sender)return 0;
+inline uint64_t LagNetwork(const Context& c){const uint64_t get=Virtual0(c,c.client,VT_CLIENT(0x910));uint64_t sender{},net{};uint8_t closed{};if(!get||!CallGetter(get,c.client,&sender)||!sender)return 0;
  if(!Read(sender+0x28,&closed)||closed)return 0;return Read(sender+0x20,&net)?net:0;}
 inline void LagDropIncoming(LagShared& s){if(!s.incoming.empty()&&lagLog){static int told=0;if(told++<5){char line[96];wsprintfA(line,"Lag: %d held incoming packets dropped",(int)s.incoming.size());lagLog(line);}}for(auto& r:s.incoming)ReleasePacket(r.packet);s.incoming.clear();}
 // Server connection; a change clears the queues.
 inline uint64_t LagConnection(const Context& c,LagShared& s,uint64_t* peerOut){const uint64_t net=LagNetwork(c);uint64_t b{},e{},conn{},peer{};uint8_t closed{};
- if(!net||!Read(net+0xe8,&b)||!Read(net+0xf0,&e)||b==e||!Read(b,&conn)||!conn||!Read(conn+0x199,&closed)||closed||!Read(conn+0x118,&peer)||!peer)return 0;
+ if(!net||!Read(net+V70(0xe8,0xe0),&b)||!Read(net+V70(0xf0,0xe8),&e)||b==e||!Read(b,&conn)||!conn||!Read(conn+0x199,&closed)||closed||!Read(conn+0x118,&peer)||!peer)return 0;
  if(conn!=s.connection||peer!=s.peer){s.queue.clear();LagDropIncoming(s);s.connection=conn;s.peer=peer;}if(peerOut)*peerOut=peer;return conn;}
 // LagPacketEvent / LagPacketPassEvent listeners (Blink bit 1, Fake Lag bit 0).
 struct LagEvent{bool outgoing;int id;const char* data;size_t size;uint64_t packet;uint8_t mask;};
@@ -102,7 +104,7 @@ inline void BlinkEvent(LagEvent& ev){auto& b=Blink();if(!b.enabled)return;Contex
  if((!ev.outgoing&&LagConnectionPacket(ev.id))||!Local(&c)){b.hasReal=false;return;}
  if(!ev.outgoing){if(b.bothWays&&!LagConnectionPacket(ev.id))ev.mask|=2;return;}   // Bi-directional: every incoming packet is held too
  if(LagNeverHold(ev.id))return;
- if(!b.hasReal){uint64_t st{};if(Read(c.actor+0x240,&st)&&st){Read(st,&b.real[0]);Read(st+4,&b.real[1]);Read(st+8,&b.real[2]);b.hasReal=true;}}
+ if(!b.hasReal){uint64_t st{};if(Read(c.actor+F_ACTOR(0x240),&st)&&st){Read(st,&b.real[0]);Read(st+4,&b.real[1]);Read(st+8,&b.real[2]);b.hasReal=true;}}
  const int id=ev.id;const bool hold=b.movementOnly?(id==0x90||id==0x13):((id<=0x2c&&((0x100008080200ull>>id)&1))||id==0x8a||id==0x90);
  if(hold)ev.mask|=2;}
 inline void BlinkTick(){auto& b=Blink();if(!b.enabled)return;Context c{};if(!Local(&c)){b.hasReal=false;return;}
@@ -121,7 +123,7 @@ inline void FakeLagEvent(LagEvent& ev){auto& f=FakeLag();if(!f.enabled)return;Co
  const int id=ev.id;if(id==0x13||id==0x90||id==0x142||(id==0x73&&f.freezeMode))ev.mask|=1;}
 inline void FakeLagPass(const LagEvent& ev){auto& f=FakeLag();if(!f.enabled||!ev.outgoing)return;float p[3]{};if(LagAuthPosition(ev,p)){memcpy(f.real,p,12);f.hasReal=true;}}
 inline bool FakeLagTarget(FakeLagShared& f){VisualEntity list[64];const int n=ReadVisualEntities(list,64,f.range.load(),&f.teams);for(int i=0;i<n;++i)if(list[i].player&&!list[i].teammate)return true;return false;}   // nearest player within range
-inline bool FakeLagMoving(const Context& c){uint64_t st{};float p[6]{};if(!Read(c.actor+0x240,&st)||!st)return false;for(int i=0;i<6;++i)Read(st+i*4,&p[i]);
+inline bool FakeLagMoving(const Context& c){uint64_t st{};float p[6]{};if(!Read(c.actor+F_ACTOR(0x240),&st)||!st)return false;for(int i=0;i<6;++i)Read(st+i*4,&p[i]);
  return 0.0004f<(p[0]-p[3])*(p[0]-p[3])+(p[2]-p[5])*(p[2]-p[5]);}
 inline void FakeLagTick(){auto& f=FakeLag();if(!f.enabled)return;Context c{};if(!Local(&c)){FakeLagReset(f);return;}
  const double sinceFreeze=(double)(LagNs()-f.freezeAt)/1e6;

@@ -12,6 +12,8 @@
 // - Chunk: sum; natural structure (one category >= 16) in the chunk OR one of its 4 neighbours.
 // - Score; a newly flagged chunk prints "Sus chunk at X: {0} Z: {1} ({2})" through MC 0x6da9820,
 // prefixed with "§7[§dNickel§7]".
+// 1.26.70: getChunk is region vtable +0x150, subchunks [chunk+0x228,+0x230), name at legacy+0xf0, block tag at
+// block+0xf8, palette / words getters fill {data, count} (Span70); CompoundTag nodes, material bytes, the rest: unchanged.
 #pragma once
 #include "game_render.hpp"
 #include "game_visual_entities.hpp"
@@ -56,11 +58,11 @@ inline uint32_t SusClassify(const Context& context,const SusConfig& config,uint6
  static const Natural exact[]={{"minecraft:trial_spawner",0,true},{"minecraft:vault",0,true},{"minecraft:polished_tuff",0,false},{"minecraft:chiseled_tuff",0,false},{"minecraft:reinforced_deepslate",1,true},
   {"minecraft:web",2,false},{"minecraft:rail",2,false},{"minecraft:oak_fence",2,false},{"minecraft:dark_oak_fence",2,false},{"minecraft:end_portal_frame",3,true},{"minecraft:iron_bars",3,false},
   {"minecraft:mossy_cobblestone",4,false},{"minecraft:stonebrick",3,false},{"minecraft:stone_bricks",3,false},{"minecraft:mossy_stone_bricks",3,false},{"minecraft:cracked_stone_bricks",3,false},{"minecraft:chiseled_stone_bricks",3,false}};
- uint64_t legacy{};char raw[96]{};if(!block||!Read(block+0x68,&legacy)||!legacy||!Text(legacy+0xe8,raw,sizeof(raw)))return 0;const std::string name=raw;
+ uint64_t legacy{};char raw[96]{};if(!block||!Read(block+0x68,&legacy)||!legacy||!Text(legacy+F_BLOCKLEGACY(0xe8),raw,sizeof(raw)))return 0;const std::string name=raw;
  uint8_t material{},bits{};Read(legacy+0x28,&material);Read(legacy+0x29,&bits);const uint32_t solidity=material==0?0:((bits&0x17)==0x14?1:2);
  uint32_t flags=0;for(auto s:storage)if(name==s)flags|=1;if(name.size()>10&&name.size()>=11&&name.compare(name.size()-11,11,"shulker_box")==0)flags|=1;
  for(auto p:placed)if(name==p)flags|=2;
- if(name=="minecraft:deepslate"){const uint64_t states=SusTag(context,block+0xf0,"states",10);const uint64_t axis=states?SusTag(context,states,"pillar_axis",8):0;std::string value;
+ if(name=="minecraft:deepslate"){const uint64_t states=SusTag(context,block+F_BLOCK(0xf0),"states",10);const uint64_t axis=states?SusTag(context,states,"pillar_axis",8):0;std::string value;
   if(axis&&SusString(axis+8,&value)){if(value.size()==1){if(value[0]!='y')flags+=4;}else flags|=4;}}
  if(std::binary_search(config.types.begin(),config.types.end(),name))flags|=8;
  uint32_t code=0;bool natural=false;uint8_t category=0;bool strong=false;
@@ -76,15 +78,15 @@ inline uint32_t SusClassify(const Context& context,const SusConfig& config,uint6
  return code|flags|(solidity<<8);
 }
 inline uint32_t SusCode(const Context& context,SusState& state,uint64_t block){auto f=state.codes.find(block);if(f!=state.codes.end())return f->second;const uint32_t c=SusClassify(context,state.config,block);if(state.codes.size()<65536)state.codes.emplace(block,c);return c;}
-inline uint64_t SusPalette(const Context& context,uint64_t storage){if(!storage)return 0;const uint64_t get=Virtual(context,storage,0xa8);if(!get)return 0;uint64_t out[2]{};reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(get)(storage,out);return out[0];}
+inline uint64_t SusPalette(const Context& context,uint64_t storage){if(!storage)return 0;const uint64_t get=Virtual(context,storage,0xa8);if(!get)return 0;uint64_t out[2]{};reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(get)(storage,out);Span70(out);return out[0];}
 // Palette codes and the 4096 indices of layer 0.
 struct SusLayer{std::vector<uint32_t> codes;uint16_t index[4096];bool ok=false;};
 inline bool SusReadLayer(const Context& context,SusState& state,uint64_t storage,SusLayer& out){
  out.ok=false;out.codes.clear();if(!storage)return false;const uint64_t palette=Virtual(context,storage,0xa8),bitsOf=Virtual(context,storage,0xa0),wordsOf=Virtual(context,storage,0x90);if(!palette||!bitsOf||!wordsOf)return false;
- uint64_t p[2]{};reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(palette)(storage,p);if(!p[0]||!p[1])return false;const uint32_t entries=(uint32_t)std::min<uint64_t>(p[0],4096);out.codes.resize(entries);
+ uint64_t p[2]{};reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(palette)(storage,p);Span70(p);if(!p[0]||!p[1])return false;const uint32_t entries=(uint32_t)std::min<uint64_t>(p[0],4096);out.codes.resize(entries);
  for(uint32_t i=0;i<entries;++i){uint64_t block{};out.codes[i]=Read(p[1]+8ull*i,&block)?SusCode(context,state,block):0;}
  const int bits=reinterpret_cast<int(*)(uint64_t)>(bitsOf)(storage);if(bits<=0){memset(out.index,0,sizeof(out.index));out.ok=true;return true;}if(bits>32)return false;
- uint64_t words[2]{};reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(wordsOf)(storage,words);if(!words[0]||!words[1])return false;const uint32_t per=32/bits,mask=bits==32?0xffffffffu:((1u<<bits)-1);
+ uint64_t words[2]{};reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(wordsOf)(storage,words);Span70(words);if(!words[0]||!words[1])return false;const uint32_t per=32/bits,mask=bits==32?0xffffffffu:((1u<<bits)-1);
  for(uint32_t at=0;at<4096;++at){const uint32_t word=at/per;uint32_t value{};out.index[at]=0xffff;if(word>=words[0]||!Read(words[1]+4ull*word,&value))continue;const uint32_t pick=(value>>((at%per)*bits))&mask;out.index[at]=pick<entries?(uint16_t)pick:0xffff;}
  out.ok=true;return true;
 }
@@ -157,13 +159,13 @@ inline void SusWork(void* levelPointer){
  uint64_t owner{},region{},where{};uintptr_t element{};int16_t lowest{};float feet[3],lift{};
  if(!Read(context.actor+0x1f0,&owner)||!owner)return;const uint64_t regionOf=Virtual(context,owner,0x68);if(!regionOf)return;region=reinterpret_cast<uint64_t(*)(uint64_t)>(regionOf)(owner);if(!region||!Read(region+0x3a,&lowest))return;
  if(level!=state.level||region!=state.region||!state.configured||!(config==state.config)){state.level=level;state.region=region;state.config=config;state.configured=true;SusReset(state);}
- if(!Read(context.actor+0x240,&where)||!where||!Floats(where,feet,3))return;if(Element(context.registry,context.entity,"OffsetsComponent",0x44,&element)&&Floats(element,&lift,1))feet[1]-=lift;
+ if(!Read(context.actor+F_ACTOR(0x240),&where)||!where||!Floats(where,feet,3))return;if(Element(context.registry,context.entity,"OffsetsComponent",0x44,&element)&&Floats(element,&lift,1))feet[1]-=lift;
  const int bx=(int)std::floor(feet[0]),by=(int)std::floor(feet[1]),bz=(int)std::floor(feet[2]),minimumY=lowest;
  if(config.radius!=state.radius){state.radius=config.radius;state.offsets.clear();const int r=config.radius;for(int dx=-r;dx<=r;++dx)for(int dz=-r;dz<=r;++dz)if((unsigned)(dx*dx+dz*dz)<=(unsigned)(r*r))state.offsets.push_back({dx,dz});
   std::stable_sort(state.offsets.begin(),state.offsets.end(),[](const std::pair<int,int>& a,const std::pair<int,int>& b){return a.first*a.first+a.second*a.second<b.first*b.first+b.second*b.second;});}
- const uint64_t chunkAt=Virtual(context,region,0x148);if(!chunkAt)return;++state.tick;std::vector<uint64_t> visible;
+ const uint64_t chunkAt=Virtual(context,region,VT_BLOCKSOURCE(0x148));if(!chunkAt)return;++state.tick;std::vector<uint64_t> visible;
  for(auto& offset:state.offsets){int position[2]={(bx>>4)+offset.first,(bz>>4)+offset.second};const uint64_t chunk=reinterpret_cast<uint64_t(*)(uint64_t,int*)>(chunkAt)(region,position);if(!chunk)continue;
-  uint64_t begin{},end{};if(!Read(chunk+0x1c8,&begin)||!Read(chunk+0x1d0,&end)||end<begin)continue;const uint32_t count=(uint32_t)std::min<uint64_t>((end-begin)/0x68,64);const uint64_t key=SusKey(position[0],position[1]);SusChunk& record=state.tracked[key];
+  uint64_t begin{},end{};if(!Read(chunk+F_LEVELCHUNK(0x1c8),&begin)||!Read(chunk+F_LEVELCHUNK(0x1d0),&end)||end<begin)continue;const uint32_t count=(uint32_t)std::min<uint64_t>((end-begin)/0x68,64);const uint64_t key=SusKey(position[0],position[1]);SusChunk& record=state.tracked[key];
   if(record.chunk!=chunk||record.begin!=begin||record.count!=count){record.chunk=chunk;record.begin=begin;record.count=count;record.read=false;record.x=position[0];record.z=position[1];record.subs.assign(count,SusSub{});}record.seen=state.tick;visible.push_back(key);}
  for(auto it=state.tracked.begin();it!=state.tracked.end();){if(it->second.seen==state.tick)++it;else{state.agg.erase(it->first);it=state.tracked.erase(it);}}
  {std::vector<uint64_t> changed;{std::lock_guard<std::mutex> lock(shared.pendingGuard);changed.swap(shared.pending);}

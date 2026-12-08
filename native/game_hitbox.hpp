@@ -2,7 +2,7 @@
 // - Pick: whole-function hook on the entity pick (RVA 0x3d281b0, returns the HitResult through its first argument;
 //   arguments 5 and 6 are the ray start and end). After the game has filled the result, every actor that passes the
 //   common target filter (local player excluded, living, Players Only, Anti Bot, Teams) is tested: its box
-//   *(actor+0x248) grown by Width / 2 on x and z and Height / 2 on y is intersected with the ray (slab test, t in
+//   *(actor+0x248) (1.26.70: +0x250) grown by Width / 2 on x and z and Height / 2 on y is intersected with the ray (slab test, t in
 //   [0, 1]); the smallest entry t wins. The result is replaced by that actor when it holds no entity, or when the new
 //   point is closer to the ray start than the entity point already there. The written result is an entity hit
 //   (type 1): ray start, ray direction, weak entity reference, entity id, the actor's real box, and the hit point
@@ -69,10 +69,10 @@ inline void HitboxPickWork(uintptr_t hit,const float* start,const float* end){
  const float grow[3]={k.width*0.5f,k.height*0.5f,k.width*0.5f};
  auto grown=[&](const float* b,float* e){e[0]=b[0]-grow[0];e[1]=b[1]-grow[1];e[2]=b[2]-grow[2];e[3]=b[3]+grow[0];e[4]=b[4]+grow[1];e[5]=b[5]+grow[2];};
  uintptr_t best=0;float bestT=FLT_MAX;
- HitboxEachActor(c,[&](uintptr_t actor){if(!CombatTargetValid(c,actor,k.playersOnly,true,true,true))return;uint64_t bb{};float b[6],e[6],t{};if(!Read(actor+0x248,&bb)||!bb||!Floats(bb,b,6))return;
+ HitboxEachActor(c,[&](uintptr_t actor){if(!CombatTargetValid(c,actor,k.playersOnly,true,true,true))return;uint64_t bb{};float b[6],e[6],t{};if(!Read(actor+F_ACTOR(0x248),&bb)||!bb||!Floats(bb,b,6))return;
   grown(b,e);const float value=HitboxRay(e,start,end,&t)?t:FLT_MAX;if(value<bestT){bestT=value;best=actor;}});
  if(!best)return;
- uint64_t bb{};float b[6],e[6],t=0;if(!Read(best+0x248,&bb)||!bb||!Floats(bb,b,6))return;grown(b,e);HitboxRay(e,start,end,&t);
+ uint64_t bb{};float b[6],e[6],t=0;if(!Read(best+F_ACTOR(0x248),&bb)||!bb||!Floats(bb,b,6))return;grown(b,e);HitboxRay(e,start,end,&t);
  const float u=1.0f-t;const float p[3]={u*start[0]+t*end[0],u*start[1]+t*end[1],start[2]*u+end[2]*t};
  if(HitboxResultActor(hit)){float old[3];if(!Floats(hit+0x2c,old,3))return;const float nx=p[0]-start[0],ny=p[1]-start[1],nz=p[2]-start[2],ox=old[0]-start[0],oy=old[1]-start[1],oz=old[2]-start[2];
   if(!(std::sqrt(ny*ny+nx*nx+nz*nz)<std::sqrt(oz*oz+oy*oy+ox*ox)))return;}
@@ -102,6 +102,7 @@ inline bool HitboxWrite(uintptr_t hit,uintptr_t best,const float* b,const float*
 // Piercing is on, that jump is removed (6-byte nop, bytes verified first, put back when it is turned off), and a pick
 // result whose entity fails the target filter is cleared (kind 3) when the block under the crosshair is closer, so
 // only accepted entities are hit through blocks.
+// 1.26.70: the same two instructions are at 0xe62f16; only the jump distance differs (+0x2fd instead of +0x2ea).
 struct PiercingShared{std::atomic<bool> enabled{false},playersOnly{true};volatile long fault=0;};
 inline PiercingShared& Piercing(){static auto* s=new PiercingShared;return *s;}
 inline constexpr uint32_t kPiercingJump=0x4e0a73a;
@@ -110,11 +111,12 @@ inline const uint8_t kPiercingNop[6]={0x66,0x0f,0x1f,0x44,0x00,0x00};
 inline std::atomic<int> piercingPatched{-1};
 // Applies (true) or removes (false) the through-blocks patch. Returns false when the game code is not the expected one.
 inline bool PiercingPatch(bool on,void(*log)(const char*)){static int checked=0;uintptr_t base{};uint32_t size{};if(!Supported(&base,&size))return false;const uintptr_t at=base+Rva(kPiercingJump);
+ uint8_t context[10];memcpy(context,kPiercingContext,10);context[6]=(uint8_t)V70(0xea,0xfd);   // jbe displacement of the running build
  if(!checked){uint8_t now[10]{};bool readable=true;for(int i=0;i<10;++i)if(!Read(at-4+i,&now[i])){readable=false;break;}
-  const bool game=readable&&memcmp(now,kPiercingContext,10)==0;const bool patched=readable&&memcmp(now,kPiercingContext,4)==0&&memcmp(now+4,kPiercingNop,6)==0;
+  const bool game=readable&&memcmp(now,context,10)==0;const bool patched=readable&&memcmp(now,context,4)==0&&memcmp(now+4,kPiercingNop,6)==0;
   checked=game||patched?1:-1;if(checked<0&&log)log("Piercing: unexpected game code at the block/entity choice, through-blocks unavailable");}
  if(checked<0)return false;if(piercingPatched.load()==(int)on)return true;
- DWORD old{};if(!VirtualProtect((void*)at,6,PAGE_EXECUTE_READWRITE,&old))return false;memcpy((void*)at,on?kPiercingNop:kPiercingContext+4,6);DWORD unused{};VirtualProtect((void*)at,6,old,&unused);
+ DWORD old{};if(!VirtualProtect((void*)at,6,PAGE_EXECUTE_READWRITE,&old))return false;memcpy((void*)at,on?kPiercingNop:context+4,6);DWORD unused{};VirtualProtect((void*)at,6,old,&unused);
  FlushInstructionCache(GetCurrentProcess(),(void*)at,6);piercingPatched=(int)on;if(log)log(on?"Piercing: entities behind blocks can be picked":"Piercing: block/entity choice restored");return true;}
 // Actor of an entity hit result (weak reference holder at +0x38, entity id at +0x48), like CrosshairActor.
 inline uintptr_t HitResultActor(uintptr_t hit){uint64_t holder{},actor{};uint32_t entity{};uintptr_t owners{},slot{};
@@ -130,10 +132,10 @@ inline void PiercingWork(uintptr_t hit,const float* start,const float* end){auto
   return;}
  auto grown=[](const float* b,float* e){e[0]=b[0]-0.1f;e[1]=b[1]-0.1f;e[2]=b[2]-0.1f;e[3]=b[3]+0.1f;e[4]=b[4]+0.1f;e[5]=b[5]+0.1f;};
  uintptr_t best=0;float bestT=FLT_MAX;
- HitboxEachActor(c,[&](uintptr_t actor){if(!CombatTargetValid(c,actor,playersOnly,true,true,true))return;uint64_t bb{};float b[6],e[6],t{};if(!Read(actor+0x248,&bb)||!bb||!Floats(bb,b,6))return;
+ HitboxEachActor(c,[&](uintptr_t actor){if(!CombatTargetValid(c,actor,playersOnly,true,true,true))return;uint64_t bb{};float b[6],e[6],t{};if(!Read(actor+F_ACTOR(0x248),&bb)||!bb||!Floats(bb,b,6))return;
   grown(b,e);const float value=HitboxRay(e,start,end,&t)?t:FLT_MAX;if(value<bestT){bestT=value;best=actor;}});
  if(!best)return;
- uint64_t bb{};float b[6],e[6],t=0;if(!Read(best+0x248,&bb)||!bb||!Floats(bb,b,6))return;grown(b,e);HitboxRay(e,start,end,&t);
+ uint64_t bb{};float b[6],e[6],t=0;if(!Read(best+F_ACTOR(0x248),&bb)||!bb||!Floats(bb,b,6))return;grown(b,e);HitboxRay(e,start,end,&t);
  const float u=1.0f-t;const float p[3]={u*start[0]+t*end[0],u*start[1]+t*end[1],start[2]*u+end[2]*t};
  HitboxWrite(hit,best,b,p,start,end);}
 inline void HitboxPickGuarded(uintptr_t hit,const float* start,const float* end){auto& s=Hitbox();if(!s.fault){__try{HitboxPickWork(hit,start,end);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&s.fault,1);if(s.log)s.log("Hitbox: a fault was caught in the entity pick; Hitbox is disabled until the game restarts");}}
@@ -153,7 +155,7 @@ inline void HitboxLinesWork(const float* camera,std::vector<WorldLine>* out){
  const float grow[3]={k.width*0.5f,k.height*0.5f,k.width*0.5f},thickness=1.5f;
  HitboxEachActor(c,[&](uintptr_t actor){if(!CombatTargetValid(c,actor,k.playersOnly,true,true,true))return;
   uintptr_t registry{},element{};uint32_t entity{};uint64_t bb{};float pos[3],b[6],lift=0;if(!ActorEntity(actor,&registry,&entity)||!Element(registry,entity,"RenderPositionComponent",12,&element)||!Floats(element,pos,3))return;
-  if(Element(registry,entity,"OffsetsComponent",0x44,&element))Floats(element,&lift,1);if(!Read(actor+0x248,&bb)||!bb||!Floats(bb,b,6))return;
+  if(Element(registry,entity,"OffsetsComponent",0x44,&element))Floats(element,&lift,1);if(!Read(actor+F_ACTOR(0x248),&bb)||!bb||!Floats(bb,b,6))return;
   const float halfX=(b[3]-b[0])*0.5f,halfZ=(b[5]-b[2])*0.5f,y=pos[1]-lift;
   float lo[3]={pos[0]-halfX-grow[0],y-grow[1],pos[2]-halfZ-grow[2]},hi[3]={halfX+pos[0]+0.0f+grow[0],(b[4]-b[1])+y+0.0f+grow[1],halfZ+pos[2]+0.0f+grow[2]};
   const float cx=(lo[0]+hi[0])*0.5f-camera[0],cy=(lo[1]+hi[1])*0.5f-camera[1],cz=(lo[2]+hi[2])*0.5f-camera[2];float pad=std::sqrt(cz*cz+cy*cy+cx*cx)*thickness*0.001f;if(pad<=0.001f)pad=0.001f;

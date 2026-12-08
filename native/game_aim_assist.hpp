@@ -1,5 +1,6 @@
 // Aim Assist (Combat): turns the aim towards a chosen target each GameUpdate through the rotation manager.
-// - View: eye position interpolated by the frame fraction (game 0x2ceda40), rotation *(actor+0x250); without Silent
+// - View: eye position interpolated by the frame fraction (game 0x2ceda40), rotation *(actor+0x250) (1.26.70: +0x258);
+// without Silent
 // and without Free Look, the camera angles replace the actor rotation.
 // - Target: Single keeps the locked runtime id while it passes the filter and scores (FOV, or infinity with Increased
 // FOV While Locked), else picks again; Switch always picks. Pick: lowest score among the actors accepted by the common
@@ -16,6 +17,8 @@
 // - Request: relative {yaw, Vertical ? pitch : 0}, priority 1, mode 2 (Silent or Free Look), 1 (Lock On) or 0;
 // it stays wanted while the target lives, Hold Click and Weapons Only hold.
 // - Bypass: a PlayerAuthInputPacket (0x90) sent while the request is applied reports gamepad input (+0x98 = 3).
+// 1.26.70: timer chain client+0x1e0 -> +0xf8 (+0x1d0 / +0xe8 before), GuiData client+0x678 (+0x668), clip slot +0x1a0
+// (+0x198), sensitivity layer options+0xc88 (+0xc78); input mode 5 (gamepad and mouse) is new, 1 and 3 are unchanged.
 #pragma once
 #include "game_combat.hpp"
 #include "game_free_look.hpp"
@@ -40,15 +43,15 @@ inline float AimPercent(int v){return (float)v/100.0f;}
 
 struct AimView{float eye[3];float yaw,pitch,alpha;};
 // Frame fraction of the game timer, clamped to [0, 1]; 1 without a timer.
-inline float AimAlpha(const Context& c){uint64_t mc{},timer{};float a{};if(!Read(c.client+0x1d0,&mc)||!mc)return 1.0f;if(!Read(mc+0xe8,&timer)||!timer||!Read(timer+8,&a))return 1.0f;
+inline float AimAlpha(const Context& c){uint64_t mc{},timer{};float a{};if(!Read(c.client+F_CLIENT(0x1d0),&mc)||!mc)return 1.0f;if(!Read(mc+F_MINECRAFT(0xe8),&timer)||!timer||!Read(timer+8,&a))return 1.0f;
  if(a>1.0f)return 1.0f;if(0.0f>a)return 0.0f;return a;}
 // Box interpolated between the previous and current position (feet lowered by OffsetsComponent).
-inline bool AimBox(uintptr_t actor,float alpha,float* b){uint64_t st{},bb{};float s[6],size[6];if(!Read(actor+0x240,&st)||!st||!Floats(st,s,6)||!Read(actor+0x248,&bb)||!bb||!Floats(bb,size,6))return false;
+inline bool AimBox(uintptr_t actor,float alpha,float* b){uint64_t st{},bb{};float s[6],size[6];if(!Read(actor+F_ACTOR(0x240),&st)||!st||!Floats(st,s,6)||!Read(actor+F_ACTOR(0x248),&bb)||!bb||!Floats(bb,size,6))return false;
  const float r=1.0f-alpha;float y=s[4]*r+s[1]*alpha;uintptr_t registry{},off{};uint32_t entity{};float lift{};
  if(ActorEntity(actor,&registry,&entity)&&Element(registry,entity,"OffsetsComponent",0x44,&off)&&Read(off,&lift))y-=lift;
  const float x=s[3]*r+s[0]*alpha,z=s[5]*r+s[2]*alpha;const float hw=(size[3]-size[0])*0.5f,hd=(size[5]-size[2])*0.5f;
  b[0]=x-hw;b[1]=y;b[2]=z-hd;b[3]=hw+x+0.0f;b[4]=(size[4]-size[1])+y+0.0f;b[5]=hd+z+0.0f;return true;}
-inline bool AimVelocity(uintptr_t actor,float* v){uint64_t st{};return Read(actor+0x240,&st)&&st&&Floats(st+0x18,v,3);}
+inline bool AimVelocity(uintptr_t actor,float* v){uint64_t st{};return Read(actor+F_ACTOR(0x240),&st)&&st&&Floats(st+0x18,v,3);}
 // Living actor (ActorTypeComponent bit 0x100), as in the common filter.
 inline bool AimAlive(uintptr_t actor){uintptr_t registry{},element{};uint32_t entity{};int32_t type{};
  return ActorEntity(actor,&registry,&entity)&&Element(registry,entity,"ActorTypeComponent",4,&element)&&Read(element,&type)&&(type&0x100);}
@@ -64,8 +67,8 @@ inline bool AimPoint(const AimAssistConfig& k,const AimView& v,uintptr_t target,
 inline void AimAngles(const AimView& v,const float* p,float* yaw,float* pitch){const float dx=p[0]-v.eye[0],dy=p[1]-v.eye[1],dz=p[2]-v.eye[2];
  *pitch=atan2f(dy,hypotf(dx,dz))*-57.295780181884766f;*yaw=atan2f(-dx,dz)*57.295780181884766f;}
 // Line of sight from the player position to the point (BlockSource::clip, region->vtable[0x198]); true without a region.
-inline bool AimVisible(const Context& c,const float* point){const uint64_t region=ActorRegion(c);uint64_t st{};float from[3];if(!region||!Read(c.actor+0x240,&st)||!st||!Floats(st,from,3))return true;
- const uint64_t clipOf=Virtual0(c,region,0x198);if(!clipOf)return true;
+inline bool AimVisible(const Context& c,const float* point){const uint64_t region=ActorRegion(c);uint64_t st{};float from[3];if(!region||!Read(c.actor+F_ACTOR(0x240),&st)||!st||!Floats(st,from,3))return true;
+ const uint64_t clipOf=Virtual0(c,region,VT_BLOCKSOURCE(0x198));if(!clipOf)return true;
  using Clip=void*(*)(uint64_t,void*,const float*,const float*,bool,bool,int,bool,bool,uint64_t,const std::function<bool()>*,bool);static const std::function<bool()> accept=[]{return true;};
  const float dx=point[0]-from[0],dy=point[1]-from[1],dz=point[2]-from[2];const float span=sqrtf(dx*dx+dy*dy+dz*dz);alignas(16) uint8_t res[0x200]{};
  reinterpret_cast<Clip>(clipOf)(region,res,from,point,false,true,(int)span+1,false,false,c.actor,&accept,false);
@@ -116,7 +119,7 @@ inline int AimInputMode(const Context& c){uint64_t owner{},buckets{},end{},nodes
   if(id==key){uint64_t value{},object{};if(!Read(node+0x10,&value)||!value||!Read(value,&object)||!object)return -1;const uint64_t f=Virtual0(c,object,0x28);return f?reinterpret_cast<int(*)(uint64_t)>(f)(object):-1;}cell=node;}
  return -1;}
 // Mouse sensitivity (option layer of type 3 under option #0x18d, key 1; 0 when the key is missing); false without the layer.
-inline bool AimSensitivity(const Context& c,float* sens){const uint64_t options=GameOptions(c);uint64_t node{},inner{},next{};int32_t kind{};if(!options||!Read(options+0xc78,&node))return false;
+inline bool AimSensitivity(const Context& c,float* sens){const uint64_t options=GameOptions(c);uint64_t node{},inner{},next{};int32_t kind{};if(!options||!Read(options+F_OPTIONS(0x10)+8ull*0x18d,&node))return false;
  for(int guard=0;;++guard){if(!node||guard>16||!Read(node+8,&inner)||!inner)return false;if(!Read(inner+0x238,&next))return false;if(!next)break;node=next;}
  if(!Read(inner+0x1d4,&kind)||kind!=3)return false;*sens=0.0f;
  uint64_t mask{},buckets{},end{},first{},at{};if(!Read(node+0x48,&mask)||!Read(node+0x30,&buckets)||!Read(node+0x20,&end)||!buckets)return true;
@@ -127,7 +130,7 @@ inline bool AimSensitivity(const Context& c,float* sens){const uint64_t options=
 // Snaps the step to the mouse sensitivity unit and carries the remainder.
 inline void AimQuantize(const Context& c,AimAssistState& st,float* out){float rem[2]={0.0f,0.0f};
  if(AimInputMode(c)==1){uint64_t gui{};float scale{},sens{};
-  if(Read(c.client+0x668,&gui)&&gui&&AimSensitivity(c,&sens)&&Read(gui+0x40,&scale)&&0.0f<scale){const float g=sens*0.6f+0.15f;const float unit=g*g*g*2880.0f/scale;
+  if(Read(c.client+F_CLIENT(0x668),&gui)&&gui&&AimSensitivity(c,&sens)&&Read(gui+0x40,&scale)&&0.0f<scale){const float g=sens*0.6f+0.15f;const float unit=g*g*g*2880.0f/scale;
    const float v0=out[0]+st.rem[0],v1=out[1]+st.rem[1];const float q0=truncf(v0/unit)*unit,q1=truncf(v1/unit)*unit;rem[0]=v0-q0;rem[1]=v1-q1;out[0]=q0;out[1]=q1;}}
  st.rem[0]=rem[0];st.rem[1]=rem[1];}
 inline bool AimSilentLike(const AimAssistConfig& k){auto& fl=FreeLookState();return k.silent||(fl.active&&!fl.fault);}
@@ -143,7 +146,7 @@ inline void AimAssistWork(){auto& s=AimAssist();if(!s.enabled)return;AimAssistSt
  // The locked target is kept while another module's rotation is applied (Auto Block Reset looks down for a moment, Kill
  // Aura turns to hit): dropping it made Aim Assist stop until the target came back inside the FOV. The lock is checked
  // again below (alive, in range, inside the locked FOV) before it is used.
- AimView v{};v.alpha=AimAlpha(c);uint64_t rot{};float r[2];if(!Read(c.actor+0x250,&rot)||!rot||!Floats(rot,r,2))return;v.pitch=r[0];v.yaw=r[1];
+ AimView v{};v.alpha=AimAlpha(c);uint64_t rot{};float r[2];if(!Read(c.actor+F_ACTOR(0x250),&rot)||!rot||!Floats(rot,r,2))return;v.pitch=r[0];v.yaw=r[1];
  reinterpret_cast<float*(*)(float*,uint64_t,float)>(c.base+Rva(0x2ceda40))(v.eye,c.actor,v.alpha);if(!std::isfinite(v.eye[0])||!std::isfinite(v.eye[1])||!std::isfinite(v.eye[2]))return;
  if(!AimSilentLike(k)){float cp{},cy{};if(FreeLookCameraAngles(c,&cp,&cy)){v.pitch=cp;v.yaw=cy;}}
  uintptr_t target=0;

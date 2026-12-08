@@ -5,6 +5,8 @@
 // cell (slab method) and place on the neighbouring cell's opposite face, contact point clamped to the cell.
 // Held right click: one placement, then one every Delay ms, never the same cell twice while held; the arm swings.
 // Preview: cell filled with Fill Color, Preview Color outline of 1.5.
+// 1.26.70: actor state / box / rotation pointers are F_ACTOR, the block network id is at block+0x11c (F_BLOCK); the
+// transaction is the one of game_actions.hpp (same 0x110 bytes).
 #pragma once
 #include "game_actions.hpp"
 #include <atomic>
@@ -19,12 +21,12 @@ inline void AirPlaceWork(){
  auto& s=AirPlace();bool on,support;float range;int delay;{std::lock_guard<std::mutex> l(s.guard);on=s.enabled;support=s.support;range=s.range;delay=s.delay;}
  Context c{};if(!on||!Local(&c)){std::lock_guard<std::mutex> l(s.guard);s.hasTarget=false;s.placedValid=false;return;}
  const uint64_t stack=ActionHeld(c,c.actor);float eye[3]{};uint64_t state{},rot{};float pitch{},yaw{};
- if(!BlockStack(stack)||!Read(c.actor+0x240,&state)||!state||!Floats(state,eye,3)||!Read(c.actor+0x250,&rot)||!rot||!Read(rot,&pitch)||!Read(rot+4,&yaw)){std::lock_guard<std::mutex> l(s.guard);s.hasTarget=false;return;}
+ if(!BlockStack(stack)||!Read(c.actor+F_ACTOR(0x240),&state)||!state||!Floats(state,eye,3)||!Read(c.actor+F_ACTOR(0x250),&rot)||!rot||!Read(rot,&pitch)||!Read(rot+4,&yaw)){std::lock_guard<std::mutex> l(s.guard);s.hasTarget=false;return;}
  const float reach=AbrReach(c,c.actor);const float dist=reach>0?std::fmin(range,reach):range;const float p=pitch*.0174532925f,y=yaw*.0174532925f;
  const float dir[3]={-std::sin(y)*std::cos(p),-std::sin(p),std::cos(y)*std::cos(p)};const float at[3]={eye[0]+dir[0]*dist,eye[1]+dir[1]*dist,eye[2]+dir[2]*dist};
  const int32_t cell[3]={(int32_t)std::floor(at[0]),(int32_t)std::floor(at[1]),(int32_t)std::floor(at[2])};
  const uint64_t region=ActorRegion(c);if(!region||!BlockReplaceable(RegionBlock(c,region,cell))){std::lock_guard<std::mutex> l(s.guard);s.hasTarget=false;return;}
- uint64_t box{};float bb[6]{};if(Read(c.actor+0x248,&box)&&box)for(int i=0;i<6;++i)Read(box+i*4,&bb[i]);
+ uint64_t box{};float bb[6]{};if(Read(c.actor+F_ACTOR(0x248),&box)&&box)for(int i=0;i<6;++i)Read(box+i*4,&bb[i]);
  if(cell[0]<bb[3]&&cell[1]<bb[4]&&cell[2]<bb[5]&&cell[0]+1>bb[0]&&cell[1]+1>bb[1]&&cell[2]+1>bb[2]){std::lock_guard<std::mutex> l(s.guard);s.hasTarget=false;return;}
  AbrPlace place{};bool supported=support&&AbrFind(c,c.actor,cell,reach>0?reach:range+1,&place);
  if(!supported){// entry face: largest entry t among the slabs; faces 0 -y, 1 +y, 2 -z, 3 +z, 4 -x, 5 +x
@@ -40,7 +42,7 @@ inline void AirPlaceWork(){
   if(s.wasHeld&&(double)(AirNowNs()-s.lastNs)/1e6<=(double)delay)return;fire=true;}
  if(!fire)return;ActionSwing(c,c.actor,1);bool ok=false;
  if(supported)ok=AbrPlaceBlock(c,c.actor,place,reach>0?reach:range+1);
- else{int32_t* sel=ActionSelected(c.actor);if(sel){const int32_t slot=*sel;const uint64_t nbBlock=RegionBlock(c,region,place.nb);int32_t runtime{};if(nbBlock)Read(nbBlock+0x114,&runtime);
+ else{int32_t* sel=ActionSelected(c.actor);if(sel){const int32_t slot=*sel;const uint64_t nbBlock=RegionBlock(c,region,place.nb);int32_t runtime{};if(nbBlock)Read(nbBlock+F_BLOCK(0x114),&runtime);
    uint8_t* t=NewUseTransaction(c,stack);*(int32_t*)(t+0x68)=0;memcpy(t+0x70,place.nb,12);*(int32_t*)(t+0x7c)=runtime;*(int32_t*)(t+0x84)=slot;*(uint8_t*)(t+0x88)=0;*(uint8_t*)(t+0x80)=place.face;
    memcpy(t+0xf0,eye,12);const float rel[3]={place.hit[0]-place.nb[0],place.hit[1]-place.nb[1],place.hit[2]-place.nb[2]};memcpy(t+0xfc,rel,12);SendUseTransaction(c,c.actor,t);ok=true;}}
  if(ok){std::lock_guard<std::mutex> l(s.guard);memcpy(s.placed,cell,12);s.placedValid=true;s.lastNs=AirNowNs();s.wasHeld=true;}}

@@ -1,0 +1,7 @@
+{"classes": {
+ "Level": {"note": "group combata: the hit result getter, `mov rax,[rax+0xa78]` at 0x4e0a4aa -> 0xe62c93 (equal run, followed by the read of the kind at +0x18); leaf `mov rax,[rcx+0x1f0]` -> `[rcx+0x1e8]`. Same pair as the view fragment.",
+           "points": [], "slots": [["0xa78", "0xa78"]]},
+ "BlockSource": {"note": "clip, proved by utility2 (0x32da2f0 -> 0x3fd0cb0); used by AimVisible", "points": [], "slots": [["0x198", "0x1a0"]]},
+ "Options": {"note": "option pointer array; live: options+0x20+8*0x18d is the sensitivity layer (kind 3, keys 1 / 2 / 3 / 5)", "points": [["0x10", "0x20"]], "slots": []},
+ "Minecraft": {"note": "simulation timer pointer (update function 0xb84bc0 -> 0x1e326d0); timer +8 / +0xc / +0x10 unchanged", "points": [["0xe8", "0xf8"]], "slots": []}
+}}

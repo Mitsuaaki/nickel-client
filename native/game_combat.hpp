@@ -10,6 +10,8 @@
 // - Weapon: item name ending in "_sword" or "_axe", or an item marked Weapon in Item Profiles.
 // The "valid player" guard means the in-game HUD screen (hud_screen) is the active screen; it is the only case where
 // the clickers act without the Inventory option.
+// 1.26.70: actor state / box pointers +0x248 / +0x250 (+0x240 / +0x248 before); the attack transaction (0xf8 bytes,
+// same fields) and the hit result did not change (reports/port-1.26.70/combata.md).
 #pragma once
 #include "game_actions.hpp"
 #include "game_events.hpp"
@@ -75,20 +77,20 @@ inline int64_t ClickDuration(double holdMs,double delayMs,bool holdSetting){
  const double d3=std::max(0.0,delayMs-minRel),d1=std::max(0.0,d2);return (int64_t)((d3<d2?d3:d1)*1000000.0);}
 
 // ---- target and attack
-inline bool CrosshairHit(const Context& c,uint64_t* hit,int32_t* kind){uint64_t level{};if(!Read(c.actor+0x200,&level)||!level)return false;const uint64_t getter=Virtual0(c,level,0xa78);
+inline bool CrosshairHit(const Context& c,uint64_t* hit,int32_t* kind){uint64_t level{};if(!Read(c.actor+F_ACTOR(0x200),&level)||!level)return false;const uint64_t getter=Virtual0(c,level,VT_LEVEL(0xa78));
  return getter&&CallGetter(getter,level,hit)&&*hit&&Read(*hit+0x18,kind);}
 inline uintptr_t CrosshairActor(const Context& c){uint64_t hit{},holder{},actor{};int32_t kind{};uint32_t entity{};uintptr_t owners{},slot{};
  if(!CrosshairHit(c,&hit,&kind)||kind!=1||!Read(hit+0x38,&holder)||!holder||!Read(hit+0x48,&entity))return 0;
  if(!Storage(holder+0x30,Fnv("ActorOwnerComponent"),&owners)||!InStorage(owners,entity,8,&slot)||!Read(slot,&actor))return 0;return (uintptr_t)actor;}
 inline bool ActorSkipAttack(uintptr_t actor){uintptr_t registry{},storage{},slot{};uint32_t entity{};   // skip targets carrying component 0xacb47b38
  uint32_t packed{};(void)slot;return ActorEntity(actor,&registry,&entity)&&Storage(registry,0xacb47b38u,&storage)&&Packed(storage,entity,&packed);}   // presence only (empty component)
-inline bool ActorFeet(uintptr_t actor,float* p){uint64_t st{};float lift=0;uintptr_t registry{},off{};uint32_t entity{};if(!Read(actor+0x240,&st)||!st||!Floats(st,p,3))return false;
+inline bool ActorFeet(uintptr_t actor,float* p){uint64_t st{};float lift=0;uintptr_t registry{},off{};uint32_t entity{};if(!Read(actor+F_ACTOR(0x240),&st)||!st||!Floats(st,p,3))return false;
  if(ActorEntity(actor,&registry,&entity)&&Element(registry,entity,"OffsetsComponent",0x44,&off))Floats(off,&lift,1);p[1]-=lift;return true;}
 inline bool AttackActor(const Context& c,uintptr_t target){   // swing, then attack transaction
- float feet[3],own[3],size[6];uint64_t bb{},st{},id{};if(!ActorFeet(target,feet)||!ActorFeet(c.actor,own)||!Read(target+0x248,&bb)||!bb||!Floats(bb,size,6))return false;
+ float feet[3],own[3],size[6];uint64_t bb{},st{},id{};if(!ActorFeet(target,feet)||!ActorFeet(c.actor,own)||!Read(target+F_ACTOR(0x248),&bb)||!bb||!Floats(bb,size,6))return false;
  const float hw=(size[3]-size[0])*0.5f,hd=(size[5]-size[2])*0.5f;const float lo[3]={feet[0]-hw,feet[1],feet[2]-hd},hi[3]={feet[0]+hw,(size[4]-size[1])+feet[1],feet[2]+hd};
  const float eye[3]={own[0]+0.0f,own[1]+1.6200100183486938f,own[2]};float point[3];for(int i=0;i<3;++i)point[i]=std::min(hi[i],std::max(eye[i],lo[i]));
- if(!RuntimeId(target,&id)||!Read(c.actor+0x240,&st)||!st)return false;float pos[3];if(!Floats(st,pos,3))return false;
+ if(!RuntimeId(target,&id)||!Read(c.actor+F_ACTOR(0x240),&st)||!st)return false;float pos[3];if(!Floats(st,pos,3))return false;
  int32_t* sel=ActionSelected(c.actor);if(!sel)return false;const uint64_t stack=ActionHeld(c,c.actor);
  uint8_t* t=(uint8_t*)::operator new(0xf8);memset(t,0,0xf8);uint8_t* inv=t+0x10;*(float*)inv=1.0f;
  uint64_t* head=(uint64_t*)::operator new(0x38);head[0]=head[1]=(uint64_t)head;*(uint64_t*)(inv+8)=(uint64_t)head;*(uint64_t*)(inv+0x10)=0;
@@ -205,9 +207,9 @@ inline KillAuraShared& KillAura(){static auto* s=new KillAuraShared;return *s;}
 inline void KillAuraActivate(KillAuraShared& s){s.last=CombatNs();s.scheduled=true;s.delay=0;s.side=0;s.pending=false;s.arrived=false;}
 inline void KillAuraSchedule(const KillAuraConfig& k){auto& s=KillAura();const float aps=k.low<k.high?k.low+(k.high-k.low)*Rand24():k.low;
  s.delay=1000.0f/std::max(0.1f,aps);s.last=CombatNs();s.scheduled=true;}
-inline bool ActorBox(uintptr_t actor,float* lo,float* hi){float feet[3],size[6];uint64_t bb{};if(!ActorFeet(actor,feet)||!Read(actor+0x248,&bb)||!bb||!Floats(bb,size,6))return false;
+inline bool ActorBox(uintptr_t actor,float* lo,float* hi){float feet[3],size[6];uint64_t bb{};if(!ActorFeet(actor,feet)||!Read(actor+F_ACTOR(0x248),&bb)||!bb||!Floats(bb,size,6))return false;
  const float hw=(size[3]-size[0])*0.5f,hd=(size[5]-size[2])*0.5f;lo[0]=feet[0]-hw;lo[1]=feet[1];lo[2]=feet[2]-hd;hi[0]=feet[0]+hw;hi[1]=(size[4]-size[1])+feet[1];hi[2]=feet[2]+hd;return true;}
-inline bool ActorPos(uintptr_t actor,float* p){uint64_t st{};return Read(actor+0x240,&st)&&st&&Floats(st,p,3);}
+inline bool ActorPos(uintptr_t actor,float* p){uint64_t st{};return Read(actor+F_ACTOR(0x240),&st)&&st&&Floats(st,p,3);}
 inline bool AimAtBox(const Context& c,uintptr_t target,float* yaw,float* pitch){float lo[3],hi[3],own[3];if(!ActorBox(target,lo,hi)||!ActorFeet(c.actor,own))return false;   // yaw / pitch to the nearest point of the target box
  const float eye[3]={own[0],own[1]+1.6200100183486938f,own[2]};float d[3];for(int i=0;i<3;++i)d[i]=std::min(hi[i],std::max(eye[i],lo[i]))-eye[i];
  *pitch=atan2f(d[1],std::hypot(d[0],d[2]))*-57.295780181884766f;*yaw=atan2f(-d[0],d[2])*57.295780181884766f;return true;}
@@ -232,7 +234,7 @@ inline void KillAuraTeleport(const Context& c,const KillAuraConfig& k,uintptr_t 
  for(int side:order){const float x=cx+dirs[side][0]*k.boxSize,z=cz+dirs[side][1]*k.boxSize;const int32_t feet[3]={(int32_t)floorf(x),by,(int32_t)floorf(z)},head[3]={feet[0],by+1,feet[2]};
   if(BlockReplaceable(RegionBlock(c,region,feet))&&BlockReplaceable(RegionBlock(c,region,head))){chosen=side;px=x;pz=z;break;}}
  if(chosen<0)return;float eyeH=0;{uintptr_t reg{},off{};uint32_t ent{};if(ActorEntity(c.actor,&reg,&ent)&&Element(reg,ent,"OffsetsComponent",0x44,&off))Floats(off,&eyeH,1);}
- const float to[3]={px,lo[1]+eyeH,pz};uint64_t st{},bb{};float old[3],box[6];if(!Read(c.actor+0x240,&st)||!st||!Floats(st,old,3)||!Read(c.actor+0x248,&bb)||!bb||!Floats(bb,box,6))return;   // teleport: position, previous position, zero velocity, shifted box
+ const float to[3]={px,lo[1]+eyeH,pz};uint64_t st{},bb{};float old[3],box[6];if(!Read(c.actor+F_ACTOR(0x240),&st)||!st||!Floats(st,old,3)||!Read(c.actor+F_ACTOR(0x248),&bb)||!bb||!Floats(bb,box,6))return;   // teleport: position, previous position, zero velocity, shifted box
  float* sv=(float*)st;for(int i=0;i<3;++i){sv[i]=to[i];sv[3+i]=to[i];sv[6+i]=0;}float* b=(float*)bb;for(int i=0;i<3;++i){b[i]+=to[i]-old[i];b[3+i]+=to[i]-old[i];}
  s.side=chosen;s.pending=true;s.pendingTarget=id;s.arrived=false;}
 inline void KillAuraWork(){auto& s=KillAura();if(!s.enabled)return;KillAuraConfig k;{std::lock_guard<std::mutex> lock(s.guard);k=s.cfg;}Context c{};

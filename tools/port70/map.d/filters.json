@@ -1,0 +1,9 @@
+{
+ "comment": "group filters (rest of game_filter.hpp, Xray / Block ESP block entities). Proofs: reports/port-1.26.70/filters.md. 0x6a5df90: four 'equal' call sites (callers 0x6a83cb0, 0x6a5e8f0, 0x4c8ce50, 0x6aef470), same 12 arguments. 0x128d9288: the 9th argument of that call in MovingBlockActorRenderer::render (lea at 0x6a84aaa -> 0x778bbca).",
+ "code": {
+  "0x6a5df90": "0x7861d50"
+ },
+ "data": {
+  "0x128d9288": "0x139b9d48"
+ }
+}

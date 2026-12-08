@@ -1,0 +1,5 @@
+{"classes": {
+ "BlockSource": {"note": "group moved. Raycast (clip) used by Look TP: 0x32da2f0 -> 0x3fd0cb0, 1019 / 1019 instructions, same frame and arguments (the 10th, the actor, is read at +0x238 -> +0x240); slot pair already proved by utility2 / playerbc",
+                 "points": [], "slots": [["0x198", "0x1a0"]]},
+ "Actor": {"note": "group moved. Level pointer: unchanged (range 0x1..0x200 of the voted table; net and items reports)", "points": [["0x200", "0x200"]], "slots": []}
+}}

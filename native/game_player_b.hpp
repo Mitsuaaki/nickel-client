@@ -8,21 +8,23 @@
 // chests; 6, 7, 8, 11 utility containers; 12 mounts; anything else is ignored. Skip Menus accepts the window only within
 // 1000 ms of a tracked click on the same block (squared distance <= 1) or on the same entity. ContainerClosePacket 0x2f
 // (either way) ends the session.
-// - The open container is checked on the container manager model (*(player+0x5c8): window +0x50, type +0x51) and found by
+// - The open container is checked on the container manager model (*(player+0x5c8), +0x5e0 in 1.26.70: window +0x50, type
+// +0x51) and found by
 // enum name 7, then 0x3a, then 0x1e (RVA 0x3a6e6b0, returns a shared_ptr that is released at once).
 // - Chest Stealer: after Start Delay, one stack per frame in Random (Fisher-Yates) or Slot order; Ignored Items are left;
 // Only Useful skips swords / pickaxes / axes when the inventory already holds the same kind of tier >= (tags
-// minecraft:<netherite..wooden>_tier, item+0x1f8, 0x30 bytes each) and armour not better than the worn piece. The stack goes
+// minecraft:<netherite..wooden>_tier, item+0x1f8, 0x30 bytes each; 1.26.70: item+0x208, 0x38 bytes each) and armour not
+// better than the worn piece. The stack goes
 // to the first empty slot 9.. (inventory of 10+ slots), else 0..8; next take after Delay. When nothing can be taken,
 // Auto Close sends ContainerClosePacket { window, type, 0 } unless nothing was taken yet, the window is under 1000 ms old
 // and the container is still entirely empty (contents not received yet).
 // - Chest Filler: mirror of the stealer from the player inventory (slots from 9 with Keep Hotbar) into the first empty
 // container slot; Mode Except Kept / Only Dumped filters by list; never runs while Chest Stealer is enabled; closes as
 // soon as nothing can be put in.
-// - Inventory Manager: one action per Delay. Best sword = (tier, damage item->vtable[0x128] + 1.25 x Sharpness,
+// - Inventory Manager: one action per Delay. Best sword = (tier, damage item->vtable[0x128] (0x120 in 1.26.70) + 1.25 x Sharpness,
 // enchantment sum 9+12+13+14+17+26, remaining durability), best pickaxe / axe = (tier, sum 15+16+17+18+26, durability);
 // ties keep the preferred slot. Rules in order: move the best sword / pickaxe / axe to its preferred slot, fill the first
-// preferred block slot that holds no block item (item+0x178) with the largest block stack outside the range, then drop
+// preferred block slot that holds no block item (item+0x178, +0x188 in 1.26.70) with the largest block stack outside the range, then drop
 // (game RVA 0x2af140, Inventory::dropSlot(slot, false, true, false)) a Droppable Items stack, else the first food
 // (item->vtable[0x98]) with Drop Food, else the first useless tool or worse armour with Drop Useless Items. The selected
 // slot is locked outside the inventory screen. With "inventory_screen" shown the action waits 100 ms after the last mouse
@@ -76,17 +78,18 @@ inline bool PbListed(const std::set<std::string>& list,uint64_t item){if(list.em
  return n.find(':')==std::string::npos&&list.count("minecraft:"+n)>0;}
 inline bool PbEndsBare(uint64_t item,const char* suffix){std::string n;if(!PbName(item,&n))return false;const size_t colon=n.find(':');if(colon!=std::string::npos)n=n.substr(colon+1);
  const size_t l=strlen(suffix);return n.size()>=l&&!n.compare(n.size()-l,l,suffix);}
-inline bool PbHasTag(uint64_t item,const char* tag){uint64_t b{},e{};char t[48]{};if(!item||!Read(item+0x1f8,&b)||!Read(item+0x200,&e)||e<b||(e-b)>0x30*256)return false;
- for(uint64_t at=b;at<e;at+=0x30)if(Text(at+8,t,sizeof(t))&&!strcmp(t,tag))return true;return false;}
+// 1.26.70: the vector is at item+0x208 and a tag is 0x38 bytes (text still at +8).
+inline bool PbHasTag(uint64_t item,const char* tag){uint64_t b{},e{};char t[48]{};const uint64_t size=V70(0x30,0x38);if(!item||!Read(item+F_ITEM(0x1f8),&b)||!Read(item+F_ITEM(0x200),&e)||e<b||(e-b)>size*256)return false;
+ for(uint64_t at=b;at<e;at+=size)if(Text(at+8,t,sizeof(t))&&!strcmp(t,tag))return true;return false;}
 inline bool PbIsSword(uint64_t item){return PbHasTag(item,"minecraft:is_sword");}
 inline bool PbIsPickaxe(uint64_t item){return PbEndsBare(item,"_pickaxe");}
 inline bool PbIsAxe(uint64_t item){return PbEndsBare(item,"_axe");}
 inline int PbTier(uint64_t item){static const char* tiers[7]={"minecraft:netherite_tier","minecraft:diamond_tier","minecraft:iron_tier","minecraft:copper_tier","minecraft:stone_tier","minecraft:golden_tier","minecraft:wooden_tier"};
  for(int i=0;i<7;++i)if(PbHasTag(item,tiers[i]))return 7-i;return 0;}
 inline bool PbFood(const Context& c,uint64_t item){const uint64_t f=Virtual0(c,item,0x98);return f&&reinterpret_cast<bool(*)(uint64_t)>(f)(item);}
-inline bool PbBlockItem(uint64_t item){uint64_t b{};return item&&Read(item+0x178,&b)&&b;}
+inline bool PbBlockItem(uint64_t item){uint64_t b{};return item&&Read(item+F_ITEM(0x178),&b)&&b;}
 inline int PbEnch(const Context& c,uint64_t stack,int id){const int l=EnchantLevel(c,stack,(int16_t)id);return l==-1?0:l;}
-inline float PbDamage(const Context& c,uint64_t item,uint64_t stack){const uint64_t f=Virtual0(c,item,0x128);const int base=f?reinterpret_cast<int(*)(uint64_t)>(f)(item):0;
+inline float PbDamage(const Context& c,uint64_t item,uint64_t stack){const uint64_t f=Virtual0(c,item,VT_ITEM(0x128));const int base=f?reinterpret_cast<int(*)(uint64_t)>(f)(item):0;
  const int sharp=EnchantLevel(c,stack,9);return (sharp==-1?-0.0f:(float)sharp*1.25f)+(float)base;}
 inline float PbArmorValue(const Context& c,uint64_t stack){std::string n;return PbName(StackItem(stack),&n)&&ArmorSlotOf(n)>=0?ArmorScore(c,stack):0.f;}
 // True when the stack is armour whose worn piece (same slot of the armour container) is at least as good.
@@ -108,10 +111,10 @@ inline uint64_t PbContainer(const Context& c,uint64_t mgr,uint8_t e){const uint6
 inline void PbRelease(const Context& c,uint64_t control){if(!control)return;if(InterlockedDecrement((volatile long*)(control+8))!=0)return;
  if(const uint64_t destroy=Virtual0(c,control,0))reinterpret_cast<void(*)(uint64_t)>(destroy)(control);
  if(InterlockedDecrement((volatile long*)(control+0xc))==0)if(const uint64_t drop=Virtual0(c,control,8))reinterpret_cast<void(*)(uint64_t)>(drop)(control);}
-// The window the module follows is the one shown: container manager model *(player+0x5c8), id +0x50, type +0x51,
+// The window the module follows is the one shown: container manager model *(player+0x5c8) (+0x5e0 in 1.26.70), id +0x50, type +0x51,
 // container found by enum name 7, 0x3a, then 0x1e.
 inline bool PbOpenEnum(const Context& c,uintptr_t actor,uint8_t window,uint8_t type,int* e){uint64_t model{};uint8_t w{},t{};
- if(!Read(actor+0x5c8,&model)||!model||!Read(model+0x50,&w)||w!=window||!Read(model+0x51,&t)||t!=type)return false;
+ if(!Read(actor+F_ACTOR(0x5c8),&model)||!model||!Read(model+0x50,&w)||w!=window||!Read(model+0x51,&t)||t!=type)return false;
  for(int name:{7,0x3a,0x1e}){uint64_t out[2]{};reinterpret_cast<uint64_t*(*)(uint64_t,uint64_t*,int)>(c.base+Rva(0x3a6e6b0))(model,out,name);const bool found=out[0]!=0;PbRelease(c,out[1]);if(found){*e=name;return true;}}
  return false;}
 
@@ -119,7 +122,7 @@ inline bool PbOpenEnum(const Context& c,uintptr_t actor,uint8_t window,uint8_t t
 // the request is opened in screen mode (0) when a chest enum is involved or "inventory_screen" is shown, and type 1 is
 // refused (1) when the destination is not empty. Results: 0 done, 1 refused, 2 busy, 4 same slot, 5 invalid.
 inline int PbTransfer(const Context& c,uintptr_t actor,int type,uint8_t srcC,int srcSlot,uint8_t dstC,int dstSlot,int count){
- if(ActionCursorBusy(c,actor))return 2;uint64_t mgr{};if(!Read(actor+0xae0,&mgr)||!mgr)return 1;
+ if(ActionCursorBusy(c,actor))return 2;uint64_t mgr{};if(!Read(actor+F_ACTOR(0xae0),&mgr)||!mgr)return 1;
  const uint64_t enabled=Virtual0(c,mgr,8);if(!enabled||!(reinterpret_cast<bool(*)(uint64_t)>(enabled)(mgr)))return 1;
  const bool screen=PbChestEnum(srcC)||PbChestEnum(dstC)||InvScreenOpen();
  bool valid=false;{uint64_t cur{};if(Read(mgr+0x68,&cur)&&!cur){reinterpret_cast<void(*)(uint64_t,int)>(c.base+Rva(0x2b71330))(mgr,screen?0:1);Read(mgr+0x68,&cur);valid=cur!=0;}}
@@ -183,7 +186,7 @@ inline int PbFreeSlot(const Context& c,uint64_t inv){const int m=ActionSize(c,in
 inline void PbChestStealerFrame(){auto& s=PlayerB();std::lock_guard<std::recursive_mutex> lock(s.guard);auto& st=s.steal;if(!s.stealer||!st.active)return;const PbChestCfg& k=s.stealCfg;
  Context c{};if(!Local(&c)){PbChestReset(st);return;}int e{};if(!PbOpenEnum(c,c.actor,st.window,st.type,&e))return;
  if(!st.waitValid||ActionMs(st.waitAt)<=st.wait)return;if(ActionCursorBusy(c,c.actor))return;
- uint64_t mgr{};if(!Read(c.actor+0xae0,&mgr)||!mgr)return;const uint64_t box=PbContainer(c,mgr,(uint8_t)e);if(!box)return;const int n=ActionSize(c,box);
+ uint64_t mgr{};if(!Read(c.actor+F_ACTOR(0xae0),&mgr)||!mgr)return;const uint64_t box=PbContainer(c,mgr,(uint8_t)e);if(!box)return;const int n=ActionSize(c,box);
  if(n!=(int)st.order.size()){st.order=PbOrder(0,n,k.order);st.orderAt=ActionNs();st.orderValid=true;}
  const uint64_t inv=ActionContainer(c.actor);const std::vector<int> order=st.order;
  for(const int slot:order){if(slot>=n)continue;const uint64_t stack=ActionStackAt(c,box,slot);const uint64_t item=StackItem(stack);if(!item||!PbCount(stack))continue;
@@ -195,7 +198,7 @@ inline void PbChestStealerFrame(){auto& s=PlayerB();std::lock_guard<std::recursi
 inline void PbChestFillerFrame(){auto& s=PlayerB();std::lock_guard<std::recursive_mutex> lock(s.guard);auto& st=s.fill;if(!s.filler||!st.active)return;const PbChestCfg& k=s.fillCfg;
  Context c{};if(!Local(&c)){PbChestReset(st);return;}int e{};if(!PbOpenEnum(c,c.actor,st.window,st.type,&e))return;
  if(!st.waitValid||ActionMs(st.waitAt)<=st.wait)return;if(ActionCursorBusy(c,c.actor))return;
- uint64_t mgr{};if(!Read(c.actor+0xae0,&mgr)||!mgr)return;const uint64_t box=PbContainer(c,mgr,(uint8_t)e);if(!box)return;
+ uint64_t mgr{};if(!Read(c.actor+F_ACTOR(0xae0),&mgr)||!mgr)return;const uint64_t box=PbContainer(c,mgr,(uint8_t)e);if(!box)return;
  const uint64_t inv=ActionContainer(c.actor);const std::vector<int> order=st.order;
  for(const int slot:order){if(slot>=ActionSize(c,inv))continue;const uint64_t stack=ActionStackAt(c,inv,slot);const uint64_t item=StackItem(stack);if(!item||!PbCount(stack))continue;
   if(k.mode==1&&PbListed(k.kept,item))continue;if(k.mode==2&&!PbListed(k.dumped,item))continue;

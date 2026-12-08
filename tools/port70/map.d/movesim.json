@@ -1,0 +1,5 @@
+{
+ "comment": "group movesim (game_movement_sim.hpp). The file holds no game address (no Rva()): nothing to map. Proofs: reports/port-1.26.70/movesim.md.",
+ "code": {},
+ "data": {}
+}

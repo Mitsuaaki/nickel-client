@@ -1,0 +1,7 @@
+{
+ "comment": "group playerbc (game_player_b.hpp, game_player_c.hpp). Proofs: reports/port-1.26.70/playerbc.md. The other addresses of these files are in items.json (item stack request functions) and net.json (0x376b010).",
+ "code": {
+  "0x2ceda40": "0x35d8650"
+ },
+ "data": {}
+}

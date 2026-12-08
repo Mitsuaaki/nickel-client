@@ -42,6 +42,10 @@
 //   A fresh state starts its turn-speed timer (value 0 = instant turn) and its teleport timer already running, so the first
 //   1.5 s / 0.3 s after enabling behave like that, as the game does.
 // Not ported: Edge Safety and Combo Jump (both rely on a movement simulation).
+// 1.26.70 (reports/port-1.26.70/combatb.md): actor +0x240 / +0x248 -> +0x248 / +0x250 (F_ACTOR), health attribute id 6 -> 7.
+// Unchanged there: the state vector (position +0, velocity +0x18), the attribute table, MobHurtTimeComponent (4 bytes),
+// OffsetsComponent (0x44), the SprintIntent input (word +0 with bits 8 and 13..16, vectors +4 and +0x24, flags +0x60),
+// SetActorMotionPacket (+0x30 id, +0x38 motion), ItemStack +0x22 and the container name 0xc.
 #pragma once
 #include "game_combat.hpp"
 #include "game_actions.hpp"
@@ -71,14 +75,14 @@ struct PvpBotConfig{bool noDebuff=false,lastHit=false;float range=24;bool player
 struct PvpActor{float centre[3]{},pos[3]{},vel[3]{},box[6]{},health=0;int hurt=0;};
 struct PvpSnap{PvpActor me,they;uint64_t id=0;int combo[4]{0,0,0x3fffffff,0x3fffffff};float reach=0,flat=0;};
 inline double PvpMs(int64_t since){return (double)(ActionNs()-since)/1.0e6;}
-// Health attribute (id 6, current value at +0x7c of its 0x88-byte entry); 0 and ok=false when missing.
+// Health attribute (id 6, 1.26.70: 7; current value at +0x7c of its 0x88-byte entry); 0 and ok=false when missing.
 inline float PvpHealth(uintptr_t actor,bool* ok){uintptr_t registry{},element{};uint32_t entity{};uint64_t begin{},end{},table{};*ok=false;
  if(!ActorEntity(actor,&registry,&entity)||!Element(registry,entity,"AttributesComponent",0x50,&element)||!Read(element,&begin)||!Read(element+8,&end)||!Read(element+0x18,&table)||end<begin||!table)return 0.f;
  const uint64_t count=(end-begin)/4;if(!count||count>256)return 0.f;
- for(uint64_t i=0;i<count;++i){uint32_t id{};if(!Read(begin+i*4,&id))return 0.f;if(id!=6)continue;float cur{};if(!Read(table+i*0x88+0x7c,&cur)||!std::isfinite(cur))return 0.f;*ok=true;return cur;}
+ for(uint64_t i=0;i<count;++i){uint32_t id{};if(!Read(begin+i*4,&id))return 0.f;if(id!=V70(6u,7u))continue;float cur{};if(!Read(table+i*0x88+0x7c,&cur)||!std::isfinite(cur))return 0.f;*ok=true;return cur;}
  return 0.f;}
 inline bool PvpReadActor(uintptr_t actor,PvpActor* o){uint64_t st{},bb{};float s[9],b[6];
- if(!Read(actor+0x240,&st)||!st||!Floats(st,s,9)||!Read(actor+0x248,&bb)||!bb||!Floats(bb,b,6))return false;
+ if(!Read(actor+F_ACTOR(0x240),&st)||!st||!Floats(st,s,9)||!Read(actor+F_ACTOR(0x248),&bb)||!bb||!Floats(bb,b,6))return false;
  o->centre[0]=(b[0]+b[3])*0.5f;o->centre[1]=b[1];o->centre[2]=(b[2]+b[5])*0.5f;
  for(int i=0;i<3;++i){o->pos[i]=s[i];o->vel[i]=s[6+i];}for(int i=0;i<6;++i)o->box[i]=b[i];
  bool ok=false;o->health=PvpHealth(actor,&ok);o->hurt=0;
@@ -293,7 +297,7 @@ inline void PvpBotGameUpdate(){auto& s=PvpBot();if(s.faultGame)return;__try{PvpB
 
 // ---- SprintIntent: movement input
 inline void PvpBotSprintWork(uint64_t input,uint64_t state,uint64_t movement){auto& s=PvpBot();if(!s.enabled||!input||!CombatNoInterface())return;Context c{};uint64_t mine{};
- if(!Local(&c)||!Read(c.actor+0x240,&mine)||mine!=state)return;std::lock_guard<std::mutex> lock(s.state);PvpState& st=s.st;if(!st.built||!st.move.active)return;
+ if(!Local(&c)||!Read(c.actor+F_ACTOR(0x240),&mine)||mine!=state)return;std::lock_guard<std::mutex> lock(s.state);PvpState& st=s.st;if(!st.built||!st.move.active)return;
  float pitch{},yaw{};if(!RotRead(c.actor,&pitch,&yaw))return;const float r=yaw*0.01745329238474369f,sn=sinf(r),cs=cosf(r),wx=st.move.vec[0],wz=st.move.vec[1];
  const float out[2]={cs*wx+sn*wz,cs*wz-sn*wx};   // strafe, forward
  const float len2=out[0]*out[0]+out[1]*out[1];const bool sprint=0.0f<len2&&std::sqrt(len2)*0.699999988079071f<=out[1];uint32_t& bits=*(uint32_t*)input;
@@ -304,7 +308,7 @@ inline void PvpBotSprint(uint64_t input,uint64_t state,uint64_t movement){auto& 
 
 // ---- PacketReceive: Jump Reset (the packet is never cancelled)
 // Block the feet are in (position - OffsetsComponent[0], floored): Jump Reset does not fire on a ladder or in a cobweb.
-inline bool PvpFeetFree(const Context& c){uint64_t st{};float p[3];uintptr_t off{};float lift=0;if(!Read(c.actor+0x240,&st)||!st||!Floats(st,p,3))return false;
+inline bool PvpFeetFree(const Context& c){uint64_t st{};float p[3];uintptr_t off{};float lift=0;if(!Read(c.actor+F_ACTOR(0x240),&st)||!st||!Floats(st,p,3))return false;
  if(Element(c.registry,c.entity,"OffsetsComponent",0x44,&off))Read(off,&lift);const uint64_t region=ActorRegion(c);if(!region)return false;
  const int32_t cell[3]={(int32_t)floorf(p[0]),(int32_t)floorf(p[1]-lift),(int32_t)floorf(p[2])};const uint64_t block=RegionBlock(c,region,cell);std::string name;
  if(!block||!XrayBlockName(block,&name))return false;return name!="minecraft:ladder"&&name!="minecraft:web";}

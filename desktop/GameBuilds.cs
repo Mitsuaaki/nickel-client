@@ -72,13 +72,29 @@ public static class GameBuilds
    new(".pdata", 0x12be0000, 0xb59ba8, "48b914569d08b5ad54d374ec4297c47a84bb3bf3bf084fda560e65f5615d2371"),
    new(".reloc", 0x13743000, 0xfa3a4, "be9b11b103e56b672f9e70f36b4de99e4ebc0a7ce84ac2a876b81b57c7a5e4b8"),
   ]),
+  // The December 2026 update: recompiled game code and other object layouts; its addresses are ported one by one
+  // (native/generated_build_1_26_70_3.hpp, tools/port_map.py).
+  new("Minecraft 1.26.70.3", 1, 26, 70, 0x100ca1b0,
+  [
+   new(0, 0x10cca0a8, 0x162), new(1, 0x10cca20c, 0x6f4), new(3, 0x13cad000, 0xc0e760), new(5, 0x148c6000, 0xff1dc),
+   new(9, 0x107db1a0, 0x28), new(10, 0x1026cd00, 0x140), new(11, 0, 0), new(12, 0x10cccb70, 0x2270), new(13, 0, 0), new(14, 0, 0),
+  ],
+  [
+   new(".text", 0x1000, 0x100cb3e6, "4d3dd139c3948bb70f0f49339cfd23802e0d1fd160189f769222157c48fc805c"),
+   new(".rdata", 0x100cd000, 0x37f70b8, "9b8abb30194ee41a9e101259f76b40495c03fc4bb5fccb63214b09a637267b8b"),
+   new(".data", 0x138c5000, 0x3e75f4, "dfd2ccda7b2b8284bdc35911f3d34b198e0ff3efa0dbb2913ad9ef05da86b641"),
+   new(".pdata", 0x13cad000, 0xc0e760, "fd4b02a2cac22a7e04f4ee9ba6df26d3004338e65da891393ab11a872815890a"),
+   new(".reloc", 0x148c6000, 0xff1dc, "75c005279ed617f6240abfaec7744408693e065876787a4c3bdb3c897f4dc681"),
+  ]),
  ];
 
  /// <summary>The validated game versions for display, for example "1.26.62 / 1.26.63 / 1.26.65".</summary>
  public static string SupportedVersions => string.Join(" / ", Validated.Select(b => $"{b.Major}.{b.Minor}.{b.Build}").Distinct());
 
  /// <summary>True for the file name of the game's executable (any folder).</summary>
- public static bool IsGameImage(string path) => string.Equals(Path.GetFileName(path), "Minecraft.Windows.exe", StringComparison.OrdinalIgnoreCase);
+ // NICKEL_TEST_PROCESS=1 accepts a renamed copy of the game (in-game tests beside the user's own game); the overlay reads the same variable.
+ public static bool IsGameImage(string path) => string.Equals(Path.GetFileName(path), "Minecraft.Windows.exe", StringComparison.OrdinalIgnoreCase)
+  || (path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NICKEL_TEST_PROCESS")));
 
  /// <summary>True when a file version (major.minor.build) is the version of one of the given builds.</summary>
  public static bool VersionValidated(int major, int minor, int build, IReadOnlyList<GameBuild> builds) => builds.Any(b => b.Major == major && b.Minor == minor && b.Build == build);

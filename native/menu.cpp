@@ -288,14 +288,17 @@ void Save(const Module& module,const Setting* setting=nullptr){
 std::string Plain(double value,double step){char text[48]{};snprintf(text,sizeof(text),step>=1?"%.0f":step>=.1?"%.1f":"%.2f",value);return text;}
 std::string Unit(const Setting& setting,double value){if(value==1&&(setting.unit==" blocks"||setting.unit==" chunks"||setting.unit==" ticks"))return setting.unit.substr(0,setting.unit.size()-1);return setting.unit;}
 std::string Number(const Setting& setting){return Plain(setting.number,setting.step)+Unit(setting,setting.number);}
-// Resource pack files are opened through the game's own file access.
+// Resource pack files are opened through the game's own file access. 1.26.70 (reports/port-1.26.70/packfile.md): GuiData
+// client+0x678, pack manager getter at client vtable +0x248, pack records 0x120 bytes, span given as {pointer, size};
+// manager+0x58, stack+8/+0x10, the location, the filter and the 0xd8-byte results are unchanged.
 static bool AcceptAllPacks(){return true;}
 static void ReadPackFileWork(const std::string& path,std::vector<std::string>& out){
- game::Context c{};uint64_t gui{};if(!game::Client(&c)||!game::Read(c.client+0x668,&gui)||!gui)return;const uint64_t hostOf=game::Virtual(c,c.client,0x2f0);if(!hostOf)return;
+ game::Context c{};uint64_t gui{};if(!game::Client(&c)||!game::Read(c.client+F_CLIENT(0x668),&gui)||!gui)return;const uint64_t hostOf=game::Virtual(c,c.client,VT_CLIENT(0x2f0));
+ if(!hostOf)return;
  const uint64_t host=reinterpret_cast<uint64_t(*)(uint64_t)>(hostOf)(c.client);uint64_t stack{},begin{},end{};if(!host||!game::Read(host+0x58,&stack)||!stack||!game::Read(stack+8,&begin)||!game::Read(stack+0x10,&end)||end<begin)return;
- struct Span{uint64_t count,begin;}span{(end-begin)/0x128,begin};/* gsl::span: size, then pointer */struct Location{uint32_t system;uint32_t pad;std::string path;uint64_t hash,full;}location{};location.path=path;location.hash=game::Fnv64(path);location.full=(0xcbf29ce484222325ull*0x100000001b3ull)^location.hash;
+ uint64_t span[2]{(end-begin)/game::V70(0x128,0x120),begin};game::Span70(span);/* gsl::span: size, then pointer (1.26.70: pointer, then size) */struct Location{uint32_t system;uint32_t pad;std::string path;uint64_t hash,full;}location{};location.path=path;location.hash=game::Fnv64(path);location.full=(0xcbf29ce484222325ull*0x100000001b3ull)^location.hash;
  struct Filter{bool(*fn)();uint64_t zero;}filter{&AcceptAllPacks,0};uint64_t results[3]{};
- reinterpret_cast<void(*)(uint64_t*,Span*,Location*,Filter*)>(c.base+game::Rva(0x17c2840))(results,&span,&location,&filter);
+ reinterpret_cast<void(*)(uint64_t*,uint64_t*,Location*,Filter*)>(c.base+game::Rva(0x17c2840))(results,span,&location,&filter);
  for(uint64_t at=results[0];at&&at<results[1];at+=0xd8){uint64_t size{},cap{},data{};if(game::Read(at+0x10,&size)&&game::Read(at+0x18,&cap)&&size<=0x800000){data=cap<16?at:0;if(cap>=16)game::Read(at,&data);if(data)out.emplace_back((const char*)data,(size_t)size);}   // not a game address: size limit
   reinterpret_cast<void(*)(uint64_t)>(c.base+game::Rva(0x1158f0))(at);}   // the array itself stays allocated (game allocator)
 }
@@ -739,8 +742,12 @@ Module* ModuleById(const char* id){for(auto& item:modules)if(item.id==id)return 
 // entities keep the previous pack): "Soon" too, unless the file dev-pack-switcher sits next to the settings file.
 bool PackSwitcherHeld(){static int held=-1;if(held<0){if(configPath.empty())return true;const size_t slash=configPath.find_last_of(L"\\/");
   held=GetFileAttributesW((configPath.substr(0,slash==std::wstring::npos?0:slash+1)+L"dev-pack-switcher").c_str())==INVALID_FILE_ATTRIBUTES?1:0;}return held==1;}
-bool SoonModule(const std::string& id){return id=="disabler"||id=="spoofer"||id=="edition_faker"||(id=="pack_switcher"&&PackSwitcherHeld());}
+// Minecraft 1.26.70 is a recompiled build (another layout, game_build.hpp). Pack Switcher is the one module whose game
+// code is not ported there (game_pack_switcher.hpp, still behind port70_gate.hpp): "Soon" in that version.
+bool HeldFor70(const std::string& id){return game::V70(0,1)&&id=="pack_switcher";}
+bool SoonModule(const std::string& id){return id=="disabler"||id=="spoofer"||id=="edition_faker"||(id=="pack_switcher"&&PackSwitcherHeld())||HeldFor70(id);}
 void KeepSoonModulesOff(){if(PackSwitcherHeld())if(Module* m=ModuleById("pack_switcher"))if(m->enabled){m->enabled=false;Save(*m);}
+ if(game::V70(0,1))for(auto& m:modules)if(m.enabled&&HeldFor70(m.id))m.enabled=false;
  for(const char* id:{"disabler","spoofer","edition_faker"})if(Module* m=ModuleById(id))if(m->enabled){m->enabled=false;Save(*m);}}
 bool Flag(const Module& item,const char* id,bool fallback){auto setting=Find(item,id);return setting&&setting->kind=="bool"?setting->number!=0:fallback;}
 // Teams rules from the Teams module, rebuilt only when a setting changed (they were rebuilt by 5 modules every frame)
@@ -848,7 +855,24 @@ std::string ExtraInfo(const Module& item){
  if(item.id=="fake_lag")return text("mode")+" "+whole("max_freeze","ms");if(item.id=="nuker")return whole("radius");if(item.id=="timer"){auto rate=Find(item,"tick_rate");return rate?ExtraNumber(rate->number/20,2,"x"):std::string();}
  return {};
 }
+// Dev tools of the test copies (NICKEL_DEV_MODULES=1 in the game's environment, build/ingame/port70_run.ps1): the file
+// "port70-set" in the data folder switches modules and writes settings; when the file "port70-sweep" appears, every
+// module that is off is switched on for two seconds, one after the other (in memory, not saved). The log names each
+// one, so a fault or a crash points at its module.
+static void Port70Sweep(){
+ static const bool allowed=GetEnvironmentVariableA("NICKEL_DEV_MODULES",nullptr,0)!=0;if(!allowed)return;
+ static int index=-1;static double next=0;static Module* current=nullptr;const double now=ImGui::GetTime();if(now<next)return;next=now+(index<0?1.0:2.0);
+ if(index<0){const std::wstring set=NickelDataFolder()+L"\\port70-set";   // "id" switches a module on, "-id" off (in memory)
+  if(GetFileAttributesW(set.c_str())!=INVALID_FILE_ATTRIBUTES){{std::ifstream in(set);std::string word;while(in>>word){const size_t eq=word.find('='),dot=word.find('.');   // "id.setting=number" writes a setting
+    if(eq!=std::string::npos&&dot<eq){if(Module* m=ModuleById(word.substr(0,dot).c_str()))for(auto& s:m->settings)if(s.id==word.substr(dot+1,eq-dot-1)){s.number=atof(word.c_str()+eq+1);if(WriteLog)WriteLog(("Set: "+word).c_str());}continue;}
+    const bool on=word[0]!='-';if(Module* m=ModuleById(word.c_str()+(on?0:1))){m->enabled=on;if(WriteLog)WriteLog(("Set: "+word).c_str());}}}DeleteFileW(set.c_str());}}
+ if(index<0){const std::wstring flag=NickelDataFolder()+L"\\port70-sweep";if(GetFileAttributesW(flag.c_str())==INVALID_FILE_ATTRIBUTES)return;DeleteFileW(flag.c_str());index=0;if(WriteLog)WriteLog("Sweep: start");}
+ if(current){current->enabled=false;current=nullptr;}
+ while(index<(int)modules.size()){Module& m=modules[index++];if(m.enabled||SoonModule(m.id)||m.id=="auto_disconnect")continue;m.enabled=true;current=&m;if(WriteLog)WriteLog(("Sweep: "+m.id).c_str());return;}
+ index=-1;if(WriteLog)WriteLog("Sweep: done");}
 void DrawHud(ImTextureID logo){
+ KeepSoonModulesOff();   // before any module code runs this frame
+ Port70Sweep();
  UpdateHudShown();ImDrawList* const worldList=ImGui::GetBackgroundDrawList();
  auto& io=ImGui::GetIO();ImDrawList* d=HudList();float stack=10;std::vector<std::string> drawn;ScriptsFrame(drawn);DrawCrosshair();lyricsLog=WriteLog;DrawSubtitles(drawn);
  // Motion Blur pixel shader: reprojection between adjacent camera frames.
@@ -2437,7 +2461,7 @@ void DrawHud(ImTextureID logo){
      const float unit=icon*.5f/7;
      for(int i=0;i<peopleCount;++i){const auto& e=people[i];if(!e.player||e.invisible)continue;const float px=(e.minimum[0]+e.maximum[0])*.5f-player.position[0],pz=(e.minimum[2]+e.maximum[2])*.5f-player.position[2];
       const ImVec2 way=project(px,pz),at(centre.x+way.x*scale,centre.y+way.y*scale);if(std::fabs(at.x-centre.x)>size/2||std::fabs(at.y-centre.y)>size/2)continue;
-      float theirYaw=0;{uint64_t rot{};float v[2]{};if(e.actor&&game::Read(e.actor+0x250,&rot)&&rot&&game::Read(rot+4,&v[1]))theirYaw=v[1];}
+      float theirYaw=0;{uint64_t rot{};float v[2]{};if(e.actor&&game::Read(e.actor+F_ACTOR(0x250),&rot)&&rot&&game::Read(rot+4,&v[1]))theirYaw=v[1];}
       const float r=theirYaw*3.14159265f/180;const ImVec2 dir=project(-std::sin(r),std::cos(r)),right(-dir.y,dir.x);
       auto pt=[&](float side,float ahead,float grow){return ImVec2(at.x+(right.x*side+dir.x*ahead)*unit*grow,at.y+(right.y*side+dir.y*ahead)*unit*grow);};
       ImVec4 c=pick(e.teammate?"teammate_color":"player_color",e.teammate?ImVec4(.3f,1,.3f,1):ImVec4(1,1,1,1));c.w*=opacity;

@@ -21,6 +21,8 @@
 // - Packet send: on PlayerAuthInputPacket (0x90), the current target is recorded when the rotation manager's applied
 //   request is this module's, cleared otherwise.
 // - Enable / disable: everything forgotten, both times set to now; disabling puts the original slot back first.
+// 1.26.70: FallDistanceComponent (8 bytes), the state vector (position +0, velocity +0x18) and MobEquipmentPacket
+// (+0x30, +0x9c, +0xa0) are unchanged; the actor state / rotation pointers are F_ACTOR.
 #pragma once
 #include "game_combat.hpp"
 #include "game_sticky_aim.hpp"
@@ -69,7 +71,7 @@ inline void AutoMaceForget(AutoMaceShared& s){const int64_t now=CombatNs();s.has
 inline void AutoMaceHit(const Context& c,uintptr_t target){auto& s=AutoMace();if(s.swing)ActionSwing(c,c.actor,4);AttackActor(c,target);s.lastAttack=CombatNs();s.hasLastAttack=true;}
 // Relative rotation request towards the shrunk target box; the attack callback only when attack is true.
 inline void AutoMaceRotate(const Context& c,uintptr_t target,bool attack){float lo[3],hi[3];uint64_t st{},rot{},id{};if(!ActorBox(target,lo,hi))return;
- if(!Read(c.actor+0x240,&st)||!st||!Read(c.actor+0x250,&rot)||!rot)return;float sv[9],cur[2];if(!Floats(st,sv,9)||!Floats(rot,cur,2))return;
+ if(!Read(c.actor+F_ACTOR(0x240),&st)||!st||!Read(c.actor+F_ACTOR(0x250),&rot)||!rot)return;float sv[9],cur[2];if(!Floats(st,sv,9)||!Floats(rot,cur,2))return;
  const float eye[3]={sv[0]+sv[6],sv[1]+sv[7],sv[2]+sv[8]};float p[3];
  for(int i=0;i<3;++i){const float m=(hi[i]-lo[i])*0.3499999940395355f;const float a=lo[i]+m,b=hi[i]-m;p[i]=std::min(b,std::max(a,eye[i]));}   // shrunk box, clamped eye
  const float dx=p[0]-eye[0],dy=p[1]-eye[1],dz=p[2]-eye[2];const float pitch=atan2f(dy,std::hypot(dx,dz));const float yaw=atan2f(-dx,dz);

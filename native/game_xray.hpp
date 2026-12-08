@@ -9,6 +9,8 @@
 // - #10/#11 RenderChunkVisibility, game RVAs 0x791f170 (rcx+2) / 0x6b1c3e0 (rdx): all faces marked visible (0x5aa880).
 // - ScreenViewRender: when the list changes, game RVA 0x7921b70(node[3], 1, 1) for every node of *(lr+0x30)
 // (lr = client->vtable[0x5c8]()).
+// 1.26.70: the name string is at legacy+0xf0 (the hashed name +0xe0 -> +0xe8), client slot +0x5c8 -> +0x508; the four
+// hooked functions are the same code (only fields of other objects differ). #9: same hook arguments and slots.
 #pragma once
 #include "game_filter.hpp"
 #include "game_view.hpp"
@@ -25,7 +27,7 @@ inline XrayShared& Xray(){static auto* s=new XrayShared;return *s;}
 inline bool XrayCopyBytes(uintptr_t data,char* out,size_t size){__try{std::memcpy(out,(const void*)data,size);return true;}__except(EXCEPTION_EXECUTE_HANDLER){return false;}}
 // Name of a BlockLegacy (same layout as in the header comment); false if unreadable.
 inline bool XrayLegacyName(uint64_t legacy,std::string* out){
- const uintptr_t s=legacy+0x90+0x50;uint64_t size{},cap{},data{};
+ const uintptr_t s=legacy+F_BLOCKLEGACY(0xe0);uint64_t size{},cap{},data{};   // 0xe0 = 0x90+0x50 of the header comment
  if(!Read(s+0x18,&size)||!Read(s+0x20,&cap)||size>256)return false;if(cap>=16){if(!Read(s+8,&data)||!data)return false;}else data=s+8;
  char buffer[256];if(size&&!XrayCopyBytes((uintptr_t)data,buffer,(size_t)size))return false;out->assign(buffer,(size_t)size);return true;
 }
@@ -63,13 +65,13 @@ inline uint64_t XrayVis1(uint64_t a,uint64_t b,uint64_t c,uint64_t d){const uint
 // #7/#8
 inline bool XrayTessellate(void* tessellator,void* block){if(!XrayOn())return false;bool hide=false;__try{hide=!XrayAllowed((uintptr_t)block);*((uint8_t*)tessellator+0x7a)=0;}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Xray().fault,1);}return hide;}
 // #9
-inline bool XrayBlockActorHidden(uint64_t context,uint64_t source,uint64_t position){
+inline bool XrayBlockActorHidden(uint64_t context,uint64_t source,uint64_t position){   // 1.26.70: same slots (context = the block entity's render object, +0x48; source +0x10)
  if(!XrayOn()||!context||!source)return false;__try{uint64_t t{},fn{};if(!Read(context,&t)||!Read(t+0x48,&fn)||!fn||!reinterpret_cast<bool(*)(uint64_t)>(fn)(context))return false;
   uint64_t st{},get{};if(!Read(source,&st)||!Read(st+0x10,&get)||!get)return false;const uint64_t block=reinterpret_cast<uint64_t(*)(uint64_t,uint64_t)>(get)(source,position);return block&&!XrayAllowed(block);}
  __except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Xray().fault,1);return false;}}
 // Rebuilds the chunk meshes.
 inline void XrayReloadChunks(){Context c{};if(!Client(&c))return;uintptr_t base{};uint32_t size{};if(!Supported(&base,&size))return;uint64_t table{},fn{},lr{},head{},node{};
- if(!Read(c.client,&table)||!Read(table+0x5c8,&fn)||!fn||!CallGetter(fn,c.client,&lr)||!lr||!Read(lr+0x30,&head)||!head||!Read(head,&node))return;
+ if(!Read(c.client,&table)||!Read(table+VT_CLIENT(0x5c8),&fn)||!fn||!CallGetter(fn,c.client,&lr)||!lr||!Read(lr+0x30,&head)||!head||!Read(head,&node))return;
  for(int guard=0;guard<64&&node&&node!=head;++guard){uint64_t player{};if(Read(node+0x18,&player)&&player)reinterpret_cast<void(*)(uint64_t,int,int)>(base+Rva(0x7921b70))(player,1,1);if(!Read(node,&node))break;}}
 // Screen rendering must run on the game thread: the rebuild is requested here and done on the next ScreenView.
 inline void ConfigureXray(bool on,const std::string& text){auto& x=Xray();AcquireSRWLockExclusive(&x.lock);const bool changed=text!=x.text||(on!=(x.enabled!=0));if(text!=x.text){x.text=text;x.names.clear();x.gen.fetch_add(1,std::memory_order_release);size_t from=0;

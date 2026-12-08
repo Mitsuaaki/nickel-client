@@ -9,6 +9,9 @@
 // scene elements = MC 0x5aba5c0(scene+0x9d0) -> vector of 200-byte elements;
 // insertion = builder->vtable[0x360/8](builder, {data, 8}).
 // Element bits: +0x0b bit0 = highlighted actor element; +0x0a bit7 = active style element.
+// 1.26.70 (proofs: reports/port-1.26.70/highlight.md): scene = *(builder+0x390), insertion slot 0x368, client slot
+// RenderPlayerModel 0x5b8; elements, style item, hook arguments and context byte +0x7a are unchanged. Render targets
+// are handles there and MC 0x5698290 is gone: one highlight pass per graph, no local player pass.
 #pragma once
 #include "game_events.hpp"
 #include "game_hand.hpp"
@@ -23,12 +26,12 @@ namespace game {
 // ---------------------------------------------------------------- game bindings
 inline uintptr_t HlBase(){uintptr_t base{};uint32_t size{};return Supported(&base,&size)?base:0;}
 inline uintptr_t HlBuilder(){const uintptr_t base=HlBase();uint64_t value{};return base&&Read(base+Rva(0x128c5048),&value)?(uintptr_t)value:0;}
-inline uintptr_t HlScene(){const uintptr_t builder=HlBuilder();uint64_t scene{};return builder&&Read(builder+0x380,&scene)?(uintptr_t)scene:0;}
+inline uintptr_t HlScene(){const uintptr_t builder=HlBuilder();uint64_t scene{};return builder&&Read(builder+V70(0x380,0x390),&scene)?(uintptr_t)scene:0;}
 inline uintptr_t HlItems(uintptr_t scene){const uintptr_t base=HlBase();if(!base||!scene)return 0;return reinterpret_cast<uintptr_t(*)(uintptr_t)>(base+Rva(0x5aba5c0))(scene+0x9d0);}
 inline uint64_t HlCount(uintptr_t list){uint64_t b{},e{};if(!list||!Read(list,&b)||!Read(list+8,&e)||e<b)return 0;return (e-b)/200;}
 inline uint8_t* HlItem(uintptr_t list,uint64_t index){uint64_t b{};return Read(list,&b)?reinterpret_cast<uint8_t*>(b+index*200):nullptr;}
 inline void HlCount_(int i);
-inline void HlInsert(const uint8_t item[0x58]){const uintptr_t builder=HlBuilder();uint64_t table{},fn{};if(!builder||!Read(builder,&table)||!Read(table+0x360,&fn)||!fn){HlCount_(11);return;}HlCount_(10);
+inline void HlInsert(const uint8_t item[0x58]){const uintptr_t builder=HlBuilder();uint64_t table{},fn{};if(!builder||!Read(builder,&table)||!Read(table+V70(0x360,0x368),&fn)||!fn){HlCount_(11);return;}HlCount_(10);
  struct Desc{const void* data;uint64_t kind;} desc{item,8};reinterpret_cast<void(*)(uintptr_t,Desc*)>(fn)(builder,&desc);}
 
 // ---------------------------------------------------------------- state
@@ -48,6 +51,7 @@ struct HlModules{   // filled by the menu from each module's Select / Style sett
  bool block=false;nickel::visual::HighlightStyle blockStyle{};nickel::visual::HighlightStyle blockOwn[8]{};uint8_t blockUsed=1;   // styles 1..7 use slots 9..15
 };
 struct HlState{
+ std::atomic<uint64_t> handOutAt{0};   // 1.26.70: GetTickCount64 of the last graph whose single pass was not a hand pass (HlHandPreWork)
  std::mutex guard;HlModules modules{};std::shared_ptr<const HlModules> snapshot=std::make_shared<const HlModules>();   // snapshot: read lock-free by the hooks, replaced by ConfigureHighlight
  std::vector<HlSceneRecord> scenes;nickel::visual::RainbowSlot rainbow[16]{};
  volatile long tid178=0,tid17c=0,tid180=0;bool flag184=false;LARGE_INTEGER start{};volatile long fault=0,seen=0,active=0;void(*log)(const char*)=nullptr;
@@ -90,7 +94,7 @@ inline bool HlRecordValid(const HlSceneRecord& r){
 }
 // Camera origin folded to 1024: client->vtable[0x5c8]() +0x480 -> +0x658 float3.
 inline void HlCameraOrigin(uint8_t out[12]){std::memset(out,0,12);Context c{};if(!Client(&c))return;uint64_t table{},fn{},lr{},p{};
- if(!Read(c.client,&table)||!Read(table+0x5c8,&fn)||!fn)return;if(!CallGetter(fn,c.client,&lr)||!lr||!Read(lr+0x480,&p)||!p)return;float v[3];if(!Floats(p+0x658,v,3))return;
+ if(!Read(c.client,&table)||!Read(table+VT_CLIENT(0x5c8),&fn)||!fn)return;if(!CallGetter(fn,c.client,&lr)||!lr||!Read(lr+F_LEVELRENDERER(0x480),&p)||!p)return;float v[3];if(!Floats(p+F_LEVELRENDERERPLAYER(0x658),v,3))return;
  for(int i=0;i<3;++i)v[i]=v[i]-std::floor(v[i]*0.0009765625f)*1024.f;std::memcpy(out,v,12);}
 inline void HlEnsureScene(HlState& s,uintptr_t scene){
  HlSceneRecord& r=HlRecord(s,scene);if(HlRecordValid(r))return;HlCount_(HdEnsure);
@@ -149,7 +153,7 @@ inline uint8_t HlSelect(const HlModules& m,uintptr_t actor,bool local){   // loc
  if(m.walls&&HlFilter(m.wallsP,m.wallsM,m.wallsI,m.wallsPr,actor,local))bits|=1;
  if(m.chams&&HlFilter(m.chamsP,m.chamsM,m.chamsI,m.chamsPr,actor,local))bits|=2;
  if(m.item&&!local){uint64_t registry{};uint32_t entity{};uintptr_t element{};int32_t type{};uint64_t item{};char name[128]{};
-  if(Read(actor+0x10,&registry)&&registry&&Read(actor+0x18,&entity)&&Element(registry,entity,"ActorTypeComponent",4,&element)&&Read(element,&type)&&type==0x40&&(item=StackItem(actor+0x3d0))!=0&&Text(item+0xd8,name,sizeof(name))){
+  if(Read(actor+0x10,&registry)&&registry&&Read(actor+0x18,&entity)&&Element(registry,entity,"ActorTypeComponent",4,&element)&&Read(element,&type)&&type==0x40&&(item=StackItem(actor+F_ITEMACTOR(0x3d0)))!=0&&Text(item+F_ITEM(0xd8),name,sizeof(name))){
    auto bare=[](std::string s){const size_t c=s.rfind(':');return c==std::string::npos?s:s.substr(c+1);};const std::string id=bare(name);auto in=[&](const std::vector<std::string>& l){for(auto& e:l)if(bare(e)==id)return true;return false;};
    if((!m.itemWhite||in(m.itemWhiteList))&&(!m.itemBlack||!in(m.itemBlackList)))bits|=4;}}
  if(m.outline){ // local player only with Include Local Player; Players Only limits to players, otherwise mobs too
@@ -164,7 +168,7 @@ inline uint8_t HlSelect(const HlModules& m,uintptr_t actor,bool local){   // loc
 // On the render-graph thread (+0x178): cancel for the local player. Otherwise, if no highlight module is active, do
 // nothing; local player: cancel only if ClientInstance::vtable[0x680] (RenderPlayerModel) returns true; other
 // entities: cancel if the selection keeps them.
-inline bool HlRenderPlayerModel(){Context c{};if(!Client(&c))return false;uint64_t table{},fn{};if(!Read(c.client,&table)||!Read(table+0x680,&fn)||!fn)return false;
+inline bool HlRenderPlayerModel(){Context c{};if(!Client(&c))return false;uint64_t table{},fn{};if(!Read(c.client,&table)||!Read(table+VT_CLIENT(0x680),&fn)||!fn)return false;
  return reinterpret_cast<bool(*)(uintptr_t)>(fn)(c.client);}
 inline bool HlAddWork(void* actorPtr){
  auto& s=Highlight();const uintptr_t actor=(uintptr_t)actorPtr;if(!actor||!HlActive())return false;
@@ -184,7 +188,7 @@ inline HlPending HlBefore(void* params,void* actorPtr){
  const auto mp=std::atomic_load(&s.snapshot);
  const bool local=HlIsLocal(actor);if(local)HlCount_(HdLocal);const uint8_t bits=HlSelect(*mp,actor,local);if(!bits&&!local){HlCount_(HdNoBits);return p;}
  const uintptr_t scene=HlScene();if(!scene){HlCount_(HdNoScene);return p;}
- std::lock_guard<std::mutex> lock(s.guard);const uint8_t slot0=HlSlotBits(s,scene,0);const uint8_t slot3=local?HlSlotBits(s,scene,3):0;
+ std::lock_guard<std::mutex> lock(s.guard);const uint8_t slot0=HlSlotBits(s,scene,0);const uint8_t slot3=local&&!Unported70()?HlSlotBits(s,scene,3):0;   // port70: the slot 3 pass is always a second pass (see HlGraphWork)
  if(!(slot0&bits)&&!slot3){HlCount_(HdNoSlot);return p;}HlCount_(HdOn);
  p.on=true;p.scene=scene;p.list=HlItems(scene);p.count=HlCount(p.list);p.slot0=(uint8_t)(slot0&bits);p.slot3=slot3;
  p.saved17c=InterlockedExchange(&s.tid17c,(long)GetCurrentThreadId());return p;
@@ -204,6 +208,7 @@ struct HlHandState{DWORD tid=0;uintptr_t scene=0,list=0;uint64_t before=0;uint8_
 inline HlHandState& HlHand(){static auto* h=new HlHandState;return *h;}
 inline thread_local bool hlArmOpen=false;inline thread_local uint64_t hlArmBegin=0;
 inline void HlHandPreWork(){auto& s=Highlight();auto& h=HlHand();h.tid=0;if(!HlActive())return;const auto mp=std::atomic_load(&s.snapshot);const HlModules& m=*mp;if(!m.hand)return;
+ if(Unported70()&&GetTickCount64()-s.handOutAt<200)return;   // port70: one pass per graph; while another one is drawn the hand is left to the ordinary draw (marked, it would vanish)
  const uintptr_t scene=HlScene();if(!scene)return;std::lock_guard<std::mutex> lock(s.guard);
  const uint8_t main=m.handMainOn?HlSlotBits(s,scene,1):0;const uint8_t off=m.handOffOn?(m.handMerged?main:HlSlotBits(s,scene,2)):0;if(!main&&!off)return;
  h.scene=scene;h.list=HlItems(scene);h.before=HlCount(h.list);h.bitsMain=main;h.bitsOff=off;h.arm=m.handArm;h.merged=m.handMerged;h.armSeen=false;h.ranges.clear();h.tid=GetCurrentThreadId();}
@@ -245,7 +250,7 @@ struct HlArgs{uint64_t v[21];};
 // One pass: arg9 / arg11 point to 24 bytes that are copied; outputs are chained through MC 0x5698290.
 inline uint64_t HlCallPass(HlArgs& a,uint8_t copy9[24],uint8_t copy11[24],uint64_t idx,uint64_t count){
  const uintptr_t base=HlBase();uint64_t value{};
- if(idx+1==count){Read(a.v[10]+8,&value);}   // last pass: the real output is the incoming arg11.q1
+ if(idx+1==count||Unported70()){Read(a.v[10]+8,&value);}   // last pass: the real output is the incoming arg11.q1
  else{uint64_t q1{};Read(a.v[8]+8,&q1);value=reinterpret_cast<uint64_t(*)(uint64_t,uint64_t,uint64_t)>(base+Rva(0x5698290))(a.v[0],a.v[0],q1+8);}
  std::memcpy(copy11+8,&value,8);
  const uint64_t result=hlGraphOriginal(a.v[0],a.v[1],a.v[2],a.v[3],a.v[4],a.v[5],a.v[6],a.v[7],(uint64_t)copy9,a.v[9],(uint64_t)copy11,a.v[11],a.v[12],a.v[13],a.v[14],a.v[15],a.v[16],a.v[17],a.v[18],a.v[19],a.v[20]);
@@ -268,10 +273,13 @@ inline uint64_t HlGraphWork(HlArgs& a){
      if(!conflict){passes.back().mask|=bit;merged=true;}}
     if(!merged)passes.push_back({slot,bit});}}
  }
+ if(Unported70()&&!passes.empty()&&passes[0].slot!=1&&passes[0].slot!=2)s.handOutAt=GetTickCount64();
+ const bool dropped=Unported70()&&passes.size()>1;if(dropped)passes.resize(1);   // port70: MC 0x5698290 (intermediate target) has no equivalent, targets are handles: first pass only
  uint64_t result=0;
  if(passes.empty()){for(const auto& rg:copy.ranges)HlSetItems(rg,false);result=HlCallPass(a,copy9,copy11,0,1);}
  else{for(size_t i=0;i<passes.size();++i){HlApplyPass(copy,passes[i].slot,passes[i].mask);result=HlCallPass(a,copy9,copy11,i,passes.size());}}
- if(have)HlRestoreAll(copy);
+ if(have){HlRestoreAll(copy);
+  if(dropped){for(const auto& rg:copy.ranges)HlSetItems(rg,false);for(const auto& rg:copy.ranges)if(rg.slot==passes[0].slot&&(rg.style&passes[0].mask))HlSetItems(rg,true);}}   // port70: what the dropped passes would have drawn goes back to the ordinary draw (it vanished otherwise)
  return result;
 }
 inline bool HlGraphGuarded(HlArgs& a,uint64_t* result){HlCount_(HdGraph);__try{*result=HlGraphWork(a);return true;}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Highlight().faultWhere,3);InterlockedExchange(&Highlight().fault,1);return false;}}
@@ -310,7 +318,8 @@ inline uint64_t HlMaterialDetour(uint64_t a,uint64_t b,uint64_t c,uint64_t d,uin
 // ---------------------------------------------------------------- Walls: block entities (shared hook #9)
 // With Block Actors: context r9->vtable[0x48]() is true; matrix stack = *( *(rdx+0x28) + 0x18 ); W = top(+0x40),
 // V = top(+0); s = |position arg6| <= 0.1 ? 1 : 0.1/|p|; W' = M(+0xc0)·diag(s,s,s,1)·V·W (column-major A·B);
-// W is restored after drawing.
+// W is restored after drawing. Same in 1.26.70: render object slot +0x48 (reports/port-1.26.70/filters.md), holder+0x28,
+// context +0x18, stacks +0 / +0x40 / +0xc0 as in game_hand.hpp PenOpen and game_item_physics.hpp.
 inline bool hlWallsBlockActors=false;
 inline void HlMul(float out[16],const float* a,const float* b){float r[16];for(int j=0;j<4;++j)for(int i=0;i<4;++i){float v=0;for(int k=0;k<4;++k)v+=a[k*4+i]*b[j*4+k];r[j*4+i]=v;}std::memcpy(out,r,64);}
 inline uintptr_t HlStackTop(uintptr_t stack){uint64_t size{},map{},mapSize{},offset{},top{};if(!Read(stack+0x20,&size)||!size||!Read(stack+8,&map)||!Read(stack+0x10,&mapSize)||!mapSize||!Read(stack+0x18,&offset))return 0;
@@ -334,6 +343,7 @@ inline void ConfigureWallsBlockActors(bool on,void(*log)(const char*)){hlWallsBl
 inline int InstallHighlightHooks(void(*log)(const char*)){
  static int status=0;if(status)return status;status=-1;Highlight().log=log;uintptr_t base{};uint32_t size{};if(!Supported(&base,&size)){if(log)log("Highlight: unsupported game image");return status;}
  if(InstallActorHooks(log)!=1){if(log)log("Highlight: shared actor render hook unavailable");return status;}
+ static_assert(nickel::visual::kHighlightActorEmitRva==0x6698e30&&nickel::visual::kHighlightExcludePassRva[0]==0xbc301c0&&nickel::visual::kHighlightExcludePassRva[1]==0xbc324a0);   // written here too: the address tables are built from the literals of native/
  struct Hook{uint32_t rva;uint8_t bytes[17];size_t byteCount;void* detour;void** original;};
  const Hook hooks[]={
   {0xbb84ee0,{0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53},12,(void*)HlGraphDetour,(void**)&hlGraphOriginal},

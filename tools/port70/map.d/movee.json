@@ -1,0 +1,7 @@
+{
+ "comment": "group movee (game_movement_e.hpp: Path Finder, Pearl Chaser). Its code addresses are already mapped: 0x2af140 Inventory::dropSlot (items fragment), 0x2ceda40 interpolated eye position (core fragment). Proofs: reports/port-1.26.70/movee.md.",
+ "code": {},
+ "data": {
+  "0xeffad60": "0x103e6e20"
+ }
+}

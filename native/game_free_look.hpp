@@ -21,28 +21,29 @@ inline void ConfigureFreeLook(bool wanted,int mode,bool keep){auto& shared=FreeL
 
 // Reads rotation: r = *(actor+0x250) {pitch, yaw}; head = ActorHeadRotationComponent (0xbabe7211) [0], else yaw.
 inline bool FreeLookReadRotation(const Context& context,nickel::visual::LookRotation* out){
- uint64_t rotation{};float pair[2];if(!Read(context.actor+0x250,&rotation)||!rotation||!Floats(rotation,pair,2))return false;
+ uint64_t rotation{};float pair[2];if(!Read(context.actor+F_ACTOR(0x250),&rotation)||!rotation||!Floats(rotation,pair,2))return false;
  uintptr_t head{};float headYaw{};const bool hasHead=Element(context.registry,context.entity,"ActorHeadRotationComponent",8,&head)&&Floats(head,&headYaw,1);
  out->pitch=pair[0];out->yaw=pair[1];out->headYaw=hasHead?headYaw:pair[1];return true;
 }
 // Writes rotation: *(actor+0x250) = {pitch, yaw}; head: both floats = headYaw. Re-read before writing.
 inline bool FreeLookWriteRotation(const Context& context,const nickel::visual::LookRotation& pose){
- uint64_t rotation{};float old[2];if(!Read(context.actor+0x250,&rotation)||!rotation||!Floats(rotation,old,2))return false;
+ uint64_t rotation{};float old[2];if(!Read(context.actor+F_ACTOR(0x250),&rotation)||!rotation||!Floats(rotation,old,2))return false;
  const float pair[2]={pose.pitch,pose.yaw};memcpy((void*)rotation,pair,8);
  uintptr_t head{};float oldHead[2];if(Element(context.registry,context.entity,"ActorHeadRotationComponent",8,&head)&&Floats(head,oldHead,2)){const float both[2]={pose.headYaw,pose.headYaw};memcpy((void*)head,both,8);}
  return true;
 }
-// Perspective: options = client->vtable[0x560](client); option #3; setter at game RVA 0x5b6fe70(options, value).
+// Perspective: options = client->vtable[0x560](client); option #3 (pointer array at options+0x10, 1.26.70: +0x20);
+// setter at game RVA 0x5b6fe70(options, value).
 inline bool FreeLookPerspective(int* current,uint64_t* options){Context context{};if(!Client(&context))return false;*options=GameOptions(context);uint64_t option{};int32_t value{};
- if(!*options||!Read(*options+0x10+8ull*3,&option)||!option||!Read(option+0x18,&value))return false;*current=value;return true;}
+ if(!*options||!Read(*options+F_OPTIONS(0x10)+8ull*3,&option)||!option||!Read(option+0x18,&value))return false;*current=value;return true;}
 inline bool FreeLookSetPerspective(uint64_t options,int value){
  static int checked=0;uintptr_t base{};uint32_t size{};if(!Supported(&base,&size))return false;
- if(!checked){checked=-1;const uint8_t bytes[16]={0x56,0x57,0x48,0x83,0xec,0x48,0x89,0xd6,0x48,0x8b,0x81,0x40,0x1b,0x00,0x00,0x48};bool same=true;for(int i=0;i<16&&same;++i){uint8_t byte{};same=Read(base+Rva(0x5b6fe70)+i,&byte)&&byte==bytes[i];}if(same)checked=1;}
+ if(!checked){checked=-1;const uint8_t bytes[16]={0x56,0x57,0x48,0x83,0xec,0x48,0x89,0xd6,0x48,0x8b,0x81,0x40,0x1b,0x00,0x00,0x48};if(CodeIs(base+Rva(0x5b6fe70),bytes,16))checked=1;}   // CodeIs: the 1.26.70 bytes differ (options field +0x1b40 -> +0x1ba8)
  if(checked!=1)return false;reinterpret_cast<void(*)(uint64_t,int)>(base+Rva(0x5b6fe70))(options,value);return true;
 }
 // Camera angles: last entity of the camera view (same storages as Freecam); option 3 == 2 -> inverted vector.
 inline bool FreeLookCameraAngles(const Context& context,float* pitch,float* yaw){
- uintptr_t cameras[64]{};const int count=FreeCameraComponents(context,cameras,64);if(!count)return false;std::array<float,4> q{};if(!Floats(cameras[count-1]+0x30,q.data(),4))return false;
+ uintptr_t cameras[64]{};const int count=FreeCameraComponents(context,cameras,64);if(!count)return false;std::array<float,4> q{};if(!Floats(cameras[count-1]+V70(0x30,0x38),q.data(),4))return false;
  int perspective{};uint64_t options{};if(!FreeLookPerspective(&perspective,&options))return false;return nickel::visual::free_look_camera_angles(q,perspective==2,pitch,yaw);
 }
 

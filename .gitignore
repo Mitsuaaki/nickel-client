@@ -31,6 +31,8 @@ tools/*
 !tools/check_game_builds.py
 !tools/check_game_builds_test.py
 !tools/port_build.py
+!tools/port_map.py
+!tools/port70/
 !tools/build_profile.py
 !tools/gen_signatures.py
 !tools/boundaries.json

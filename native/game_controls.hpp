@@ -3,7 +3,7 @@
 // Hook #245: game function at RVA 0x4ca6610 renders a control (7 arguments, rdx = control, returns int; returning 0
 // without calling the game skips the draw). Control offsets (1.26.62.01): float2 position +0x10, flags +0x18 (bit 0
 // cleared after a write), std::string name +0x20, offset from parent +0x40, size +0x48, weak parent +0x88, children
-// (vector of shared pointers, 16 bytes each) +0x98.
+// (vector of shared pointers, 16 bytes each) +0x98. 1.26.70: same control layout (the render function is unchanged).
 // Writes into game memory are guarded by SEH. The written position is the top-left corner of our HUD element; the
 // parent is read without locking its weak pointer; Chat only applies on the "hud_screen" screen.
 #pragma once
@@ -31,7 +31,7 @@ inline int ControlWork(void* control){
   return 0;}
  if(slot.hudOnly&&strcmp(currentScreen,"hud_screen"))return 0;
  if(slot.hide)return 1;
- Context context{};uint64_t gui{};float size[6],own[2];if(!Client(&context)||!Read(context.client+0x668,&gui)||!gui||!Floats(gui+0x40,size,6)||!(size[0]>0)||!(size[1]>0)||!(size[4]>0)||!(size[5]>0))return 0;
+ Context context{};uint64_t gui{};float size[6],own[2];if(!Client(&context)||!Read(context.client+F_CLIENT(0x668),&gui)||!gui||!Floats(gui+0x40,size,6)||!(size[0]>0)||!(size[1]>0)||!(size[4]>0)||!(size[5]>0))return 0;
  const float ratioX=size[4]/size[0],ratioY=size[5]/size[1];float where[2];memcpy(own,(void*)(self+0x48),8);memcpy(where,(void*)(self+0x10),8);
  if(slot.x>-10000)PlaceControl(self,slot.x*ratioX,slot.y*ratioY,0);
  AcquireSRWLockExclusive(&shared.lock);auto& live=shared.slots[index];live.width=own[0]/ratioX;live.height=own[1]/ratioY;if(!slot.moved){live.nativeX=where[0]/ratioX;live.nativeY=where[1]/ratioY;}if(slot.x>-10000)live.moved=true;++live.seen;ReleaseSRWLockExclusive(&shared.lock);return 0;

@@ -4,6 +4,10 @@
 // direction, seeded with splitmix64 of the id), spins it in the air or in water and settles it on the ground. The top W
 // of the context's world matrix stack is replaced BEFORE rendering by W*T(pos)*P*inverse(B)*T(-pos)
 // (B = vanilla bob/spin transform) and restored AFTER.
+// 1.26.70: the ItemActor members are 0x18 higher (stack +0x3e8, age +0x480, bob offset +0x48c, +0x498, optional
+// +0x49c / +0x4a0 / +0x4a4: constructor 0x38ca7f0), Item vtable +0x30 unchanged, BlockLegacy flag word +0x130 -> +0x140.
+// The bit tested here (0x100) is the game's own `test byte [legacy+0x131],1` -> `[legacy+0x141],1` of the item entity
+// renderer (0x6e718d0), before the same 0.2 lift.
 #pragma once
 #include "game_hand.hpp"
 #include "game_filter.hpp"
@@ -20,10 +24,10 @@ inline void PhysicsWork(void* holder,void* actorPtr,void* posPtr,PhysicsToken* t
  auto& s=Physics();bool randomYaw,blockItems;float spin,settle;{std::lock_guard<std::mutex> l(s.guard);if(!s.enabled)return;randomYaw=s.randomYaw;blockItems=s.blockItems;spin=s.spin;settle=s.settle;}
  const uintptr_t actor=(uintptr_t)actorPtr;if(!QuietContext(holder)||!posPtr)return;uintptr_t registry{},element{};uint32_t entity{};int32_t type{};uint8_t hidden{};uint64_t id{};
  if(!ActorEntity(actor,&registry,&entity)||!Element(registry,entity,"ActorTypeComponent",4,&element)||!Read(element,&type)||type!=0x40)return;
- if(!Read(actor+0x480,&hidden)||hidden||!Element(registry,entity,"RuntimeIDComponent",8,&element)||!Read(element,&id))return;
- const uint64_t stack=actor+0x3d0;uint64_t cb{},item{};uint32_t strong{};if(!Read(stack+8,&cb)||!cb||!Read(cb+8,&strong)||!strong||!Read(cb,&item)||!item)return;
+ if(!Read(actor+F_ITEMACTOR(0x480),&hidden)||hidden||!Element(registry,entity,"RuntimeIDComponent",8,&element)||!Read(element,&id))return;
+ const uint64_t stack=actor+F_ITEMACTOR(0x3d0);uint64_t cb{},item{};uint32_t strong{};if(!Read(stack+8,&cb)||!cb||!Read(cb+8,&strong)||!strong||!Read(cb,&item)||!item)return;
  Context c{};if(!Supported(&c.base,&c.size))return;bool flat=true;uint64_t block=0;
- {const uint64_t f=Virtual(c,item,0x30);if(f)CallGetter(f,item,&block);
+ {const uint64_t f=Virtual(c,item,VT_ITEM(0x30));if(f)CallGetter(f,item,&block);
   if(block){const int kind=reinterpret_cast<int(*)(uint64_t)>(c.base+Rva(0x5757550))(stack);if(kind!=1){if(!blockItems)return;flat=false;}}}
  const double now=PhysicsNowMs();PhysicsItem st{};
  {std::lock_guard<std::mutex> l(s.guard);if(now-s.purge>=1000){s.purge=now;for(auto it=s.items.begin();it!=s.items.end();)if(now-it->second.seen>2000)it=s.items.erase(it);else ++it;}
@@ -38,9 +42,9 @@ inline void PhysicsWork(void* holder,void* actorPtr,void* posPtr,PhysicsToken* t
  float height=0;if(Element(registry,entity,"OffsetsComponent",0x44,&element))Floats(element,&height,1);
  const float deg=57.29578f;Mat4 P=Translation(0,(flat?.03f:.125f)-height,0)*Rotation(st.yaw*deg,0,1,0)*Rotation(st.pitch*deg,1,0,0)*Rotation(st.roll*deg,0,0,1);if(flat)P=P*Rotation(90,1,0,0);
  // rebuild the vanilla transform B
- float a=0;Read((uintptr_t)holder+0xb0,&a);int32_t age{};float bobOffs{};Read(actor+0x468,&age);Read(actor+0x474,&bobOffs);uint8_t optOn{},optB{};float extraDeg=0;
- const bool optional=Read(actor+0x48c,&optOn)&&optOn==1&&Read(actor+0x484,&optB)&&optB!=0;if(optional)Read(actor+0x488,&extraDeg);
- uint64_t flags{};const float base=(block&&Read(block+0x130,&flags)&&!(flags&0x100))?.2f:0.f;const float sec=((float)age+a)/20.f;
+ float a=0;Read((uintptr_t)holder+0xb0,&a);int32_t age{};float bobOffs{};Read(actor+F_ITEMACTOR(0x468),&age);Read(actor+F_ITEMACTOR(0x474),&bobOffs);uint8_t optOn{},optB{};float extraDeg=0;
+ const bool optional=Read(actor+F_ITEMACTOR(0x48c),&optOn)&&optOn==1&&Read(actor+F_ITEMACTOR(0x484),&optB)&&optB!=0;if(optional)Read(actor+F_ITEMACTOR(0x488),&extraDeg);
+ uint64_t flags{};const float base=(block&&Read(block+F_BLOCKLEGACY(0x130),&flags)&&!(flags&0x100))?.2f:0.f;const float sec=((float)age+a)/20.f;
  const float m=optional?std::clamp(2*sec,0.f,1.f):1.f,bob=std::sin(2*sec+m*bobOffs)*.1f+.1f;float yb=base+bob,extra=0;
  if(optional){const float t=std::clamp(sec/.4f,0.f,1.f);yb=base+bob+(1-t*t*t)*.4f;extra=extraDeg;}
  const float theta=(std::max(0.f,sec-.025f)*57.29578f+extra);Mat4 B=Translation(0,yb,0)*Rotation(theta,0,1,0),Binv{};if(!Inverse(B,&Binv))return;

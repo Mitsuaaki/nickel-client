@@ -72,7 +72,9 @@
 //   maximum step = Aim Speed / 100 * 90 degrees.
 // - Highlight: wireframe box of the rescue cell (target + face direction) in Highlight Color while a rescue is planned.
 // Game offsets: actor+0x240 position state (x, y, z at +0, velocity at +0x18), actor+0x248 box (6 floats), actor+0x250
-// rotation (pitch, yaw), actor+0x200 level.
+// rotation (pitch, yaw), actor+0x200 level. 1.26.70: +0x248 / +0x250 / +0x258 (F_ACTOR), level still +0x200; every
+// attribute id is one higher (health 7, absorption 0xe); BlockSource raycast slot 0x1a0 (VT_BLOCKSOURCE). Proofs:
+// reports/port-1.26.70/moved.md.
 #pragma once
 #include "game_actions.hpp"
 #include "game_auto_anchor.hpp"
@@ -426,7 +428,7 @@ inline LookTpShared& LookTp() { static auto* s = new LookTpShared; return *s; }
 // Local teleport: position and previous position set, velocity cleared, collision box translated.
 inline bool LookTpMove(uintptr_t actor, const float* pos) {
     uint64_t state{}, box{};
-    if (!Read(actor + 0x240, &state) || !state || !Read(actor + 0x248, &box) || !box) return false;
+    if (!Read(actor + F_ACTOR(0x240), &state) || !state || !Read(actor + F_ACTOR(0x248), &box) || !box) return false;
     float old[3]{};
     if (!Floats(state, old, 3)) return false;
     const float d[3] = {pos[0] - old[0], pos[1] - old[1], pos[2] - old[2]};
@@ -448,7 +450,7 @@ inline void LookTpActivate() {
     if (!ActorPos(c.actor, eye) || !RotRead(c.actor, &pitch, &yaw) || !ReadYaw(&yaw)) return;
     const float p = pitch * 0.01745329238474369f, y = yaw * 0.01745329238474369f;
     const float to[3] = {eye[0] - std::sin(y) * std::cos(p) * R, eye[1] - std::sin(p) * R, eye[2] + std::cos(y) * std::cos(p) * R};
-    const uint64_t clipOf = Virtual0(c, region, 0x198);
+    const uint64_t clipOf = Virtual0(c, region, VT_BLOCKSOURCE(0x198));
     if (!clipOf) return;
     using Clip = void*(*)(uint64_t, void*, const float*, const float*, bool, bool, int, bool, bool, uint64_t, const std::function<bool()>*, bool);
     static const std::function<bool()> accept = [] { return true; };
@@ -543,7 +545,7 @@ inline int MlgInInventory(const Context& c, const MlgItem& it) {   // first slot
     return -1;
 }
 inline bool MlgAir(const Context& c, uint64_t region, const int32_t* p) { uint8_t a{}, b{}; return BlockFlags(RegionBlock(c, region, p), &a, &b) && a == 0; }
-inline bool MlgActorBox(uintptr_t actor, float* bb) { uint64_t p{}; return Read(actor + 0x248, &p) && p && Floats(p, bb, 6); }
+inline bool MlgActorBox(uintptr_t actor, float* bb) { uint64_t p{}; return Read(actor + F_ACTOR(0x248), &p) && p && Floats(p, bb, 6); }
 inline bool MlgCellInBox(const float* bb, const int32_t* t) {
     const float x = (float)t[0], y = (float)t[1], z = (float)t[2];
     return x < bb[3] && y < bb[4] && z < bb[5] && bb[0] < x + 1.f && bb[1] < y + 1.f && bb[2] < z + 1.f;
@@ -742,8 +744,8 @@ inline bool MlgEvaluate(const Context& c, AutoMlgShared& s, MlgEval* ev) {
         if (!(s.minDamage.load() <= damage)) return false;
     } else {
         float health{}, maxHealth{}, absorption{}, maxAbsorption{};
-        const bool haveHealth = Attribute(c.registry, c.entity, 6, &health, &maxHealth);
-        if (!Attribute(c.registry, c.entity, 0xd, &absorption, &maxAbsorption)) absorption = 0.f;
+        const bool haveHealth = Attribute(c.registry, c.entity, V70(6, 7), &health, &maxHealth);
+        if (!Attribute(c.registry, c.entity, V70(0xd, 0xe), &absorption, &maxAbsorption)) absorption = 0.f;
         if (haveHealth && damage < health + absorption) return false;
     }
     ev->want = true;
@@ -886,7 +888,7 @@ inline void AutoMlgTickWork() {
     if (!Local(&c)) { if (phase) AutoMlgReset(); return; }
     {   // client level tick only
         uint64_t level{};
-        Read(c.actor + 0x200, &level);
+        Read(c.actor + F_ACTOR(0x200), &level);
         if ((uint64_t)currentTickLevel != level) return;
     }
     if (phase == 3) {

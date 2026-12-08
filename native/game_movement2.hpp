@@ -17,6 +17,8 @@
 //   has a zero BlockLegacy byte +0x28: Y = stored Y + 0.1, movement (+0x48, +0x50) zeroed, input bits 10..13 (+0x88)
 //   cleared; Falling Only: Y velocity < 0, not flying (abilities 0x6de78dc5 +4 bit 0), not gliding (actor flag 32),
 //   not in water or lava.
+// 1.26.70: actor+0x240 / +0x248 -> +0x248 / +0x250 (F_ACTOR), BlockLegacy name +0xe8 -> +0xf0; the jump hook arguments, the
+// components and the PlayerAuthInputPacket fields are unchanged (reports/port-1.26.70/movea.md).
 #pragma once
 #include "game_actions.hpp"
 #include <atomic>
@@ -36,13 +38,13 @@ inline float Move2FallDistance(const Context& c){uintptr_t storage{},element{};f
 // Distance from the feet down to the first non-air block under the player's box (every column the box covers: a box on
 // a block edge lands on the neighbouring column), searched over "depth" blocks: 1 found, 0 only air, -1 unknown (a block
 // that cannot be read: chunk not loaded yet after a fast flight, no region).
-inline int Move2GroundBelow(const Context& c,float depth,float* distance){uint64_t bb{};float b[6]{};if(!Read(c.actor+0x248,&bb)||!bb||!Floats(bb,b,6))return -1;
+inline int Move2GroundBelow(const Context& c,float depth,float* distance){uint64_t bb{};float b[6]{};if(!Read(c.actor+F_ACTOR(0x248),&bb)||!bb||!Floats(bb,b,6))return -1;
  const float feet=b[1];const uint64_t region=ActorRegion(c);if(!region)return -1;
  const int32_t x0=(int32_t)std::floor(b[0]+1e-3f),x1=(int32_t)std::floor(b[3]-1e-3f),z0=(int32_t)std::floor(b[2]+1e-3f),z1=(int32_t)std::floor(b[5]-1e-3f);if(x1-x0>2||z1-z0>2)return -1;
  for(int32_t y=(int32_t)std::floor(feet-0.001f);y>=(int32_t)std::floor(feet-depth);--y)for(int32_t x=x0;x<=x1;++x)for(int32_t z=z0;z<=z1;++z){const int32_t pos[3]={x,y,z};const uint64_t block=RegionBlock(c,region,pos);uint64_t legacy{};char name[96]{};
-  if(!block||!Read(block+0x68,&legacy)||!legacy||!Text(legacy+0xe8,name,sizeof(name)))return -1;if(!strstr(name,"air")){*distance=feet-(float)(y+1);return 1;}}
+  if(!block||!Read(block+0x68,&legacy)||!legacy||!Text(legacy+F_BLOCKLEGACY(0xe8),name,sizeof(name)))return -1;if(!strstr(name,"air")){*distance=feet-(float)(y+1);return 1;}}
  return 0;}
-inline void Move2GlideTick(const Context& c){auto& m=Move2();uint64_t st{};float vy{};if(!Read(c.actor+0x240,&st)||!st||!Read(st+0x1c,&vy)){m.glideWindow=false;return;}
+inline void Move2GlideTick(const Context& c){auto& m=Move2();uint64_t st{};float vy{};if(!Read(c.actor+F_ACTOR(0x240),&st)||!st||!Read(st+0x1c,&vy)){m.glideWindow=false;return;}
  float ground{};int below=0;const bool falling=vy<0&&(m.flyAssist||Move2FallDistance(c)>2.f);if(falling)below=Move2GroundBelow(c,-vy+1.5f,&ground);
  const bool closeToGround=falling&&(below<0||(below>0&&ground<=-vy+1.5f));m.glideWindow=closeToGround;   // unknown ground: glide anyway
  if(closeToGround&&vy<-.4f)*(float*)(st+0x1c)=-.4f;}

@@ -23,7 +23,8 @@
 //   held packet is older than Delay ms (then the cooldown starts).
 // - Indicator: a wireframe box (actor box size) at the last received real position of each record that is held or
 //   younger than Delay + 250 ms, in Indicator Color.
-// - Game offsets: actor+0x240 position state (x, y, z), actor+0x248 box.
+// - Game offsets: actor+0x240 position state (x, y, z), actor+0x248 box (1.26.70: +0x248 / +0x250; the packet
+//   fields above are unchanged there).
 #pragma once
 #include "game_combat.hpp"
 #include "game_lag.hpp"
@@ -164,7 +165,7 @@ inline void BacktrackTick(){auto& s=Backtrack();if(s.fault)return;__try{Backtrac
 inline void BacktrackLinesWork(const float*,std::vector<WorldLine>* out){auto& s=Backtrack();if(!s.enabled||!s.indicator)return;Context c{};if(!Local(&c))return;
  std::lock_guard<std::recursive_mutex> lock(s.guard);const int64_t now=LagNs();const double window=(double)s.delay.load()+250.0;float color[4];memcpy(color,s.color,16);
  for(auto& kv:s.records){if(!s.held.count(kv.first)&&(double)(now-kv.second.at)/1e6>window)continue;uintptr_t actor{};if(!BacktrackActor(c,kv.first,&actor))continue;
-  float feet[3],cur[3],size[6];uint64_t bb{};if(!ActorFeet(actor,feet)||!ActorPos(actor,cur)||!Read(actor+0x248,&bb)||!bb||!Floats(bb,size,6))continue;
+  float feet[3],cur[3],size[6];uint64_t bb{};if(!ActorFeet(actor,feet)||!ActorPos(actor,cur)||!Read(actor+F_ACTOR(0x248),&bb)||!bb||!Floats(bb,size,6))continue;
   const float hx=(size[3]-size[0])*0.5f,hz=(size[5]-size[2])*0.5f,h=size[4]-size[1],base=kv.second.pos[1]-(cur[1]-feet[1]);
   const float lo[3]={kv.second.pos[0]-hx,base,kv.second.pos[2]-hz},hi[3]={kv.second.pos[0]+hx,base+h,kv.second.pos[2]+hz};
   static const int pick[8][3]={{0,0,0},{1,0,0},{1,0,1},{0,0,1},{0,1,0},{1,1,0},{1,1,1},{0,1,1}};static const int edges[12][2]={{0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},{0,4},{1,5},{2,6},{3,7}};

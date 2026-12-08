@@ -1,0 +1,20 @@
+{
+ "comment": "group visuals (highlight, Block ESP, Nametags, Xray, Item Physics, visual filters, Visual Range). Proofs: reports/port-1.26.70/visuals.md.",
+ "code": {
+  "0x7921b70": "0x77c4230",
+  "0x680a730": "0x5f6d4c0",
+  "0x68b0ac0": "0x5f6d670",
+  "0x791f170": "0x77c1a90",
+  "0x6b1c3e0": "0x2fea9a0",
+  "0x5ad68f0": "0x5df4d20",
+  "0x6a3a570": "0x626eb50",
+  "0x5418de0": "0x2213350",
+  "0x4dea990": "0x4b3f550",
+  "0xbb84ee0": "0x4a58510",
+  "0x4df8370": "0x4b74ab0",
+  "0xbc301c0": "0x4b12a10",
+  "0xbc324a0": "0x4b15050",
+  "0x5aba5c0": "0xc15aa0"
+ },
+ "data": {}
+}

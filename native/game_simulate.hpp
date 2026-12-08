@@ -1,12 +1,12 @@
 // Movement simulator for the script API (player.simulate): predicts the local player's next ticks with the game's player
 // physics, from the current state and an input, without touching the player.
 // - State: feet position (centre of the box bottom), box size *(actor+0x248), velocity *(*(actor+0x240)+0x18), on-ground
-//   flag, yaw (degrees).
+//   flag, yaw (degrees). 1.26.70: actor+0x250 / +0x248 (F_ACTOR), the state vector itself is unchanged.
 // - One tick: jump (first tick only, on the ground: vertical speed 0.42, sprint adds 0.2 along the yaw); input (strafe,
 //   forward in [-1, 1], x 0.3 when sneaking, normalized when longer than 1) times the acceleration: on the ground
 //   speed x 0.16277136 / slip^3 with slip = block friction x 0.91 (speed 0.1, x 1.3 sprinting), in the air 0.02
 //   (0.026 sprinting), turned by the yaw; then the move against the collision boxes of the blocks (BlockSource vtable
-//   +0xb0 over the swept box, entries of 0x30 bytes, box at +8, entries flagged at +0x2c skipped): vertical first, then
+//   +0xb0 (1.26.70: +0xb8, same entries) over the swept box, entries of 0x30 bytes, box at +8, entries flagged at +0x2c skipped): vertical first, then
 //   the larger horizontal axis, with a 0.5625 step-up when a horizontal move is blocked on the ground; a blocked axis
 //   stops its velocity; then gravity 0.08, vertical drag 0.98 and the horizontal slip.
 // - Outcome per tick: Normal; UnloadedChunk when the box reaches an unloaded chunk; Unreliable in a liquid, on a ladder or
@@ -57,8 +57,8 @@ inline bool SimLoaded(const SimWorld& w,const float* box){if(!w.chunkAt)return t
 
 // Runs up to `ticks` ticks; false when the player or the world is not available (nothing to report).
 inline bool Simulate(const SimInput& in,int ticks,std::vector<SimTick>& out){
- out.clear();SimWorld w;if(!Local(&w.c))return false;w.region=ActorRegion(w.c);if(!w.region)return false;w.fetch=Virtual0(w.c,w.region,0xb0);w.chunkAt=Virtual(w.c,w.region,0x148);
- uint64_t st{},bb{};float box[6]{},v[3]{};if(!Read(w.c.actor+0x240,&st)||!st||!Read(w.c.actor+0x248,&bb)||!bb||!Floats(bb,box,6))return false;if(!Floats(st+0x18,v,3))v[0]=v[1]=v[2]=0;
+ out.clear();SimWorld w;if(!Local(&w.c))return false;w.region=ActorRegion(w.c);if(!w.region)return false;w.fetch=Virtual0(w.c,w.region,VT_BLOCKSOURCE(0xb0));w.chunkAt=Virtual(w.c,w.region,VT_BLOCKSOURCE(0x148));
+ uint64_t st{},bb{};float box[6]{},v[3]{};if(!Read(w.c.actor+F_ACTOR(0x240),&st)||!st||!Read(w.c.actor+F_ACTOR(0x248),&bb)||!bb||!Floats(bb,box,6))return false;if(!Floats(st+0x18,v,3))v[0]=v[1]=v[2]=0;
  bool onGround=ActionOnGround(w.c.actor);
  const bool finite=std::isfinite(in.strafe)&&std::isfinite(in.forward)&&std::isfinite(in.yaw);
  uintptr_t ride{};uint32_t mount{};const bool mounted=Element(w.c.registry,w.c.entity,"PassengerComponent",16,&ride)&&Read(ride,&mount)&&(mount&0x3ffff)!=0x3ffff;

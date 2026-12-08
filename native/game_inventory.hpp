@@ -11,6 +11,8 @@
 // is empty, Swap (2) otherwise; finished by RVA 0x2b71680 then RVA 0x2b72860.
 // The legacy transaction path (servers without ItemStackRequest) is not implemented; ActionCursorBusy guards against
 // an occupied cursor.
+// 1.26.70: the handler is at *(player+0xaf8); its functions, the screen context (0x148-byte component, same lists),
+// the action vtables (6 slots, write = slot 4) and the three packets are laid out as in the reference build.
 #pragma once
 #include "game_actions.hpp"
 #include <functional>
@@ -67,7 +69,7 @@ inline uint8_t* InvNewAction(uint8_t type,uint8_t count,const InvSlotInfo& src,c
  a[8]=type;a[0x10]=1;a[0x11]=type!=2;a[0x12]=count;InvPutInfo(a+0x18,src);InvPutInfo(a+0x40,dst);return a;}
 // Move a whole stack (Replenish).
 inline int InvMoveStack(const Context& c,uintptr_t actor,uint8_t srcC,int srcSlot,uint8_t dstC,int dstSlot,int count){
- if(ActionCursorBusy(c,actor))return 2;uint64_t mgr{};if(!Read(actor+0xae0,&mgr)||!mgr)return 1;
+ if(ActionCursorBusy(c,actor))return 2;uint64_t mgr{};if(!Read(actor+F_ACTOR(0xae0),&mgr)||!mgr)return 1;
  const uint64_t enabled=Virtual0(c,mgr,8);if(!enabled||!(reinterpret_cast<bool(*)(uint64_t)>(enabled)(mgr)))return 1;
  if(count<1||count>255)return 5;
  bool valid=false;{uint64_t cur{};if(Read(mgr+0x68,&cur)&&!cur){reinterpret_cast<void(*)(uint64_t,int)>(c.base+Rva(0x2b71330))(mgr,InvScreenOpen()?0:1);Read(mgr+0x68,&cur);valid=cur!=0;}}

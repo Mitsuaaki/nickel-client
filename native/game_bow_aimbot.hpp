@@ -24,6 +24,10 @@
 //   published; four corner brackets (arms 9..16, outline 4 px rgba 25,18,36,190 (main colour: Nickel orange) then 2 px rgb 180,123,255) rotate
 //   around it at 0.6 rad/s counted from the enable time. BowIndicatorLines() builds the 16 segments for the overlay.
 // Enabling or disabling restarts the timer and clears the valid flag.
+// 1.26.70 (reports/port-1.26.70/combatb.md): ClientInstance vtable +0x5c8 / +0x5c0 -> +0x508 / +0x500, renderer +0x480 ->
+// +0x488, camera position +0x658 -> +0x660, GuiData client+0x668 -> +0x678, actor +0x240 / +0x248 -> +8, +0x5e0 -> +0x5f8,
+// use duration vtable +0x498 -> +0x4a8, clip +0x198 -> +0x1a0; the look matrix (camera+0x3c0), GuiData +0x40, the
+// component sizes and game 0x2ceda40 (mapped) are as in the reference build.
 #pragma once
 #include "game_combat.hpp"
 #include "game_rotation.hpp"
@@ -55,13 +59,13 @@ inline void BowAimbotActivate(){auto& s=BowAimbot();{std::lock_guard<std::mutex>
 // Bow in the selected slot being drawn: out = flight parameters (speed = bow power); false for anything else.
 inline bool BowPrepare(const Context& c,uint64_t actor,float alpha,TrajectoryParams* out){
  uint64_t supplies{},inventory{};int32_t selected{};
- if(!Read(actor+0x5e0,&supplies)||!supplies||!Read(supplies+0x10,&selected)||selected<0||selected>40||!Read(supplies+0xb8,&inventory)||!inventory)return false;
+ if(!Read(actor+F_ACTOR(0x5e0),&supplies)||!supplies||!Read(supplies+0x10,&selected)||selected<0||selected>40||!Read(supplies+0xb8,&inventory)||!inventory)return false;
  const uint64_t get=Virtual(c,inventory,0x38);if(!get)return false;
  const uint64_t stack=reinterpret_cast<uint64_t(*)(uint64_t,int)>(get)(inventory,selected);if(!ValidStack(stack))return false;
  const uint64_t item=ItemOf(stack);char full[64]{};if(!item||!Text(item+0xd8,full,sizeof(full)))return false;
  const char* n=!strncmp(full,"minecraft:",10)?full+10:full;if(strcmp(n,"bow"))return false;
- const uint64_t useOf=Virtual(c,actor,0x498);const int duration=useOf?reinterpret_cast<int(*)(uint64_t)>(useOf)(actor):0;if(duration<=0)return false;
- const uint64_t powerOf=Virtual(c,item,0x28);if(!powerOf)return false;
+ const uint64_t useOf=Virtual(c,actor,VT_ACTOR(0x498));const int duration=useOf?reinterpret_cast<int(*)(uint64_t)>(useOf)(actor):0;if(duration<=0)return false;
+ const uint64_t powerOf=Virtual(c,item,VT_ITEM(0x28));if(!powerOf)return false;
  const float power=reinterpret_cast<float(*)(uint64_t,uint64_t,int,float)>(powerOf)(item,stack,duration,alpha);
  TrajectoryParams params=TrajectoryBds(0);params.speed=BowLaunchSpeed(power,duration);if(!(params.speed>0))return false;
  *out=params;return true;}
@@ -72,12 +76,12 @@ inline void BowDiag(const char* fmt,...){static char last[200]{};static int coun
  if(!strcmp(line,last))return;memcpy(last,line,sizeof(last));++count;actionLog(line);}
 // Why BowPrepare says no (only called while Bow Aimbot is enabled and it failed).
 inline void BowDiagPrepare(const Context& c,uint64_t actor){uint64_t supplies{},inventory{};int32_t selected{};
- if(!Read(actor+0x5e0,&supplies)||!supplies||!Read(supplies+0x10,&selected)||selected<0||selected>40||!Read(supplies+0xb8,&inventory)||!inventory){BowDiag("Bow Aimbot: inventory not readable");return;}
+ if(!Read(actor+F_ACTOR(0x5e0),&supplies)||!supplies||!Read(supplies+0x10,&selected)||selected<0||selected>40||!Read(supplies+0xb8,&inventory)||!inventory){BowDiag("Bow Aimbot: inventory not readable");return;}
  const uint64_t get=Virtual(c,inventory,0x38);const uint64_t stack=get?reinterpret_cast<uint64_t(*)(uint64_t,int)>(get)(inventory,selected):0;if(!ValidStack(stack)){BowDiag("Bow Aimbot: waiting, empty hand");return;}
  const uint64_t item=ItemOf(stack);char full[64]{};if(!item||!Text(item+0xd8,full,sizeof(full))){BowDiag("Bow Aimbot: held item not readable");return;}
  const char* n=!strncmp(full,"minecraft:",10)?full+10:full;if(strcmp(n,"bow")){BowDiag("Bow Aimbot: waiting, no bow in hand");return;}
- const uint64_t useOf=Virtual(c,actor,0x498);const int duration=useOf?reinterpret_cast<int(*)(uint64_t)>(useOf)(actor):0;if(duration<=0){BowDiag("Bow Aimbot: bow in hand, not drawn (use duration %d)",duration>0?1:duration<0?-1:0);return;}
- const uint64_t powerOf=Virtual(c,item,0x28);const float power=powerOf?reinterpret_cast<float(*)(uint64_t,uint64_t,int,float)>(powerOf)(item,stack,duration,1.0f):-1.f;
+ const uint64_t useOf=Virtual(c,actor,VT_ACTOR(0x498));const int duration=useOf?reinterpret_cast<int(*)(uint64_t)>(useOf)(actor):0;if(duration<=0){BowDiag("Bow Aimbot: bow in hand, not drawn (use duration %d)",duration>0?1:duration<0?-1:0);return;}
+ const uint64_t powerOf=Virtual(c,item,VT_ITEM(0x28));const float power=powerOf?reinterpret_cast<float(*)(uint64_t,uint64_t,int,float)>(powerOf)(item,stack,duration,1.0f):-1.f;
  BowDiag("Bow Aimbot: bow drawn but no launch speed (power %.2f, use duration %d)",(double)power,duration>36000?2:1);}
 
 // Throw Aimbot (Nickel): the same aim for the items thrown straight from the hand. While a snowball, an egg or (if
@@ -88,7 +92,7 @@ inline int BowWanted(const Context& c,uint64_t actor,TrajectoryParams* out,BowAi
  if(s.enabled&&BowPrepare(c,actor,1.0f,out)){if(cfg){std::lock_guard<std::mutex> lock(s.guard);*cfg=s.cfg;}return 0;}
  if(!s.throwEnabled)return -1;
  uint64_t supplies{},inventory{};int32_t selected{};
- if(!Read(actor+0x5e0,&supplies)||!supplies||!Read(supplies+0x10,&selected)||selected<0||selected>40||!Read(supplies+0xb8,&inventory)||!inventory)return -1;
+ if(!Read(actor+F_ACTOR(0x5e0),&supplies)||!supplies||!Read(supplies+0x10,&selected)||selected<0||selected>40||!Read(supplies+0xb8,&inventory)||!inventory)return -1;
  const uint64_t get=Virtual(c,inventory,0x38);if(!get)return -1;
  const uint64_t stack=reinterpret_cast<uint64_t(*)(uint64_t,int)>(get)(inventory,selected);if(!ValidStack(stack))return -1;
  const uint64_t item=ItemOf(stack);char full[64]{};int kind{};if(!item||!Text(item+0xd8,full,sizeof(full))||!TrajectoryKind(full,&kind)||kind<1||kind>3)return -1;
@@ -116,10 +120,10 @@ inline bool BowSolve(const TrajectoryParams& p,const float* d,float* out,float* 
 // Camera: position and the first 15 floats of the look matrix.
 struct BowCameraData{float origin[3];float m[15];};
 inline bool BowCamera(const Context& c,BowCameraData* out){
- const uint64_t rendererOf=Virtual(c,c.client,0x5c8),cameraOf=Virtual(c,c.client,0x5c0);if(!rendererOf||!cameraOf)return false;
- const uint64_t renderer=reinterpret_cast<uint64_t(*)(uint64_t)>(rendererOf)(c.client);uint64_t holder{};if(!renderer||!Read(renderer+0x480,&holder)||!holder)return false;
+ const uint64_t rendererOf=Virtual(c,c.client,VT_CLIENT(0x5c8)),cameraOf=Virtual(c,c.client,VT_CLIENT(0x5c0));if(!rendererOf||!cameraOf)return false;
+ const uint64_t renderer=reinterpret_cast<uint64_t(*)(uint64_t)>(rendererOf)(c.client);uint64_t holder{};if(!renderer||!Read(renderer+F_LEVELRENDERER(0x480),&holder)||!holder)return false;
  const uint64_t camera=reinterpret_cast<uint64_t(*)(uint64_t)>(cameraOf)(c.client);
- return camera&&Floats(holder+0x658,out->origin,3)&&Floats(camera+0x3c0,out->m,15);}
+ return camera&&Floats(holder+V70(0x658,0x660),out->origin,3)&&Floats(camera+0x3c0,out->m,15);}
 // Angle (degrees) between the camera axis and the point.
 inline float BowViewAngle(const BowCameraData& cam,const float* point){
  const float dx=point[0]-cam.origin[0],dy=point[1]-cam.origin[1],dz=point[2]-cam.origin[2];const float* m=cam.m;
@@ -127,13 +131,13 @@ inline float BowViewAngle(const BowCameraData& cam,const float* point){
  const float h=(float)std::sqrt((double)y*(double)y+(double)x*(double)x);
  return (float)std::atan2((double)h,(double)-z)*57.295780181884766f;}
 // Box centre of the actor.
-inline bool BowCenter(uintptr_t actor,float* out){uint64_t bb{};float b[6];if(!Read(actor+0x248,&bb)||!bb||!Floats(bb,b,6))return false;
+inline bool BowCenter(uintptr_t actor,float* out){uint64_t bb{};float b[6];if(!Read(actor+F_ACTOR(0x248),&bb)||!bb||!Floats(bb,b,6))return false;
  out[0]=(b[0]+b[3])*0.5f;out[1]=(b[1]+b[4])*0.5f;out[2]=(b[5]+b[2])*0.5f;return true;}
 // Render point: RenderPosition (y minus Offsets[0]) with half the box height; false without the component.
 inline bool BowRenderPoint(uintptr_t actor,float* out){
  uintptr_t registry{},render{},offsets{};uint32_t entity{};if(!ActorEntity(actor,&registry,&entity)||!Element(registry,entity,"RenderPositionComponent",12,&render))return false;
  float p[3];if(!Floats(render,p,3))return false;float y=p[1];float lift=0;if(Element(registry,entity,"OffsetsComponent",0x44,&offsets)&&Read(offsets,&lift))y=y-lift;
- uint64_t bb{};float b[6];if(!Read(actor+0x248,&bb)||!bb||!Floats(bb,b,6))return false;
+ uint64_t bb{};float b[6];if(!Read(actor+F_ACTOR(0x248),&bb)||!bb||!Floats(bb,b,6))return false;
  const float hx=(b[3]-b[0])*0.5f,hz=(b[5]-b[2])*0.5f;
  out[0]=((p[0]-hx)+hx+p[0]+0.0f)*0.5f;out[1]=(y+(b[4]-b[1])+y+0.0f)*0.5f;out[2]=(hz+p[2]+0.0f+(p[2]-hz))*0.5f;return true;}
 
@@ -152,7 +156,7 @@ inline void BowTargetSpeed(uint64_t actor,const float* centre,float* vx,float* v
 // Flight simulation; returns the first entity hit (0 for a block or nothing).
 inline uint64_t BowSimulate(const Context& c,uint64_t region,const TrajectoryParams& p,const float* start,const float* velocity,const std::vector<TrajectoryBody>& bodies){
  for(int i=0;i<3;++i)if(!std::isfinite(start[i])||!std::isfinite(velocity[i]))return 0;
- const uint64_t clipOf=Virtual(c,region,0x198),blockOf=Virtual(c,region,0x28);if(!clipOf||!blockOf)return 0;
+ const uint64_t clipOf=Virtual(c,region,VT_BLOCKSOURCE(0x198)),blockOf=Virtual(c,region,VT_BLOCKSOURCE(0x28));if(!clipOf||!blockOf)return 0;
  using Clip=void*(*)(uint64_t,void*,const float*,const float*,bool,bool,int,bool,bool,uint64_t,const std::function<bool()>*,bool);
  static const std::function<bool()> accept=[]{return true;};
  float pos[3]={start[0],start[1],start[2]},v[3]={velocity[0],velocity[1],velocity[2]},travelled=0;
@@ -226,7 +230,7 @@ inline void BowAimbotScreenWork(){
  Context c{};TrajectoryParams p{};uintptr_t target{};float point[3];
  if(want&&Local(&c)&&StickyHasInput(c)&&BowWanted(c,c.actor,&p,&k)>=0&&k.indicator&&ActorByRuntimeId(c.registry,st.id,&target)&&target&&BowRenderPoint(target,point)){
   out.valid=true;memcpy(out.world,point,12);out.seconds=(double)(CombatNs()-st.startNs)/1000000.0/1000.0;out.tick=GetTickCount64();
-  uint64_t gui{};float size[6];out.scale=1;if(Read(c.client+0x668,&gui)&&gui&&Floats(gui+0x40,size,6)&&size[0]>0&&size[4]>0)out.scale=size[0]/size[4];}   // pixels per GUI unit
+  uint64_t gui{};float size[6];out.scale=1;if(Read(c.client+F_CLIENT(0x668),&gui)&&gui&&Floats(gui+0x40,size,6)&&size[0]>0&&size[4]>0)out.scale=size[0]/size[4];}   // pixels per GUI unit
  std::lock_guard<std::mutex> lock(s.drawGuard);s.indicator=out;}
 inline void BowAimbotScreen(){auto& s=BowAimbot();if(s.screenFault)return;__try{BowAimbotScreenWork();}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&s.screenFault,1);}}
 

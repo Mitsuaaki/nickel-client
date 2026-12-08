@@ -1,0 +1,6 @@
+{"classes": {
+ "BlockSource": {"note": "group finder. Live (overworld region of the local player): int16 +0x38 = 320 (top), +0x3a = -64 (bottom), as in the reference build", "points": [["0x38", "0x38"]], "slots": []},
+ "Client": {"note": "MovingBlockActorRenderer::render 0x6a83cb0 -> 0x778add0 (0.994): `mov rax,[rax+0x5f0]` -> `[rax+0x530]`, two equal sites; already voted in layout.json", "points": [], "slots": [["0x5f0", "0x530"]]},
+ "LevelRenderer": {"note": "block outline drawer 0x539b7c0 -> 0x5d31a80 passes *(LevelRendererPlayer+0x1180 -> +0x1188) to 0x5353600 -> 0x5cdb910 (the BlockTessellator getter Nickel calls with the LevelRenderer) and reads its texture pairs +0x1d0 / +0x1e0 and its client +0x418 at equal sites; the getter itself keeps +0x3a0 and +0x418 (97 / 97 instructions)", "points": [["0x1d0", "0x1d0"], ["0x1e0", "0x1e0"], ["0x3a0", "0x3a0"], ["0x418", "0x418"]], "slots": []},
+ "LevelRendererPlayer": {"note": "back pointer to the LevelRenderer, same function, 5 equal sites", "points": [["0x1180", "0x1188"]], "slots": []}
+}}

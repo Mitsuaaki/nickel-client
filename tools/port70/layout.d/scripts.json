@@ -1,0 +1,6 @@
+{"classes": {
+ "GameMode": {"note": "group scripts. Vtable 0xf1a9e80 -> 0x10447940 (120 -> 144 slots), reference slots 0..16 on the same index (vtab.py). +0x70 interact 0x3768530 -> 0x3a745f0 (0.912, margin 0.646): same prologue, rdx actor / r8 position / r9d flag kept in the same registers, returns `and r,1; mov eax`. +0x78 between them is the same thunk in both (`mov r9,r8; mov r8b,1; jmp attack` 0x37692b0 -> 0x3a75300). +0x80 release item 0x376f2c0 -> 0x3a7ab40 (0.876): only rcx is read, same head (`cmp al,0x77`, selected slot test) with the player fields 0x18 higher, same 4-typed transaction built",
+              "points": [], "slots": [["0x8", "0x8"], ["0x18", "0x18"], ["0x20", "0x20"], ["0x70", "0x70"], ["0x80", "0x80"]]},
+ "BlockLegacy": {"note": "group scripts. Base constructor 0x35a74d0 -> 0x4fa22f0 (0.859, margin 0.573): the first HashedString (raw name) is at +0x90 in both, its std::string at +0x98 (`movups [rcx+0x90]`, `[rcx+0xa0]`, `mov qword [rcx+0xb0],0xf` in both); it grows by 8 at its end (kind byte +0xb8), which is what moves the namespace (+0xc0 -> +0xc8) and the full name (+0xe8 -> +0xf0). Both names are assigned by the same call (0x10299c0, destinations `lea [rdi+0x98]` and `lea [rdi+0xf0]`)",
+                 "points": [["0x98", "0x98"]], "slots": []}
+}}

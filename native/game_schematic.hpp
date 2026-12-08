@@ -20,6 +20,10 @@
 // Ghosts are drawn as world-space edges (menu.cpp) limited to nearby blocks; unresolved blocks (no model) are drawn as
 // red edges; only block families that have an item in the item registry can be resolved; the 0.35 tint is applied
 // through the shader colour.
+// 1.26.70 (reports/port-1.26.70/finder.md): block tag block+0xf8, name legacy+0xf0, item registry node+0x48, item+0x188,
+// getChunk region vtable +0x150, subchunks [chunk+0x228,+0x230), palette / words getters and the texture span of the mesh
+// draw fill {data, count}, HashedString 0x38 bytes, client slot +0x530, LevelRenderer +0x488 -> +0x660. The rest is unchanged.
+// Ghost meshes are off there until game_block_esp.hpp (BeBuild / BeFreeMesh) is ported: see ScRenderWork.
 #pragma once
 #include "game_nbt.hpp"
 #include "game_block_esp.hpp"
@@ -72,8 +76,8 @@ inline void ScGameCompound(const Context& c,uint64_t compound,nbt::Tag& out,int 
   switch(type){case nbt::Byte:{int8_t b{};Read(tag+8,&b);v.i=b;break;}case nbt::Short:{int16_t b{};Read(tag+8,&b);v.i=b;break;}case nbt::Int:{int32_t b{};Read(tag+8,&b);v.i=b;break;}case nbt::Long:{int64_t b{};Read(tag+8,&b);v.i=b;break;}
    case nbt::Float:{float f{};Read(tag+8,&f);v.d=f;break;}case nbt::String:ScGameString(tag+8,&v.s);break;case nbt::Compound:ScGameCompound(c,tag,v,depth+1);break;default:v.type=nbt::End;}
   if(v.type!=nbt::End)out.comp.push_back({key,v});uint64_t right{};if(!Read(node+0x10,&right))break;node=right;}}
-inline nbt::BlockEntry ScEntryOf(const Context& c,uint64_t block){nbt::BlockEntry e;e.states=nbt::MakeCompound();uint64_t legacy{};char name[96]{};if(Read(block+0x68,&legacy)&&legacy&&Text(legacy+0xe8,name,sizeof(name)))e.name=name;
- nbt::Tag all;ScGameCompound(c,block+0xf0,all);if(auto s=all.get("states"))e.states=*s;if(auto v=all.get("version"))e.version=(int32_t)v->i;if(e.name.empty())if(auto n=all.get("name"))e.name=n->s;return e;}
+inline nbt::BlockEntry ScEntryOf(const Context& c,uint64_t block){nbt::BlockEntry e;e.states=nbt::MakeCompound();uint64_t legacy{};char name[96]{};if(Read(block+0x68,&legacy)&&legacy&&Text(legacy+F_BLOCKLEGACY(0xe8),name,sizeof(name)))e.name=name;
+ nbt::Tag all;ScGameCompound(c,block+F_BLOCK(0xf0),all);if(auto s=all.get("states"))e.states=*s;if(auto v=all.get("version"))e.version=(int32_t)v->i;if(e.name.empty())if(auto n=all.get("name"))e.name=n->s;return e;}
 // ---- Resolution: block families from the item registry, variants by states
 inline int scPermOffset=-1;
 inline bool ScPermutations(uint64_t legacy,uint64_t* begin,uint64_t* end){if(scPermOffset<0){for(int off=0x8;off<0x600;off+=8){uint64_t b{},e{},p{},back{};
@@ -82,11 +86,11 @@ inline bool ScPermutations(uint64_t legacy,uint64_t* begin,uint64_t* end){if(scP
 inline bool ScSameValue(const nbt::Tag& a,const nbt::Tag& b){if(a.type==nbt::String||b.type==nbt::String)return a.s==b.s||(a.type!=nbt::String&&std::to_string(a.i)==b.s)||(b.type!=nbt::String&&std::to_string(b.i)==a.s);return a.i==b.i;}
 inline void ScResolve(const Context& c,ScSchem& sc){std::unordered_map<std::string,uint64_t> families;const uint64_t registry=ItemRegistry(c);uint64_t head{},node{};
  if(registry&&Read(registry+0x98,&head)&&head&&Read(head,&node))for(int v=0;node&&node!=head&&v<16384;++v){uint64_t holder{},item{},block{};char name[96]{};
-  if(Read(node+0x40,&holder)&&holder&&Read(holder,&item)&&item&&Read(item+0x178,&block)&&block&&Text(block+0xe8,name,sizeof(name))&&name[0])families.emplace(name,block);if(!Read(node,&node))break;}
+  if(Read(node+V70(0x40,0x48),&holder)&&holder&&Read(holder,&item)&&item&&Read(item+F_ITEM(0x178),&block)&&block&&Text(block+F_BLOCKLEGACY(0xe8),name,sizeof(name))&&name[0])families.emplace(name,block);if(!Read(node,&node))break;}
  sc.resolved.assign(sc.data.palette.size(),0);sc.isAir.assign(sc.data.palette.size(),0);sc.unresolvedTypes=0;
  for(size_t i=0;i<sc.data.palette.size();++i){const auto& want=sc.data.palette[i];if(want.name=="minecraft:air"||want.name=="minecraft:structure_void"){sc.isAir[i]=1;continue;}
   auto f=families.find(want.name);uint64_t b{},e{};if(f==families.end()||!ScPermutations(f->second,&b,&e)){++sc.unresolvedTypes;continue;}int best=-1;uint64_t pick=0;
-  for(uint64_t at=b;at<e&&at<b+8*4096;at+=8){uint64_t block{};if(!Read(at,&block)||!block)continue;nbt::Tag all;ScGameCompound(c,block+0xf0,all);const nbt::Tag* st=all.get("states");int score=0;
+  for(uint64_t at=b;at<e&&at<b+8*4096;at+=8){uint64_t block{};if(!Read(at,&block)||!block)continue;nbt::Tag all;ScGameCompound(c,block+F_BLOCK(0xf0),all);const nbt::Tag* st=all.get("states");int score=0;
    for(auto& [k,v]:want.states.comp){if(!st)break;const nbt::Tag* g=st->get(k);if(g&&ScSameValue(*g,v))++score;}if(score>best){best=score;pick=block;}}
   if(pick)sc.resolved[i]=pick;else ++sc.unresolvedTypes;}}
 // ---- Transformations
@@ -141,7 +145,7 @@ inline void ScCreate(const std::string& name,const int* a,const bool* ra,const i
  std::lock_guard<std::recursive_mutex> l(s.guard);
  s.queue.push_back([name,A,B,RA,RB](const Context& c){auto& s=Schematics();if(s.cap.active){ScSay("Still saving '"+s.cap.name+"'. Wait for it to finish.");return;}
   for(auto& f:ScListFiles())if(ScLower(f.name)==ScLower(name)){ScSay("A schematic named '"+name+"' already exists.");return;}
-  const uint64_t region=ActorRegion(c);float me[3]{};if(!region||!ActionPosition(c.actor,me)){ScSay("Join a world first.");return;}uint64_t state{};float feet[3]{},lift=0;Read(c.actor+0x240,&state);if(state)Floats(state,feet,3);
+  const uint64_t region=ActorRegion(c);float me[3]{};if(!region||!ActionPosition(c.actor,me)){ScSay("Join a world first.");return;}uint64_t state{};float feet[3]{},lift=0;Read(c.actor+F_ACTOR(0x240),&state);if(state)Floats(state,feet,3);
   uintptr_t off{};if(Element(c.registry,c.entity,"OffsetsComponent",0x44,&off))Floats(off,&lift,1);const int p[3]={(int)std::floor(feet[0]),(int)std::floor(feet[1]-lift),(int)std::floor(feet[2])};
   int lo[3],hi[3];for(int i=0;i<3;++i){const int x=RA[i]?p[i]+A[i]:A[i],y=RB[i]?p[i]+B[i]:B[i];lo[i]=std::min(x,y);hi[i]=std::max(x,y);}
   int16_t minH{},maxH{};Read(region+0x3a,&minH);Read(region+0x38,&maxH);lo[1]=std::max(lo[1],(int)minH);hi[1]=std::min(hi[1],(int)maxH-1);if(hi[1]<lo[1]){ScSay("That region is outside the world's height limits.");return;}
@@ -152,17 +156,17 @@ inline void ScCreate(const std::string& name,const int* a,const bool* ra,const i
   nbt::BlockEntry air;air.name="minecraft:air";air.states=nbt::MakeCompound();d.palette.push_back(air);d.l0.assign((size_t)total,0);d.l1.assign((size_t)total,-1);s.capProgress=0;});}
 // Reads one layer: Block* per position 0..4095 (x<<8 | z<<4 | y)
 inline bool ScReadLayer(const Context& c,uint64_t storage,std::vector<uint64_t>& out){out.clear();if(!storage)return false;const uint64_t palette=Virtual(c,storage,0xa8),bitsOf=Virtual(c,storage,0xa0),wordsOf=Virtual(c,storage,0x90);if(!palette||!bitsOf||!wordsOf)return false;
- uint64_t p[2]{};reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(palette)(storage,p);if(!p[0]||!p[1])return false;const uint32_t n=(uint32_t)std::min<uint64_t>(p[0],4096);std::vector<uint64_t> blocks(n);for(uint32_t i=0;i<n;++i)Read(p[1]+8ull*i,&blocks[i]);
+ uint64_t p[2]{};reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(palette)(storage,p);Span70(p);if(!p[0]||!p[1])return false;const uint32_t n=(uint32_t)std::min<uint64_t>(p[0],4096);std::vector<uint64_t> blocks(n);for(uint32_t i=0;i<n;++i)Read(p[1]+8ull*i,&blocks[i]);
  out.assign(4096,0);const int bits=reinterpret_cast<int(*)(uint64_t)>(bitsOf)(storage);if(bits<=0){for(auto& v:out)v=blocks[0];return true;}if(bits>32)return false;
- uint64_t words[2]{};reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(wordsOf)(storage,words);if(!words[0]||!words[1])return false;const uint32_t per=32/bits,mask=bits==32?0xffffffffu:((1u<<bits)-1);
+ uint64_t words[2]{};reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(wordsOf)(storage,words);Span70(words);if(!words[0]||!words[1])return false;const uint32_t per=32/bits,mask=bits==32?0xffffffffu:((1u<<bits)-1);
  for(uint32_t at=0;at<4096;++at){const uint32_t w=at/per;uint32_t v{};if(w>=words[0]||!Read(words[1]+4ull*w,&v))continue;const uint32_t pick=(v>>((at%per)*bits))&mask;if(pick<n)out[at]=blocks[pick];}return true;}
-inline void ScCaptureStep(const Context& c){auto& s=Schematics();auto& cap=s.cap;if(!cap.active)return;const uint64_t region=ActorRegion(c);const uint64_t chunkAt=region?Virtual(c,region,0x148):0;
+inline void ScCaptureStep(const Context& c){auto& s=Schematics();auto& cap=s.cap;if(!cap.active)return;const uint64_t region=ActorRegion(c);const uint64_t chunkAt=region?Virtual(c,region,VT_BLOCKSOURCE(0x148)):0;
  if(!chunkAt){cap.active=false;ScSay("Join a world first.");return;}
  if(!cap.checked){int missing=0;std::set<std::pair<int,int>> seen;for(auto& sub:cap.subs){if(!seen.insert({sub[0],sub[1]}).second)continue;int cp[2]={sub[0],sub[1]};if(!reinterpret_cast<uint64_t(*)(uint64_t,int*)>(chunkAt)(region,cp))++missing;}
   if(missing){cap.active=false;ScSay(std::to_string(missing)+" chunks in that region aren't loaded. Move closer and try again.");return;}cap.checked=true;}
  const int64_t t0=ActionNs();auto& d=cap.data;std::vector<uint64_t> l0,l1;
  while(cap.next<cap.subs.size()&&(double)(ActionNs()-t0)/1e6<3.0){const auto sub=cap.subs[cap.next++];int cp[2]={sub[0],sub[1]};const uint64_t chunk=reinterpret_cast<uint64_t(*)(uint64_t,int*)>(chunkAt)(region,cp);
-  if(!chunk){cap.active=false;ScSay("1 chunks in that region aren't loaded. Move closer and try again.");return;}uint64_t b{},e{};if(!Read(chunk+0x1c8,&b)||!Read(chunk+0x1d0,&e)||e<b)continue;
+  if(!chunk){cap.active=false;ScSay("1 chunks in that region aren't loaded. Move closer and try again.");return;}uint64_t b{},e{};if(!Read(chunk+F_LEVELCHUNK(0x1c8),&b)||!Read(chunk+F_LEVELCHUNK(0x1d0),&e)||e<b)continue;
   if((uint64_t)sub[2]>=(e-b)/0x68)continue;const uint64_t address=b+0x68ull*sub[2];uint64_t s0{},s1{};Read(address+0x30,&s0);Read(address+0x38,&s1);ScReadLayer(c,s0,l0);ScReadLayer(c,s1,l1);
   for(int layer=0;layer<2;++layer){const auto& blocks=layer?l1:l0;if(blocks.empty())continue;for(uint32_t at=0;at<4096;++at){const uint64_t block=blocks[at];if(!block)continue;
     const int wx=sub[0]*16+(int)(at>>8),wz=sub[1]*16+(int)((at>>4)&15),wy=cap.minY+sub[2]*16+(int)(at&15);if(wx<cap.lo[0]||wx>cap.hi[0]||wy<cap.lo[1]||wy>cap.hi[1]||wz<cap.lo[2]||wz>cap.hi[2])continue;
@@ -179,10 +183,10 @@ inline void ScLoad(const std::string& name){auto& s=Schematics();std::lock_guard
   ScFile file;bool found=false;for(auto& f:ScListFiles())if(ScLower(f.name)==ScLower(name)){file=f;found=true;}if(!found){ScSay("No schematic named '"+name+"'. Use .schem list to see them.");return;}
   if(file.size>0x4000000){ScSay("Couldn't read '"+name+"'. The file is damaged or isn't a supported schematic.");return;}std::ifstream in(file.path,std::ios::binary);std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>());
   auto sc=std::make_unique<ScSchem>();if(!nbt::Decode(bytes,sc->data)){ScSay("Couldn't read '"+name+"'. The file is damaged or isn't a supported schematic.");return;}
-  sc->id=s.nextId++;sc->name=file.name;sc->file=ScNarrow(file.path);float me[3]{};uint64_t state{};float feet[3]{},lift=0;Read(c.actor+0x240,&state);if(state)Floats(state,feet,3);uintptr_t off{};if(Element(c.registry,c.entity,"OffsetsComponent",0x44,&off))Floats(off,&lift,1);(void)me;
+  sc->id=s.nextId++;sc->name=file.name;sc->file=ScNarrow(file.path);float me[3]{};uint64_t state{};float feet[3]{},lift=0;Read(c.actor+F_ACTOR(0x240),&state);if(state)Floats(state,feet,3);uintptr_t off{};if(Element(c.registry,c.entity,"OffsetsComponent",0x44,&off))Floats(off,&lift,1);(void)me;
   const int p[3]={(int)std::floor(feet[0]),(int)std::floor(feet[1]-lift),(int)std::floor(feet[2])};const auto& d=sc->data;
   if(d.hasOrigin&&(d.ox||d.oy||d.oz)&&std::abs(d.ox-p[0])<=256&&std::abs(d.oz-p[2])<=256){sc->px=d.ox;sc->py=d.oy;sc->pz=d.oz;}else{sc->px=p[0];sc->py=p[1];sc->pz=p[2];}
-  ScOriginals()[sc->id]=sc->data;ScResolve(c,*sc);uint64_t level{};Read(c.actor+0x200,&level);sc->resolvedLevel=level;sc->warn=sc->unresolvedTypes>0;s.selected=sc->id;
+  ScOriginals()[sc->id]=sc->data;ScResolve(c,*sc);uint64_t level{};Read(c.actor+F_ACTOR(0x200),&level);sc->resolvedLevel=level;sc->warn=sc->unresolvedTypes>0;s.selected=sc->id;
   ScSay("Loaded '"+sc->name+"' ("+std::to_string(d.sx)+" \xc3\x97 "+std::to_string(d.sy)+" \xc3\x97 "+std::to_string(d.sz)+").");
   if(sc->unresolvedTypes)ScSay(std::to_string(sc->unresolvedTypes)+" block types in '"+sc->name+"' aren't available in this version. They show in red.");
   s.list.push_back(std::move(sc));std::lock_guard<std::mutex> dl(s.dirtyGuard);s.classified.clear();});}
@@ -194,7 +198,7 @@ inline void ScEdit(int id,std::function<void(const Context&,ScSchem&)> f){auto& 
 inline void ScTransform(int id,int rotDelta,bool flipX,bool flipZ){ScEdit(id,[rotDelta,flipX,flipZ](const Context& c,ScSchem& sc){sc.rot=(sc.rot+rotDelta+4)&3;if(flipX)sc.mx=!sc.mx;if(flipZ)sc.mz=!sc.mz;auto f=ScOriginals().find(sc.id);if(f!=ScOriginals().end())ScApplyTransform(c,sc,f->second);});}
 // ---- Classification (5 ms per tick), nearby sub-chunks
 inline void ScClassify(const Context& c){auto& s=Schematics();const uint64_t region=ActorRegion(c);if(!region)return;float me[3]{};if(!ActionPosition(c.actor,me))return;
- for(auto& sc:s.list){uint64_t level{};Read(c.actor+0x200,&level);if(level!=sc->resolvedLevel){auto f=ScOriginals().find(sc->id);if(f!=ScOriginals().end())ScApplyTransform(c,*sc,f->second);sc->resolvedLevel=level;s.classified.clear();}
+ for(auto& sc:s.list){uint64_t level{};Read(c.actor+F_ACTOR(0x200),&level);if(level!=sc->resolvedLevel){auto f=ScOriginals().find(sc->id);if(f!=ScOriginals().end())ScApplyTransform(c,*sc,f->second);sc->resolvedLevel=level;s.classified.clear();}
   if(!sc->bucketsReady)ScBuildBuckets(*sc);}
  std::vector<uint64_t> dirty;{std::lock_guard<std::mutex> l(s.dirtyGuard);dirty.swap(s.dirty);}
  std::set<uint64_t> keys;for(auto& sc:s.list)if(sc->show)for(auto& b:sc->buckets)keys.insert(b.first);
@@ -222,7 +226,7 @@ inline void ScInfo(const Context& c){auto& s=Schematics();s.infoValid=false;if(!
  for(float t=0;t<64;t+=.1f){const int w[3]={(int)std::floor(eye[0]+dir[0]*t),(int)std::floor(eye[1]+dir[1]*t),(int)std::floor(eye[2]+dir[2]*t)};int l[3];if(!ScToLocal(*sel,w,l))continue;
   const int32_t idx=sel->data.l0[nbt::Index(sel->data,l[0],l[1],l[2])];if(idx<0||idx>=(int32_t)sel->isAir.size()||sel->isAir[idx]||!ScLayerOk(*sel,l[1]))continue;
   s.infoName=sel->data.palette[idx].name;memcpy(s.infoPos,w,12);s.infoWrong.clear();const uint64_t want=sel->resolved[idx],have=region?RegionBlock(c,region,w):0;
-  if(have&&have!=want&&!BlockReplaceable(have)){char name[96]{};uint64_t legacy{};if(Read(have+0x68,&legacy)&&legacy&&Text(legacy+0xe8,name,sizeof(name)))s.infoWrong=name;}s.infoValid=true;return;}}
+  if(have&&have!=want&&!BlockReplaceable(have)){char name[96]{};uint64_t legacy{};if(Read(have+0x68,&legacy)&&legacy&&Text(legacy+F_BLOCKLEGACY(0xe8),name,sizeof(name)))s.infoWrong=name;}s.infoValid=true;return;}}
 // ---- Auto place
 inline bool ScStackHolds(uint64_t stack,uint64_t want){uint64_t block{},a{},b{};return stack&&ActionItem(stack)&&Read(stack+0x18,&block)&&block&&Read(block+0x68,&a)&&Read(want+0x68,&b)&&a&&a==b;}
 inline void ScAutoPlace(const Context& c){auto& s=Schematics();if(!s.autoPlace||!s.rightHeld.load()){s.held=false;s.cancelBuild=false;return;}s.held=true;s.cancelBuild=true;
@@ -248,10 +252,10 @@ inline void ScMaterialsCount(const Context& c){auto& s=Schematics();if(!s.wantMa
  for(int x=0;x<dt.sx;++x)for(int y=0;y<dt.sy;++y)for(int z=0;z<dt.sz;++z){const int32_t idx=dt.l0[nbt::Index(dt,x,y,z)];if(idx<0||idx>=(int32_t)sc->isAir.size()||sc->isAir[idx])continue;
   if(region&&sc->resolved[idx]){int w[3];ScToWorld(*sc,x,y,z,w);if(RegionBlock(c,region,w)==sc->resolved[idx])continue;}++needed[dt.palette[idx].name];++left;}
  const uint64_t box=ActionContainer(c.actor);const int n=ActionSize(c,box);for(int i=0;i<n;++i){const uint64_t st=ActionStackAt(c,box,i);uint64_t blk{},legacy{};uint8_t cnt{};char nm[96]{};
-  if(st&&ActionItem(st)&&Read(st+0x18,&blk)&&blk&&Read(blk+0x68,&legacy)&&legacy&&Text(legacy+0xe8,nm,sizeof(nm))&&Read(st+0x22,&cnt))have[nm]+=cnt;}
+  if(st&&ActionItem(st)&&Read(st+0x18,&blk)&&blk&&Read(blk+0x68,&legacy)&&legacy&&Text(legacy+F_BLOCKLEGACY(0xe8),nm,sizeof(nm))&&Read(st+0x22,&cnt))have[nm]+=cnt;}
  s.materialNeeded.swap(needed);s.materialHave.swap(have);s.materialLeft=left;}
 // ---- Tick
-inline void SchematicTickWork(){Context c{};const bool have=Local(&c);if(have){uint64_t level{};Read(c.actor+0x200,&level);if((uint64_t)currentTickLevel!=level)return;}   // CLIENT level tick only
+inline void SchematicTickWork(){Context c{};const bool have=Local(&c);if(have){uint64_t level{};Read(c.actor+F_ACTOR(0x200),&level);if((uint64_t)currentTickLevel!=level)return;}   // CLIENT level tick only
  auto& s=Schematics();std::lock_guard<std::recursive_mutex> l(s.guard);
  if(have){std::deque<std::function<void(const Context&)>> q;q.swap(s.queue);for(auto& f:q)f(c);ScCaptureStep(c);if(!s.list.empty()){ScClassify(c);ScInfo(c);ScAutoPlace(c);ScMaterialsCount(c);}else{s.render.reset();s.red.clear();s.boxes.clear();s.infoValid=false;s.cancelBuild=false;}
   while(!s.messages.empty()){ClientMessage(c,s.messages.front());s.messages.pop_front();}}}
@@ -264,26 +268,27 @@ inline bool SchematicCancelBuild(){return Schematics().cancelBuild.load();}
 inline uint64_t scMaterials[17][2]{};inline bool scMaterialsReady=false;
 inline void ScMaterials(const Context& c){if(scMaterialsReady)return;scMaterialsReady=true;
  static const char* names[17]={"moving_block_double_side","moving_block","moving_block","moving_block_blend","moving_block_blend","moving_block","moving_block","moving_block_alpha","moving_block_alpha","moving_block_seasons","moving_block_alpha_seasons","moving_block_alpha_single_side","moving_block_alpha_single_side","moving_block","moving_block","moving_block","moving_block"};
- const uint64_t factory=c.base+Rva(0x129c8110);const uint64_t get=Virtual(c,factory,8);if(!get){scMaterialsReady=false;return;}struct Hashed{uint64_t hash;std::string text;uint64_t last;};
- for(int i=0;i<17;++i){Hashed h{0xcbf29ce484222325ull,names[i],0};for(const char* q=names[i];*q;++q)h.hash=(h.hash*0x100000001b3ull)^(uint8_t)*q;uint64_t out[2]{};reinterpret_cast<void(*)(uint64_t,uint64_t*,Hashed*)>(get)(factory,out,&h);scMaterials[i][0]=out[0];scMaterials[i][1]=out[1];}}
+ const uint64_t factory=c.base+Rva(0x129c8110);const uint64_t get=Virtual(c,factory,8);if(!get){scMaterialsReady=false;return;}struct Hashed{uint64_t hash;std::string text;uint64_t last;uint64_t last70;};   // 1.26.70: HashedString is 0x38 bytes (`last` = text kind 0, then the last-match pointer), as HashedName in game_hand.hpp
+ for(int i=0;i<17;++i){Hashed h{0xcbf29ce484222325ull,names[i],0,0};for(const char* q=names[i];*q;++q)h.hash=(h.hash*0x100000001b3ull)^(uint8_t)*q;uint64_t out[2]{};reinterpret_cast<void(*)(uint64_t,uint64_t*,Hashed*)>(get)(factory,out,&h);scMaterials[i][0]=out[0];scMaterials[i][1]=out[1];}}
 inline volatile bool scSwap=false;
 struct ScRenderState{std::unordered_map<uint64_t,BeMeshRec> subs;uint64_t serial=0;};
 inline ScRenderState& ScRender(){static auto* r=new ScRenderState;return *r;}
 inline void ScDraw(const Context& c,uint64_t screen,uint64_t renderer,const std::vector<ScRenderSub>& subs,const float camera[3],int style,const float* tint){
  auto& r=ScRender();uint64_t stack{};if(!Read(screen+0x18,&stack)||!stack)return;const uint64_t world=stack+0x40;float* top=BeTop(world);
- uint64_t tex[2]{};if(!Read(renderer+0x1d0,&tex[0]))return;const uint64_t getter=Virtual(c,c.client,0x5f0);uint64_t holder{};if(!top||!getter||!CallGetter(getter,c.client,&holder)||!holder||!tex[0]||!Read(holder+0x18,&tex[1])||!tex[1])return;
+ uint64_t tex[2]{};if(!Read(renderer+0x1d0,&tex[0]))return;const uint64_t getter=Virtual(c,c.client,VT_CLIENT(0x5f0));uint64_t holder{};if(!top||!getter||!CallGetter(getter,c.client,&holder)||!holder||!tex[0]||!Read(holder+0x18,&tex[1])||!tex[1])return;
  const uint8_t saved7b=*(uint8_t*)(screen+0x7b);*(uint8_t*)(screen+0x7b)=1;uint64_t colorObj{};Read(screen+0x30,&colorObj);float savedColor[4]{1,1,1,1};
  if(colorObj){memcpy(savedColor,(void*)colorObj,16);memcpy((void*)colorObj,tint,16);*(uint8_t*)(colorObj+0x10)=1;}float M[16];memcpy(M,top,64);
  for(const auto& sub:subs){auto f=r.subs.find(BeKey(sub.x,sub.y,sub.z));if(f==r.subs.end())continue;bool placed=false;
   for(const auto& m:f->second.meshes){if(m.style!=style||!m.mesh)continue;if(!placed){const float x=(float)sub.x-camera[0],y=(float)sub.y-camera[1],z=(float)sub.z-camera[2];memcpy(top,M,48);
     top[12]=x*M[0]+y*M[4]+z*M[8]+M[12];top[13]=x*M[1]+y*M[5]+z*M[9]+M[13];top[14]=x*M[2]+y*M[6]+z*M[10]+M[14];top[15]=x*M[3]+y*M[7]+z*M[11]+M[15];*(uint8_t*)(world+0x38)=1;placed=true;}
-   uint64_t swapped[2]={tex[1],tex[0]};struct Span{uint64_t n;uint64_t* p;} span{2,scSwap?swapped:tex};uint8_t zero[0x58]{};const uint8_t layer=m.layer>0x10?5:m.layer;
-   reinterpret_cast<void(*)(void*,uint64_t,void*,Span*,uint64_t,uint64_t,void*)>(c.base+Rva(0x4deffe0))(m.mesh,screen+0x10,scMaterials[layer],&span,0,0,zero);}}
+   uint64_t swapped[2]={tex[1],tex[0]};uint64_t span[2]={2,(uint64_t)(scSwap?swapped:tex)};Span70(span);uint8_t zero[0x58]{};/* texture span {count, data}; 1.26.70: {data, count} */const uint8_t layer=m.layer>0x10?5:m.layer;
+   reinterpret_cast<void(*)(void*,uint64_t,void*,uint64_t*,uint64_t,uint64_t,void*)>(c.base+Rva(0x4deffe0))(m.mesh,screen+0x10,scMaterials[layer],span,0,0,zero);}}
  memcpy(top,M,64);*(uint8_t*)(world+0x38)=1;*(uint8_t*)(screen+0x7b)=saved7b;if(colorObj){memcpy((void*)colorObj,savedColor,16);*(uint8_t*)(colorObj+0x10)=1;}}
-inline void ScRenderWork(void* screenPtr,void* rendererPtr){auto& s=Schematics();auto& r=ScRender();Context c{};std::shared_ptr<std::vector<ScRenderSub>> subs;{std::lock_guard<std::recursive_mutex> l(s.guard);subs=s.render;}
+inline void ScRenderWork(void* screenPtr,void* rendererPtr){
+ auto& s=Schematics();auto& r=ScRender();Context c{};std::shared_ptr<std::vector<ScRenderSub>> subs;{std::lock_guard<std::recursive_mutex> l(s.guard);subs=s.render;}
  if(!subs||subs->empty()){if(!r.subs.empty()&&Client(&c)){for(auto& e:r.subs)for(auto& m:e.second.meshes)BeFreeMesh(c,m.mesh);r.subs.clear();}return;}
  if(!Local(&c))return;const uint64_t screen=(uint64_t)screenPtr,renderer=(uint64_t)rendererPtr;const uint64_t region=ActorRegion(c);if(!region)return;uint64_t holder{};float camera[3];
- if(!Read(renderer+0x480,&holder)||!holder||!Floats(holder+0x658,camera,3))return;ScMaterials(c);const uint64_t btess=reinterpret_cast<uint64_t(*)(uint64_t)>(c.base+Rva(0x5353600))(renderer);if(!btess)return;
+ if(!Read(renderer+F_LEVELRENDERER(0x480),&holder)||!holder||!Floats(holder+F_LEVELRENDERERPLAYER(0x658),camera,3))return;ScMaterials(c);const uint64_t btess=reinterpret_cast<uint64_t(*)(uint64_t)>(c.base+Rva(0x5353600))(renderer);if(!btess)return;
  ++r.serial;const int64_t t0=ActionNs();const uint64_t cache=btess+0x6b0;const int32_t savedLayer=*(int32_t*)(btess+0x80);const uint64_t savedRegion=*(uint64_t*)(cache+0x18);*(uint64_t*)(cache+0x18)=region;
  for(const auto& sub:*subs){BeMeshRec& rec=r.subs[BeKey(sub.x,sub.y,sub.z)];rec.serial=r.serial;if(rec.version==sub.version)continue;if((double)(ActionNs()-t0)/1e6>2.0)continue;
   BeSub tmp{sub.x,sub.y,sub.z,sub.version,sub.blocks,{}};BeBuild(c,rec,tmp,screen,btess,region,2);/* "Schematic Ghost": mesh flags | 2 */rec.version=sub.version;}

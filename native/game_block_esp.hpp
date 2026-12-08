@@ -33,20 +33,20 @@ struct BeState{uint64_t level=0,region=0,tick=0,configVersion=~0ull,serial=0;int
  std::vector<std::pair<int,int>> offsets;std::unordered_map<uint64_t,BeChunk> tracked;std::unordered_map<uint64_t,uint8_t> named;std::unordered_map<std::string,uint8_t> names;};
 // 0: not listed; otherwise 1 + style index.
 inline uint8_t BeMatch(BeState& st,uint64_t block){if(!block)return 0;auto f=st.named.find(block);if(f!=st.named.end())return f->second;uint64_t legacy{};char name[96]{};uint8_t m=0;
- if(Read(block+0x68,&legacy)&&legacy&&Text(legacy+0xe8,name,sizeof(name))){auto n=st.names.find(name);if(n!=st.names.end())m=(uint8_t)(1+n->second);}if(st.named.size()<65536)st.named.emplace(block,m);return m;}
-inline uint64_t BePalette(const Context& c,uint64_t storage){if(!storage)return 0;const uint64_t get=Virtual(c,storage,0xa8);if(!get)return 0;uint64_t out[2]{};reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(get)(storage,out);return out[0];}
+ if(Read(block+0x68,&legacy)&&legacy&&Text(legacy+F_BLOCKLEGACY(0xe8),name,sizeof(name))){auto n=st.names.find(name);if(n!=st.names.end())m=(uint8_t)(1+n->second);}if(st.named.size()<65536)st.named.emplace(block,m);return m;}
+inline uint64_t BePalette(const Context& c,uint64_t storage){if(!storage)return 0;const uint64_t get=Virtual(c,storage,0xa8);if(!get)return 0;uint64_t out[2]{};reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(get)(storage,out);Span70(out);return out[0];}
 // Layers 0 then 1: local positions + Block*.
 inline void BeScanSub(const Context& c,BeState& st,BeSubState& sub,uint64_t address){
  std::vector<BeBlock> before;before.swap(sub.found);sub.layer0=sub.layer1=sub.size0=sub.size1=0;
  if(Read(address+0x30,&sub.layer0)&&Read(address+0x38,&sub.layer1)){sub.size0=BePalette(c,sub.layer0);sub.size1=BePalette(c,sub.layer1);
   for(int layer=0;layer<2;++layer){const uint64_t storage=layer?sub.layer1:sub.layer0;if(!storage)continue;
    const uint64_t palette=Virtual(c,storage,0xa8),bitsOf=Virtual(c,storage,0xa0),wordsOf=Virtual(c,storage,0x90);if(!palette||!bitsOf||!wordsOf)continue;
-   uint64_t out[2]{};reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(palette)(storage,out);if(!out[0]||!out[1])continue;const uint32_t entries=(uint32_t)std::min<uint64_t>(out[0],4096);
+   uint64_t out[2]{};reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(palette)(storage,out);Span70(out);if(!out[0]||!out[1])continue;const uint32_t entries=(uint32_t)std::min<uint64_t>(out[0],4096);
    static uint64_t blocks[4096];static uint8_t match[4096];bool any=false;for(uint32_t i=0;i<entries;++i){blocks[i]=0;match[i]=Read(out[1]+8ull*i,&blocks[i])&&BeMatch(st,blocks[i]);any=any||match[i];}if(!any)continue;
    auto add=[&](uint32_t at,uint32_t pick){sub.found.push_back({(int8_t)(at>>8),(int8_t)(at&15),(int8_t)((at>>4)&15),(uint8_t)(match[pick]-1),blocks[pick]});};
    const int bits=reinterpret_cast<int(*)(uint64_t)>(bitsOf)(storage);
    if(bits<=0){if(match[0])for(uint32_t at=0;at<4096;++at)add(at,0);continue;}if(bits>32)continue;
-   uint64_t words[2]{};reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(wordsOf)(storage,words);if(!words[0]||!words[1])continue;const uint32_t per=32/bits,mask=bits==32?0xffffffffu:((1u<<bits)-1);
+   uint64_t words[2]{};reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(wordsOf)(storage,words);Span70(words);if(!words[0]||!words[1])continue;const uint32_t per=32/bits,mask=bits==32?0xffffffffu:((1u<<bits)-1);
    for(uint32_t at=0;at<4096;++at){const uint32_t word=at/per;if(word>=words[0])break;uint32_t value{};if(!Read(words[1]+4ull*word,&value))break;const uint32_t pick=(value>>((at%per)*bits))&mask;if(pick<entries&&match[pick])add(at,pick);}}}
  bool same=before.size()==sub.found.size();for(size_t i=0;same&&i<before.size();++i)same=before[i].x==sub.found[i].x&&before[i].y==sub.found[i].y&&before[i].z==sub.found[i].z&&before[i].block==sub.found[i].block&&before[i].style==sub.found[i].style;
  if(!same){static uint64_t counter=0;sub.version=++counter;st.dirty=true;}}
@@ -63,16 +63,16 @@ inline void BeTickWork(void* levelPointer){
  uint64_t owner{},region{},where{};uintptr_t element{};int16_t lowest{};float feet[3],lift{};
  if(!Read(c.actor+0x1f0,&owner)||!owner)return;const uint64_t regionOf=Virtual(c,owner,0x68);if(!regionOf)return;region=reinterpret_cast<uint64_t(*)(uint64_t)>(regionOf)(owner);if(!region||!Read(region+0x3a,&lowest))return;
  if(level!=st.level||region!=st.region){st.level=level;st.region=region;BeReset(st);}
- if(!Read(c.actor+0x240,&where)||!where||!Floats(where,feet,3))return;if(Element(c.registry,c.entity,"OffsetsComponent",0x44,&element)&&Floats(element,&lift,1))feet[1]-=lift;
+ if(!Read(c.actor+F_ACTOR(0x240),&where)||!where||!Floats(where,feet,3))return;if(Element(c.registry,c.entity,"OffsetsComponent",0x44,&element)&&Floats(element,&lift,1))feet[1]-=lift;
  const int bx=(int)std::floor(feet[0]),bz=(int)std::floor(feet[2]),minimumY=lowest;
  int distance=8;{const uint64_t options=GameOptions(c);if(options)distance=reinterpret_cast<int(*)(uint64_t)>(c.base+Rva(0x5b6f550))(options);}if(distance<2||distance>96)distance=8;
  const int range=distance*16+16;
  if(range!=st.range){st.range=range;st.offsets.clear();const int n=range/16+1;auto d=[](int v){const int a=v<0?-v:v;return (std::max(a,1)-1)*16;};
   for(int dx=-n;dx<=n;++dx)for(int dz=-n;dz<=n;++dz)if((unsigned)(d(dx)*d(dx)+d(dz)*d(dz))<=(unsigned)(range*range))st.offsets.push_back({dx,dz});
   std::stable_sort(st.offsets.begin(),st.offsets.end(),[](const std::pair<int,int>& a,const std::pair<int,int>& b){return a.first*a.first+a.second*a.second<b.first*b.first+b.second*b.second;});}
- const uint64_t chunkAt=Virtual(c,region,0x148);if(!chunkAt)return;++st.tick;std::vector<uint64_t> visible;visible.reserve(st.offsets.size());
+ const uint64_t chunkAt=Virtual(c,region,VT_BLOCKSOURCE(0x148));if(!chunkAt)return;++st.tick;std::vector<uint64_t> visible;visible.reserve(st.offsets.size());
  for(auto& o:st.offsets){int position[2]={(bx>>4)+o.first,(bz>>4)+o.second};const uint64_t chunk=reinterpret_cast<uint64_t(*)(uint64_t,int*)>(chunkAt)(region,position);if(!chunk)continue;
-  uint64_t begin{},end{};if(!Read(chunk+0x1c8,&begin)||!Read(chunk+0x1d0,&end)||end<begin)continue;const uint32_t count=(uint32_t)std::min<uint64_t>((end-begin)/0x68,64);const uint64_t key=((uint64_t)(uint32_t)position[0]<<32)|(uint32_t)position[1];BeChunk& r=st.tracked[key];
+  uint64_t begin{},end{};if(!Read(chunk+F_LEVELCHUNK(0x1c8),&begin)||!Read(chunk+F_LEVELCHUNK(0x1d0),&end)||end<begin)continue;const uint32_t count=(uint32_t)std::min<uint64_t>((end-begin)/0x68,64);const uint64_t key=((uint64_t)(uint32_t)position[0]<<32)|(uint32_t)position[1];BeChunk& r=st.tracked[key];
   if(r.chunk!=chunk||r.begin!=begin||r.count!=count){r.chunk=chunk;r.begin=begin;r.count=count;r.read=false;r.x=position[0];r.z=position[1];r.subs.assign(count,BeSubState{});st.dirty=true;}r.seen=st.tick;visible.push_back(key);}
  for(auto it=st.tracked.begin();it!=st.tracked.end();){if(it->second.seen==st.tick)++it;else{it=st.tracked.erase(it);st.dirty=true;}}
  auto scan=[&](BeChunk& r,uint32_t i){BeScanSub(c,st,r.subs[i],r.begin+0x68ull*i);};
@@ -92,7 +92,7 @@ inline void BeTickWork(void* levelPointer){
  for(auto& e:st.tracked)for(uint32_t i=0;i<e.second.subs.size();++i)if(!e.second.subs[i].found.empty()){const float cx=e.second.x*16+8-feet[0],cy=minimumY+16.f*i+8-feet[1],cz=e.second.z*16+8-feet[2];all.push_back({cx*cx+cy*cy+cz*cz,&e.second,i});}
  std::sort(all.begin(),all.end(),[](const Cand& a,const Cand& b){return a.d<b.d;});
  auto out=std::make_shared<std::vector<BeSub>>();size_t total=0;
- const uint64_t entityAt=Virtual(c,region,0x18);
+ const uint64_t entityAt=Virtual(c,region,VT_BLOCKSOURCE(0x18));
  for(auto& cnd:all){const BeSubState& sub=cnd.r->subs[cnd.i];total+=sub.found.size();if(maxBlocks>=0&&total>(size_t)maxBlocks)break;BeSub out1{cnd.r->x*16,minimumY+16*(int)cnd.i,cnd.r->z*16,sub.version,sub.found,{}};
   if(entityAt)for(const auto& b:sub.found){int pos[3]={out1.x+b.x,out1.y+b.y,out1.z+b.z};if(reinterpret_cast<uint64_t(*)(uint64_t,int*)>(entityAt)(region,pos))out1.actors.push_back(b);}
   out->push_back(std::move(out1));}
@@ -112,8 +112,8 @@ inline void BeFreeMesh(const Context& c,uint8_t* mesh){if(!mesh)return;reinterpr
 inline void BeMaterials(const Context& c){auto& r=BeRender();if(r.materialsReady)return;r.materialsReady=true;
  static const char* names[17]={"moving_block_double_side","moving_block","moving_block","moving_block_alpha","moving_block_alpha","moving_block","moving_block","moving_block_alpha","moving_block_alpha","moving_block_seasons","moving_block_alpha_seasons","moving_block_alpha_single_side","moving_block_alpha_single_side","moving_block","moving_block","moving_block","moving_block"};
  const uint64_t factory=c.base+Rva(0x129c8110);const uint64_t get=Virtual(c,factory,8);if(!get){r.materialsReady=false;return;}   // the factory object itself lives at MC+0x129c8110
- struct Hashed{uint64_t hash;std::string text;uint64_t last;};
- for(int i=0;i<17;++i){Hashed h{0xcbf29ce484222325ull,names[i],0};for(const char* p=names[i];*p;++p)h.hash=(h.hash*0x100000001b3ull)^(uint8_t)*p;   // FNV-1, not FNV-1a
+ struct Hashed{uint64_t hash;std::string text;uint64_t last;uint64_t last70;};   // 1.26.70: the hashed string is 8 bytes longer (0x38), the extra field stays 0
+ for(int i=0;i<17;++i){Hashed h{0xcbf29ce484222325ull,names[i],0,0};for(const char* p=names[i];*p;++p)h.hash=(h.hash*0x100000001b3ull)^(uint8_t)*p;   // FNV-1, not FNV-1a
   uint64_t out[2]{};reinterpret_cast<void(*)(uint64_t,uint64_t*,Hashed*)>(get)(factory,out,&h);r.materials[i][0]=out[0];r.materials[i][1]=out[1];}}
 // Builds one subchunk's meshes.
 inline void BeBuild(const Context& c,BeMeshRec& rec,const BeSub& sub,uint64_t screen,uint64_t btess,uint64_t region,uint32_t extraFlags=0){
@@ -140,7 +140,7 @@ inline float* BeTop(uint64_t deque){uint64_t size{},off{},map{},mapSize{};if(!Re
 // Draws every mesh of one style.
 inline void BeDraw(const Context& c,uint64_t screen,uint64_t renderer,const std::vector<BeSub>& subs,const float camera[3],int style){
  auto& r=BeRender();uint64_t stack{};if(!Read(screen+0x18,&stack)||!stack)return;const uint64_t world=stack+0x40;float* top=BeTop(world);
- uint64_t tex[2]{};if(!Read(renderer+0x1d0,&tex[0]))return;const uint64_t getter=Virtual(c,c.client,0x5f0);uint64_t holder{};if(!top||!getter||!CallGetter(getter,c.client,&holder)||!holder||!tex[0]||!Read(holder+0x18,&tex[1])||!tex[1])return;
+ uint64_t tex[2]{};if(!Read(renderer+0x1d0,&tex[0]))return;const uint64_t getter=Virtual(c,c.client,VT_CLIENT(0x5f0));uint64_t holder{};if(!top||!getter||!CallGetter(getter,c.client,&holder)||!holder||!tex[0]||!Read(holder+0x18,&tex[1])||!tex[1])return;
  const uint8_t saved7b=*(uint8_t*)(screen+0x7b);*(uint8_t*)(screen+0x7b)=1;uint64_t colorObj{};Read(screen+0x30,&colorObj);float savedColor[4]{1,1,1,1};
  if(colorObj){memcpy(savedColor,(void*)colorObj,16);const float white[4]{1,1,1,1};memcpy((void*)colorObj,white,16);*(uint8_t*)(colorObj+0x10)=1;}
  float M[16];memcpy(M,top,64);
@@ -148,14 +148,16 @@ inline void BeDraw(const Context& c,uint64_t screen,uint64_t renderer,const std:
   for(const auto& m:f->second.meshes){if(m.style!=style||!m.mesh)continue;
    if(!placed){const float x=(float)sub.x-camera[0],y=(float)sub.y-camera[1],z=(float)sub.z-camera[2];memcpy(top,M,48);
     top[12]=x*M[0]+y*M[4]+z*M[8]+M[12];top[13]=x*M[1]+y*M[5]+z*M[9]+M[13];top[14]=x*M[2]+y*M[6]+z*M[10]+M[14];top[15]=x*M[3]+y*M[7]+z*M[11]+M[15];*(uint8_t*)(world+0x38)=1;placed=true;}
-   struct Span{uint64_t n;uint64_t* p;} span{2,tex};uint8_t zero[0x58]{};const uint8_t layer=m.layer>0x10?5:m.layer;
-   reinterpret_cast<void(*)(void*,uint64_t,void*,Span*,uint64_t,uint64_t,void*)>(c.base+Rva(0x4deffe0))(m.mesh,screen+0x10,r.materials[layer],&span,0,0,zero);InterlockedIncrement(&BlockEsp().drawn);}}
+   uint64_t span[2]={2,(uint64_t)tex};Span70(span);   // {count,data}; 1.26.70 takes {data,count}
+   uint8_t zero[0x58]{};const uint8_t layer=m.layer>0x10?5:m.layer;
+   reinterpret_cast<void(*)(void*,uint64_t,void*,uint64_t*,uint64_t,uint64_t,void*)>(c.base+Rva(0x4deffe0))(m.mesh,screen+0x10,r.materials[layer],span,0,0,zero);InterlockedIncrement(&BlockEsp().drawn);}}
  memcpy(top,M,64);*(uint8_t*)(world+0x38)=1;*(uint8_t*)(screen+0x7b)=saved7b;
  // Block entities: render context (game RVA 0x57e2560), dispatcher at *(ctx+0x30); each entity is drawn with
  // RVA 0x6a5df90 when the dispatcher has a renderer for be->vt[0x20](); the context ends with RVA 0x57e29e0.
  {uint64_t region{},owner{};if(Read(c.actor+0x1f0,&owner)&&owner){const uint64_t regionOf=Virtual(c,owner,0x68);if(regionOf)region=reinterpret_cast<uint64_t(*)(uint64_t)>(regionOf)(owner);}
-  const uint64_t entityAt=region?Virtual(c,region,0x18):0;alignas(16) static uint8_t ctx[0x300];bool open=false;
-  uint64_t game{},first{},second{},third{};const bool chain=Read(c.base+Rva(0x128c0f90),&game)&&game&&Read(game+8,&first)&&first&&Read(first+0x20,&second)&&second&&Read(second+0x48,&third)&&third;
+  const uint64_t entityAt=region?Virtual(c,region,VT_BLOCKSOURCE(0x18)):0;   // 1.26.70: same slots and arguments as the game's own call in MovingBlockActorRenderer::render; the 12th argument is laid out 8 bytes lower (engaged byte +0x30, was +0x38): all zero either way
+  alignas(16) static uint8_t ctx[0x300];bool open=false;
+  uint64_t game{},first{},second{},third{};const bool chain=Read(c.base+Rva(0x128c0f90),&game)&&game&&Read(game+V70(8,0x18),&first)&&first&&Read(first+0x20,&second)&&second&&Read(second+0x48,&third)&&third;
   if(entityAt&&chain)for(const auto& sub:subs)for(const auto& b:sub.actors){if(b.style!=style)continue;int pos[3]={sub.x+b.x,sub.y+b.y,sub.z+b.z};uint64_t be=reinterpret_cast<uint64_t(*)(uint64_t,int*)>(entityAt)(region,pos);if(!be)continue;
    const uint64_t inner=Virtual(c,be,0xa8);if(!inner)continue;be=reinterpret_cast<uint64_t(*)(uint64_t)>(inner)(be);if(!be)continue;
    if(!open){memset(ctx,0,sizeof ctx);reinterpret_cast<void(*)(void*,uint64_t,uint64_t,uint64_t)>(c.base+Rva(0x57e2560))(ctx,screen,c.client,third);open=true;}
@@ -170,7 +172,7 @@ inline void BeRenderWork(void* screenPtr,void* rendererPtr){
  if(!Local(&c))return;const uint64_t screen=(uint64_t)screenPtr,renderer=(uint64_t)rendererPtr;
  std::shared_ptr<const std::vector<BeSub>> subs;uint64_t region{};AcquireSRWLockShared(&s.lock);subs=s.selected;region=s.region;ReleaseSRWLockShared(&s.lock);if(!subs||subs->empty())return;
  uint64_t owner{},mine{};if(!Read(c.actor+0x1f0,&owner)||!owner)return;{const uint64_t regionOf=Virtual(c,owner,0x68);if(!regionOf)return;mine=reinterpret_cast<uint64_t(*)(uint64_t)>(regionOf)(owner);}if(!mine||mine!=region)return;
- uint64_t holder{};float camera[3];if(!Read(renderer+0x480,&holder)||!holder||!Floats(holder+0x658,camera,3))return;
+ uint64_t holder{};float camera[3];if(!Read(renderer+F_LEVELRENDERER(0x480),&holder)||!holder||!Floats(holder+F_LEVELRENDERERPLAYER(0x658),camera,3))return;
  BeMaterials(c);const uint64_t btess=reinterpret_cast<uint64_t(*)(uint64_t)>(c.base+Rva(0x5353600))(renderer);if(!btess)return;
  // Meshing: at most 2 ms per frame; the BlockTessellator cache is restored afterwards.
  ++r.serial;LARGE_INTEGER f{},t0{};QueryPerformanceFrequency(&f);QueryPerformanceCounter(&t0);

@@ -34,6 +34,9 @@
 //   (x, y, z, x + 1, top, z + 1) to the result's shape vector (+0x58) plus a zero element in the parallel vector
 //   (+0x70); the vectors grow like MSVC vectors with the game's allocator. Liquid = BlockLegacy flag byte +0x29 bit 1 of the
 //   block returned by BlockSource vtable +0x28; surface = game function RVA 0x3534c60(block, pos).
+// 1.26.70 (reports/port-1.26.70/movea.md): actor+0x240 -> +0x248 and +0x248 -> +0x250 (F_ACTOR), BlockSource vtable +0xb0 ->
+//   +0xb8 (VT_BLOCKSOURCE); the three game functions are in tools/port70/map.d/movea.json; the sparse set, the shape lists,
+//   the components and the hook arguments are unchanged.
 #pragma once
 #include "game_movement.hpp"
 #include "game_movement3.hpp"
@@ -173,7 +176,7 @@ inline void LongJumpTickWork(const Context& c){
  auto& m=MoveB();std::lock_guard<std::mutex> lock(m.guard);
  if(!LocalHas(c,0xc29078a0u)){
   if(!m.ljActive)return;m.ljLeft=true;if(m.ljTicks<=0)return;--m.ljTicks;m.ljVelocity*=m.ljRetention/100.f;
-  float x{},z{};uint64_t state{};if(MoveBDirection(c,&x,&z)&&Read(c.actor+0x240,&state)&&state){*(float*)(state+0x18)=x*m.ljVelocity;*(float*)(state+0x20)=z*m.ljVelocity;}
+  float x{},z{};uint64_t state{};if(MoveBDirection(c,&x,&z)&&Read(c.actor+F_ACTOR(0x240),&state)&&state){*(float*)(state+0x18)=x*m.ljVelocity;*(float*)(state+0x20)=z*m.ljVelocity;}
   return;}
  if(m.ljLeft){m.ljVelocity=0;m.ljTicks=0;m.ljActive=false;m.ljLeft=false;}
  float x{},z{};if(m.ljAutoJump&&StickyHasInput(c)&&MoveBDirection(c,&x,&z))JumpRequest(c.actor);
@@ -209,11 +212,11 @@ inline bool MoveBClimbable(const Context& c,uint64_t region,const float* bb){
 inline bool MoveBLiquid(const Context& c,uint64_t region,const int32_t* pos){
  auto liquid=[](uint64_t block){uint8_t a{},b{};return block&&BlockFlags(block,&a,&b)&&(b&2);};
  if(liquid(RegionBlock(c,region,pos)))return true;
- const uint64_t layer=Virtual0(c,region,0x28);return layer&&liquid(reinterpret_cast<uint64_t(*)(uint64_t,const int32_t*)>(layer)(region,pos));
+ const uint64_t layer=Virtual0(c,region,VT_BLOCKSOURCE(0x28));return layer&&liquid(reinterpret_cast<uint64_t(*)(uint64_t,const int32_t*)>(layer)(region,pos));
 }
 // Highest top face of the collision shapes under the player within [limit, minY + 0.001]; false when none or a flagged shape.
 inline bool ReverseStepFloor(const Context& c,uint64_t region,const float* bb,float limit,float* found){
- auto& m=MoveB();const uint64_t fetch=Virtual0(c,region,0xb0);if(!fetch)return false;
+ auto& m=MoveB();const uint64_t fetch=Virtual0(c,region,VT_BLOCKSOURCE(0xb0));if(!fetch)return false;
  constexpr uint64_t elements=0x2000,stride=0x30;
  if(!m.rsShapes[0]||m.rsShapes[2]-m.rsShapes[0]<elements*stride){if(m.rsShapes[0])MoveBFree(m.rsShapes[0],m.rsShapes[2]-m.rsShapes[0]);
   const uint64_t buffer=MoveBAllocate(elements*stride);if(!buffer){m.rsShapes[0]=m.rsShapes[1]=m.rsShapes[2]=0;return false;}m.rsShapes[0]=m.rsShapes[1]=buffer;m.rsShapes[2]=buffer+elements*stride;}
@@ -233,7 +236,7 @@ inline void ReverseStepWork(uint64_t input,uint64_t state,uint64_t){
  auto& m=MoveB();
  if(m.rsRelease.exchange(false)){if(m.rsShapes[0])MoveBFree(m.rsShapes[0],m.rsShapes[2]-m.rsShapes[0]);m.rsShapes[0]=m.rsShapes[1]=m.rsShapes[2]=0;m.rsGround=false;}
  if(!m.reverseStep||!input||!state)return;
- Context c{};uint64_t mine{},boxPointer{};if(!Local(&c)||!Read(c.actor+0x240,&mine)||mine!=state||!Read(c.actor+0x248,&boxPointer)||!boxPointer)return;
+ Context c{};uint64_t mine{},boxPointer{};if(!Local(&c)||!Read(c.actor+F_ACTOR(0x240),&mine)||mine!=state||!Read(c.actor+F_ACTOR(0x248),&boxPointer)||!boxPointer)return;
  float bb[6];for(int i=0;i<6;++i)if(!Read(boxPointer+i*4,&bb[i]))return;
  float height;bool position;
  {std::lock_guard<std::mutex> lock(m.guard);height=m.rsHeight;position=m.rsPosition;}
@@ -280,7 +283,7 @@ inline void ParkourWork(uint64_t input,uint64_t state){
  auto& m=MoveB();
  if(m.pkRelease.exchange(false))MsShapesFree(m.pkShapes);
  if(!m.parkour||!input||!state)return;
- Context c{};uint64_t mine{},boxPointer{};if(!Local(&c)||!Read(c.actor+0x240,&mine)||mine!=state)return;
+ Context c{};uint64_t mine{},boxPointer{};if(!Local(&c)||!Read(c.actor+F_ACTOR(0x240),&mine)||mine!=state)return;
  if(!StickyHasInput(c))return;const uint64_t region=ActorRegion(c);if(!region||!LocalHas(c,0xc29078a0u))return;
  uint32_t bits{};if(!Read(input+0x10,&bits)||((bits>>7)&1)||(bits&1))return;
  uintptr_t flagsElement{};uint64_t flags{};if(!Element(c.registry,c.entity,"ActorDataFlagComponent",0x18,&flagsElement)||!Read(flagsElement,&flags)||((flags>>1)&1))return;
@@ -288,7 +291,7 @@ inline void ParkourWork(uint64_t input,uint64_t state){
  if(LocalHas(c,0x78e89f39u)||LocalHas(c,0x832a2768u))return;
  if(m.pkSprintOnly&&!((flags>>3)&1))return;
  float vx{},vz{};if(!Read(state+0x18,&vx)||!Read(state+0x20,&vz)||!(1.0000001111620804e-06f<vx*vx+vz*vz))return;
- if(!Read(c.actor+0x248,&boxPointer)||!boxPointer)return;float bb[6];for(int i=0;i<6;++i)if(!Read(boxPointer+i*4,&bb[i]))return;
+ if(!Read(c.actor+F_ACTOR(0x248),&boxPointer)||!boxPointer)return;float bb[6];for(int i=0;i<6;++i)if(!Read(boxPointer+i*4,&bb[i]))return;
  if(MoveBClimbable(c,region,bb))return;
  if(ParkourSimulate(c,region,ParkourThreshold(c)))JumpRequest(c.actor);
 }
@@ -348,7 +351,7 @@ inline void JesusWork(uint64_t entity,uint64_t box,uint64_t result,uint64_t regi
  float bb[6];for(int i=0;i<6;++i)if(!Read(box+i*4,&bb[i]))return;float move{};if(!Read(result+0x40,&move))return;const float dy=move<=0.f?move:0.f;
  const int x0=(int)std::floor(bb[0]+.001f),x1=(int)std::floor(bb[3]-.001f),z0=(int)std::floor(bb[2]+.001f),z1=(int)std::floor(bb[5]-.001f);
  const int yHigh=(int)std::floor(bb[1]-.001f),yLow=(int)std::floor((dy+bb[1])-.001f);
- const uint64_t layer=Virtual0(c,region,0x28);if(!layer)return;
+ const uint64_t layer=Virtual0(c,region,VT_BLOCKSOURCE(0x28));if(!layer)return;
  auto blockAt=reinterpret_cast<uint64_t(*)(uint64_t,const int32_t*)>(layer);auto surface=reinterpret_cast<float(*)(uint64_t,const int32_t*)>(c.base+Rva(0x3534c60));
  if(x0>x1||z0>z1||yLow>yHigh)return;
  for(int x=x0;x<=x1;++x)for(int z=z0;z<=z1;++z)for(int y=yHigh;y>=yLow;--y){

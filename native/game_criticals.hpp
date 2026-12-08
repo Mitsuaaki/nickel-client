@@ -12,6 +12,8 @@
 // while falling (FallDistanceComponent > 0) the input bits say "stop sprinting" and the next packet restores them.
 // Input bits (packet +0x88): 4 sprint down, 0x14 sprinting, 0x19 start sprinting, 0x1a stop sprinting.
 // The original packet is never cancelled.
+// 1.26.70: nothing moved here (packet fields, input bits, transaction +0x170 / +8 / +0x70, component sizes): see
+// reports/port-1.26.70/combata.md.
 // - Jump (Nickel): servers that check criticals against their own view of the player (a ground probe of up to 0.5
 // block, or a server-side simulation) never see the offsets above. On the ground, with an entity under the crosshair
 // or (without Target Required) a valid target within 3.5 blocks, a jump is requested from GameUpdate; attacks that land

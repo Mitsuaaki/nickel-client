@@ -137,7 +137,8 @@ void DrawPackManager(float opacity){
  else if(importState==3){sub="That file is not a resource pack (.mcpack or .zip), or it could not be unpacked.";subInk=Rgba(246,160,171,opacity);}
  else if(importState==4&&importReads<4){sub=shared.scanned==3?"Pack added. The game will see it after a restart.":shared.scanned==1?"Pack added. You can switch it on once you are back in the game's main menu.":"Pack added. Switch it on with Add, then press Apply.";subInk=Rgba(125,220,160,opacity);}
  else if(applied&&!changed){
-  if(status==1){sub=shared.included==0?"Reloaded, but this world or server does not let your own packs show.":(shared.quiet?"Blocks and items changed. Interface, mobs and sounds follow when you next join a world.":"Packs reloaded. The game is loading the new textures.");if(shared.included!=0)subInk=Rgba(125,220,160,opacity);}
+  if(status==1){sub=shared.included==0?"Reloaded, but this world or server does not let your own packs show.":"Packs reloaded. The game is loading the new textures.";if(shared.included!=0)subInk=Rgba(125,220,160,opacity);}
+  else if(status==6){sub="Saved. The game was busy and could not redraw now; they apply when you leave the world.";subInk=Rgba(246,200,120,opacity);}
   else if(status==3){sub="Saved, but the game is not using your own packs here. They will apply once you leave.";subInk=Rgba(246,200,120,opacity);}
   else if(status==4||status==5){sub="Saved for the next start, but the game could not reload them now.";subInk=Rgba(246,160,171,opacity);}
   else sub="Reloading...";}

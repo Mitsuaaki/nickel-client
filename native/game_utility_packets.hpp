@@ -14,6 +14,8 @@
 // Insta Break, Client mode (ContinueDestroyBlock MC 0x376a590): allowed block (name whitelist) -> progress
 // gamemode+0x20 and +0x24 = 1.0; Haste: after the game call, if *arg5 is 1, gamemode+0x90 = 0.
 // Insta Break, Packet mode: replays the last PlayerAuthInputPacket.
+// 1.26.70: packet layouts, GameMode fields and the virtual slots used here are unchanged; the actor fields moved
+// (F_ACTOR), the sender getter is client->vtable[0x840], and the destroy rate (MC 0x376b010) became a Player function.
 #pragma once
 #include "game_packets.hpp"
 #include "game_packet_hooks.hpp"
@@ -43,7 +45,7 @@ struct NickHiderShared{std::mutex guard;bool enabled=false,scoreboard=true;std::
 inline NickHiderShared& NickHider(){static auto* s=new NickHiderShared;return *s;}
 inline void ReplaceAll(std::string& text,const std::string& from,const std::string& to){if(from.empty())return;for(size_t at=0;(at=text.find(from,at))!=std::string::npos;at+=to.size())text.replace(at,from.size(),to);}
 inline void NickHiderWork(uintptr_t packet){auto& n=NickHider();std::string to;bool scoreboard;{std::lock_guard<std::mutex> lock(n.guard);if(!n.enabled)return;to=n.name;scoreboard=n.scoreboard;}
- Context c{};if(!Local(&c))return;char own[256]{};if(!RawText(c.actor+0xbe8,own,sizeof(own))||!own[0]||to==own)return;const std::string from=own;
+ Context c{};if(!Local(&c))return;char own[256]{};if(!RawText(c.actor+F_ACTOR(0xbe8),own,sizeof(own))||!own[0]||to==own)return;const std::string from=own;
  const int id=PacketIdOf(packet);
  if(id==9){if(*reinterpret_cast<uint8_t*>(packet+0x98)==1)ReplaceAll(PacketText(packet+0x78),from,to);const uint8_t index=*reinterpret_cast<uint8_t*>(packet+0xe8);
   if(index==0)ReplaceAll(PacketText(packet+0xa8),from,to);
@@ -59,10 +61,10 @@ inline bool NickHiderTag(void* actor,std::string* out){auto& n=NickHider();{std:
 struct SignSpot{int32_t x,y,z;uint64_t at;};
 struct AutoSignShared{std::mutex guard;bool enabled=false,both=false;std::vector<std::string> lines;std::vector<SignSpot> spots;};
 inline AutoSignShared& AutoSign(){static auto* s=new AutoSignShared;return *s;}
-inline uint64_t ActorRegion(const Context& c){uint64_t owner{};if(!Read(c.actor+0x1f0,&owner)||!owner)return 0;const uint64_t of=Virtual0(c,owner,0x68);return of?reinterpret_cast<uint64_t(*)(uint64_t)>(of)(owner):0;}
+inline uint64_t ActorRegion(const Context& c){uint64_t owner{};if(!Read(c.actor+F_ACTOR(0x1f0),&owner)||!owner)return 0;const uint64_t of=Virtual0(c,owner,0x68);return of?reinterpret_cast<uint64_t(*)(uint64_t)>(of)(owner):0;}
 inline uint64_t RegionBlockEntity(const Context& c,uint64_t region,const int32_t* pos){const uint64_t f=Virtual0(c,region,0x18);return f?reinterpret_cast<uint64_t(*)(uint64_t,const int32_t*)>(f)(region,pos):0;}
 inline uint64_t RegionBlock(const Context& c,uint64_t region,const int32_t* pos){const uint64_t f=Virtual0(c,region,0x10);return f?reinterpret_cast<uint64_t(*)(uint64_t,const int32_t*)>(f)(region,pos):0;}
-inline bool HeldItemName(const Context& c,char* out,size_t capacity){uint64_t inventory{},container{};int32_t slot{};out[0]=0;if(!Read(c.actor+0x5e0,&inventory)||!inventory||!Read(inventory+0xb8,&container)||!container||!Read(inventory+0x10,&slot))return false;
+inline bool HeldItemName(const Context& c,char* out,size_t capacity){uint64_t inventory{},container{};int32_t slot{};out[0]=0;if(!Read(c.actor+F_ACTOR(0x5e0),&inventory)||!inventory||!Read(inventory+0xb8,&container)||!container||!Read(inventory+0x10,&slot))return false;
  const uint64_t get=Virtual0(c,container,0x38);const uint64_t item=StackItem(get?StackAt(get,container,slot):0);return item&&Text(item+0xd8,out,capacity);}
 inline void SignPrune(AutoSignShared& s){const uint64_t now=GetTickCount64();s.spots.erase(std::remove_if(s.spots.begin(),s.spots.end(),[&](const SignSpot& p){return now-p.at>2000;}),s.spots.end());}
 inline void SignAdd(AutoSignShared& s,const int32_t* p){s.spots.erase(std::remove_if(s.spots.begin(),s.spots.end(),[&](const SignSpot& q){return q.x==p[0]&&q.y==p[1]&&q.z==p[2];}),s.spots.end());s.spots.push_back({p[0],p[1],p[2],GetTickCount64()});}
@@ -80,7 +82,7 @@ inline bool AutoSignReceiveWork(uintptr_t packet){auto& s=AutoSign();std::string
  const uint8_t type=*reinterpret_cast<uint8_t*>(be+0x14);if(type!=0x32&&type!=4)return false;
  using SetMessage=void(*)(uint64_t,int,std::string*);{std::string a=text;reinterpret_cast<SetMessage>(c.base+Rva(0x4c5b880))(be,0,&a);}if(both){std::string b=text;reinterpret_cast<SetMessage>(c.base+Rva(0x4c5b880))(be,1,&b);}
  const uint64_t make=Virtual0(c,be,0x90);if(!make)return false;uint64_t update=0;reinterpret_cast<void(*)(uint64_t,uint64_t*,uint64_t)>(make)(be,&update,region);if(!update)return false;
- const uint64_t get=Virtual0(c,c.client,0x910);const uint64_t sender=get?reinterpret_cast<uint64_t(*)(uint64_t)>(get)(c.client):0;const uint64_t send=sender?Virtual0(c,sender,0x10):0;
+ const uint64_t get=Virtual0(c,c.client,VT_CLIENT(0x910));const uint64_t sender=get?reinterpret_cast<uint64_t(*)(uint64_t)>(get)(c.client):0;const uint64_t send=sender?Virtual0(c,sender,0x10):0;
  if(send)reinterpret_cast<void(*)(uint64_t,uint64_t)>(send)(sender,update);const uint64_t destroy=Virtual0(c,update,0);if(destroy)reinterpret_cast<void(*)(uint64_t,int)>(destroy)(update,1);return true;}
 
 // ---- Insta Break (Client mode)
@@ -116,9 +118,10 @@ inline bool InstaPacketPre(uint64_t gm,int32_t* pos,float* delta){auto& s=InstaB
  Context c{};uint64_t actor{};if(!Read(gm+8,&actor)||!actor||!Local(&c)||actor!=c.actor)return false;
  uintptr_t registry{},type{};uint32_t entity{};int32_t gameType=-1;if(ActorEntity(actor,&registry,&entity)&&Element(registry,entity,"ActorGameTypeComponent",4,&type))Read(type,&gameType);if(gameType==1)return false;
  if(white&&!InstaBreakAllowed(gm,pos,blocks))return false;
- uint8_t destroying{};Read(actor+0xb4a,&destroying);int32_t cur[3]{};for(int i=0;i<3;++i)Read(gm+0x10+i*4,&cur[i]);
+ uint8_t destroying{};Read(actor+F_ACTOR(0xb4a),&destroying);int32_t cur[3]{};for(int i=0;i<3;++i)Read(gm+0x10+i*4,&cur[i]);
  if(destroying==1&&cur[0]==pos[0]&&cur[1]==pos[1]&&cur[2]==pos[2]){const uint64_t region=ActorRegion(c);if(!region)return false;const uint64_t block=RegionBlock(c,region,pos);
-  const float d=reinterpret_cast<float(*)(uint64_t,uint64_t)>(c.base+Rva(0x376b010))(gm,block);if(!(d>0.f))return false;   // destroy speed of the block
+  // destroy speed of the block: GameMode function (gm, block); in 1.26.70 the game calls a Player function (player, block) there instead
+  const float d=reinterpret_cast<float(*)(uint64_t,uint64_t)>(c.base+Rva(0x376b010))(V70(0,1)?actor:gm,block);if(!(d>0.f))return false;
   float progress=*(float*)(gm+0x24);int ticks=(int)ceilf((0.99999f-progress)/d);if(ticks<1)ticks=0;const int before=s.budget;int want=ticks+before-1;want=ticks+before>0?want:0;if(limit<want)want=limit;
   const int sent=InstaSendCopies(s,actor,want);const int used=sent<before?sent:before;s.budget=before-used;
   *(float*)(gm+0x24)=(float)((sent-used)-((before-used!=0&&used<=before)?1:0))*d+progress;*(uint64_t*)(gm+0x90)=0;*delta=d;return true;}
@@ -160,7 +163,7 @@ inline uint32_t DestroyDetour(uint64_t gm,int32_t* pos,uint8_t face,uint64_t r9,
  {static int told=0;if(told<3&&instaLog){++told;char l[128];snprintf(l,sizeof(l),"Insta Break diag: continue-destroy called, module %s",on?"applied":"not applied");instaLog(l);}}const uint32_t r=destroyOriginal(gm,pos,face,r9,destroyed);
  if(on&&haste&&destroyed&&*destroyed==1)*reinterpret_cast<uint64_t*>(gm+0x90)=0;if(packetMode&&destroyed&&*destroyed==1)InstaPacketPost(gm,delta);return r;}
 inline int InstallBlockActionHooks(void(*log)(const char*)){static int state=0;if(state)return state;state=-1;uintptr_t base{};uint32_t size{};if(!Supported(&base,&size))return state;
- const uint8_t build[16]={0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0x48,0x81,0xec,0x58},destroy[16]={0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0x48,0x81,0xec,0xd8};
+ const uint8_t build[16]={0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0x48,0x81,0xec,(uint8_t)V70(0x58,0x18)},destroy[16]={0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0x48,0x81,0xec,0xd8};
  for(int i=0;i<16;++i){uint8_t a{},b{};if(!Read(base+Rva(0x376b1f0)+i,&a)||a!=build[i]||!Read(base+Rva(0x376a590)+i,&b)||b!=destroy[i]){if(log)log("Utility: unexpected code at the block action hooks");return state;}}
  if(MH_CreateHook((void*)(base+Rva(0x376b1f0)),(void*)BuildBlockDetour,(void**)&buildBlockOriginal)!=MH_OK||MH_CreateHook((void*)(base+Rva(0x376a590)),(void*)DestroyDetour,(void**)&destroyOriginal)!=MH_OK){if(log)log("Utility: block action hooks not created");return state;}
  MH_QueueEnableHook((void*)(base+Rva(0x376b1f0)));MH_QueueEnableHook((void*)(base+Rva(0x376a590)));if(MH_ApplyQueued()!=MH_OK){if(log)log("Utility: block action hooks not enabled");return state;}

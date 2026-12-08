@@ -1,0 +1,8 @@
+{"classes": {
+ "BlockSource": {"note": "group combatb. Vtable 0xf189a10 -> 0x1045f510 (66 -> 67 slots). +0x28 getBlock 0x32ce790 -> 0x3fc4930 (25 / 25 instructions); +0xb0 collision shapes: the thunk whose callee is 0x32d7c90 -> 0x3fce630 (0.995, entries still 0x30 bytes, box +8, flag +0x2c) is new slot +0xb8, new +0xb0 is another function; +0x148 getChunk 0x32cd4b0 -> 0x3fc36e0 (114 / 114); +0x198 clip 0x32da2f0 -> 0x3fd0cb0 (1019 / 1019, 5 lines differ, none on the arguments or the hit result)",
+                 "points": [], "slots": [["0x28", "0x28"], ["0xb0", "0xb8"], ["0x148", "0x150"], ["0x198", "0x1a0"]]},
+ "Actor": {"note": "use duration getter (ItemInUseComponent +8): leaf 0x2c66f0 (reference slot 147) = leaf 0x337cb30 (new slot 149), 56 / 56 instructions identical",
+           "points": [], "slots": [["0x498", "0x4a8"]]},
+ "Item": {"note": "slot 5: int getter `mov eax,[rcx+0x154]` -> `mov eax,[rcx+0x164]`, same slot (0xf101e80 / 0x103dd390)",
+          "points": [], "slots": [["0x28", "0x28"]]}
+}}

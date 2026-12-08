@@ -4,7 +4,7 @@
 // World model: a lazy per-position cache of block records over the chunks within Cache Radius of the player (outside them,
 // in unloaded chunks or outside the world height a cell is unknown: impassable). A record is built once per block state
 // from the block name, the BlockLegacy material byte / flag byte (+0x28 / +0x29), the "open_bit" state and the block's
-// collision shapes (BlockSource vtable +0xb0 queried with the cell box, shapes of that cell without the flag at +0x2c):
+// collision shapes (BlockSource vtable +0xb0, +0xb8 in 1.26.70, queried with the cell box, shapes of that cell without the flag at +0x2c):
 //   liquid (flag 2): passable, replaceable, water 1 / lava 2 ("lava" in the name), never broken;
 //   door / fence gate (not trapdoor, not iron): passable when open, otherwise a closed door;
 //   climbable (ladder, vine, cave / twisting / weeping vines): passable; web: blocked;
@@ -84,6 +84,12 @@
 //   Search permissions: no breaking, placing allowed.
 // Auto Eat starts eating (hunger <= 14, food from the hotbar, 1000 ms between meals) before the process tick. The last
 // death is the start cell when the health attribute reaches 0.
+// 1.26.70 (reports/port-1.26.70/movee.md): actor state / box / game mode / breaking byte through F_ACTOR (+0x248 / +0x250 /
+// +0xae0 / +0xb62), region vtable +0xb0 / +0x148 / +0x198 one slot higher (VT_BLOCKSOURCE), sub-chunk vector at chunk+0x228
+// (F_LEVELCHUNK), palette / words getters fill {data, count} (Span70), block tag +0xf8 and network id +0x11c (F_BLOCK),
+// BlockLegacy name +0xf0, Item max damage at vtable +0x118 (VT_ITEM), attribute ids +1 (health 7, hunger 2). The use and
+// release transactions, the shape records (0x30 bytes), the hit result, the SprintIntent input and AddActorPacket up to
+// +0xe8 are laid out as in the reference build.
 //
 // ---- Pearl Chaser (PacketReceive AddActor, LevelTick, action queue, rotation manager)
 // Enemy ender pearls (AddActorPacket 0x0d, type ender_pearl) are remembered with their position and velocity. Each tick, with no
@@ -159,7 +165,7 @@ inline bool PfChunkRaw(uint64_t fn,uint64_t region,int cx,int cz){int cp[2]={cx,
 inline bool PfFetchRaw(uint64_t fn,uint64_t region,uint64_t* vec,const float* box){__try{reinterpret_cast<void(*)(uint64_t,void*,const float*,int,uint64_t,uint64_t)>(fn)(region,vec,box,0,0,0);return true;}__except(EXCEPTION_EXECUTE_HANDLER){return false;}}
 inline std::string PfLower(std::string s){for(auto& ch:s)ch=(char)std::tolower((unsigned char)ch);return s;}
 inline std::string PfFullId(std::string s){s=PfLower(s);if(!s.empty()&&s.find(':')==std::string::npos)s="minecraft:"+s;return s;}
-// Collision shapes of one cell, relative to the cell: BlockSource vtable +0xb0 (box = the cell), shapes of this cell only, flag +0x2c clear.
+// Collision shapes of one cell, relative to the cell: BlockSource vtable +0xb0 (+0xb8 in 1.26.70; box = the cell), shapes of this cell only, flag +0x2c clear.
 struct PfBox{float v[6];};
 inline bool PfShapes(PfWorld& w,const PfP& p,std::vector<PfBox>& out){
  out.clear();if(!w.fetch)return false;static uint64_t buf[3]{};constexpr uint64_t elements=0x400,stride=0x30;
@@ -179,7 +185,7 @@ inline PfProps PfBlockProps(const std::string& n){PfProps r;
  for(auto& e:slip)if(n==e.first){r.friction=e.second;break;}
  if(n=="minecraft:bed")r.bounce=2;else if(n=="minecraft:slime")r.bounce=1;
  if(n=="minecraft:powder_snow")r.hazard=2;else if(n=="minecraft:sweet_berry_bush")r.hazard=1;return r;}
-inline bool PfOpenBit(const Context& c,uint64_t block,bool* open){const uint64_t states=block?SusTag(c,block+0xf0,"states",10):0;const uint64_t tag=states?SusTag(c,states,"open_bit",1):0;
+inline bool PfOpenBit(const Context& c,uint64_t block,bool* open){const uint64_t states=block?SusTag(c,block+F_BLOCK(0xf0),"states",10):0;const uint64_t tag=states?SusTag(c,states,"open_bit",1):0;
  if(!tag)return false;uint8_t v{};if(!Read(tag+8,&v))return false;*open=v!=0;return true;}
 inline PfRec PfClassify(PfWorld& w,uint64_t block,const PfP& p){
  PfRec r;uint8_t a{},b{};if(!block||!BlockFlags(block,&a,&b))return r;std::string n;XrayBlockName((uintptr_t)block,&n);r.known=1;r.block=block;
@@ -218,8 +224,8 @@ inline const PfRec& PfRecAt(PfWorld& w,const PfP& p){
  return w.cells.emplace(key,use).first->second;}
 inline void PfWorldBegin(PfWorld& w,const Context& c,const PfConfig& cfg,int px,int pz){
  w.cells.clear();w.chunks.clear();w.byBlock.clear();w.breakCost.clear();w.protectedNames.clear();w.edge=false;w.c=c;w.actor=c.actor;w.region=ActorRegion(c);
- w.chunkAt=w.region?Virtual(c,w.region,0x148):0;w.layerAt=w.region?Virtual0(c,w.region,0x28):0;w.fetch=w.region?Virtual0(c,w.region,0xb0):0;uint64_t gm{};Read(c.actor+0xac8,&gm);w.gm=gm;
- uint64_t level{};Read(c.actor+0x200,&level);w.level=level;
+ w.chunkAt=w.region?Virtual(c,w.region,VT_BLOCKSOURCE(0x148)):0;w.layerAt=w.region?Virtual0(c,w.region,VT_BLOCKSOURCE(0x28)):0;w.fetch=w.region?Virtual0(c,w.region,VT_BLOCKSOURCE(0xb0)):0;uint64_t gm{};Read(c.actor+F_ACTOR(0xac8),&gm);w.gm=gm;
+ uint64_t level{};Read(c.actor+F_ACTOR(0x200),&level);w.level=level;
  int16_t lowest{};if(w.region&&Read(w.region+0x3a,&lowest)){w.minY=lowest;w.maxY=lowest+383;}w.ocx=px>>4;w.ocz=pz>>4;w.radius=std::max(2,cfg.cacheRadius);
  for(auto& t:cfg.protectedBlocks){const std::string id=PfFullId(t);if(id.size()>10)w.protectedNames.push_back(id);}}
 // ============================================================================================ move generation
@@ -450,8 +456,8 @@ inline int64_t PfNow(){return ActionNs();}
 // ---- player state
 inline bool PfHasComp(const Context& c,uint32_t hash){uintptr_t st{};uint32_t pk{};return Storage(c.registry,hash,&st)&&Packed(st,c.entity,&pk);}
 inline bool PfReadSelf(PfSelf& s){if(!Local(&s.c))return false;s.actor=s.c.actor;uint64_t st{},bb{};
- if(!Read(s.actor+0x240,&st)||!st||!Floats(st,s.eye,3))return false;if(!Floats(st+0x18,s.vel,3))s.vel[0]=s.vel[1]=s.vel[2]=0;
- if(!Read(s.actor+0x248,&bb)||!bb||!Floats(bb,s.bb,6))return false;s.pos[0]=(s.bb[0]+s.bb[3])*.5f;s.pos[1]=s.bb[1];s.pos[2]=(s.bb[2]+s.bb[5])*.5f;
+ if(!Read(s.actor+F_ACTOR(0x240),&st)||!st||!Floats(st,s.eye,3))return false;if(!Floats(st+0x18,s.vel,3))s.vel[0]=s.vel[1]=s.vel[2]=0;
+ if(!Read(s.actor+F_ACTOR(0x248),&bb)||!bb||!Floats(bb,s.bb,6))return false;s.pos[0]=(s.bb[0]+s.bb[3])*.5f;s.pos[1]=s.bb[1];s.pos[2]=(s.bb[2]+s.bb[5])*.5f;
  if(!RotRead(s.actor,&s.pitch,&s.yaw))return false;s.onGround=ActionOnGround(s.actor);s.inWater=PfHasComp(s.c,0x78e89f39u);s.region=ActorRegion(s.c);
  s.cell=PfP{(int)std::floor(s.pos[0]),(int)std::floor(s.pos[1]),(int)std::floor(s.pos[2])};s.climb=false;
  if(s.region){const uint64_t b=PfBlockRaw(s.c,s.region,(int)std::floor(s.pos[0]),(int)std::floor(s.pos[1]+0.01f),(int)std::floor(s.pos[2]));std::string n;if(b&&XrayBlockName((uintptr_t)b,&n))s.climb=PfBlockProps(n).climb;}
@@ -477,7 +483,7 @@ inline bool PfLiquidAt(const PfSelf& s,const PfP& p){uint8_t a{},b{};return Bloc
 // Door open: open_bit of the cell, the one below (either open -> true), then the one above (its value).
 inline bool PfDoorOpen(const PfSelf& s,const PfP& p){bool o=false;if(PfOpenBit(s.c,PfLiveBlock(s,p),&o)&&o)return true;if(PfOpenBit(s.c,PfLiveBlock(s,PfAdd(p,0,-1,0)),&o)&&o)return true;
  if(PfOpenBit(s.c,PfLiveBlock(s,PfAdd(p,0,1,0)),&o))return o;return false;}
-inline uint64_t PfGm(const PfSelf& s){uint64_t gm{};Read(s.actor+0xac8,&gm);return gm;}
+inline uint64_t PfGm(const PfSelf& s){uint64_t gm{};Read(s.actor+F_ACTOR(0xac8),&gm);return gm;}
 inline bool PfHotbarFind(const PfSelf& s,const std::function<bool(uint64_t)>& match,int* slot){int32_t* sel=ActionSelected(s.actor);const uint64_t box=ActionContainer(s.actor);if(!sel||!box)return false;
  if(match(ActionStackAt(s.c,box,*sel))){*slot=*sel;return true;}const int n=std::min(ActionSize(s.c,box),9);for(int i=0;i<n;++i)if(match(ActionStackAt(s.c,box,i))){*slot=i;return true;}return false;}
 inline bool PfHotbarName(const PfSelf& s,const char* name,int* slot){return PfHotbarFind(s,[&](uint64_t st){return ActionNameIs(st,name);},slot);}
@@ -486,7 +492,7 @@ inline int PfThrowawayCount(const PfSelf& s,const std::vector<std::string>& list
  for(int i=0;i<n;++i){const uint64_t st=ActionStackAt(s.c,box,i);uint8_t cnt{};if(PfThrowawayMatch(st,list)&&Read(st+0x22,&cnt))total+=cnt;}return total;}
 // Use the held item on a block face with a given hit point (transaction type 0).
 inline void PfUseOn(const PfSelf& s,const PfP& p,uint8_t face,const float* rel){int32_t* sel=ActionSelected(s.actor);float me[3]{};if(!sel||!ActionPosition(s.actor,me))return;const int32_t at[3]={p.x,p.y,p.z};
- const uint64_t stack=ActionHeld(s.c,s.actor);int32_t runtime{};if(const uint64_t block=PfLiveBlock(s,p))Read(block+0x114,&runtime);
+ const uint64_t stack=ActionHeld(s.c,s.actor);int32_t runtime{};if(const uint64_t block=PfLiveBlock(s,p))Read(block+F_BLOCK(0x114),&runtime);
  uint8_t* t=NewUseTransaction(s.c,stack);*(int32_t*)(t+0x68)=0;memcpy(t+0x70,at,12);*(int32_t*)(t+0x7c)=runtime;*(int32_t*)(t+0x84)=*sel;*(uint8_t*)(t+0x88)=0;*(uint8_t*)(t+0x80)=face;
  memcpy(t+0xf0,me,12);memcpy(t+0xfc,rel,12);SendUseTransaction(s.c,s.actor,t);}
 
@@ -516,7 +522,7 @@ inline bool PfInReach(const PfSelf& s,const PfP& p,float reach){const float dx=p
 // Tools: hotbar slot with the highest destroy speed (strictly better than the current one); with a durability floor, tools
 // whose remaining durability is not above it are skipped (an empty current slot counts as speed 1).
 inline float PfToolSpeed(const Context& c,uint64_t stack,uint64_t block){return ActionItem(stack)?BbSpeed(c,stack,block):1.f;}
-inline bool PfToolOk(const Context& c,uint64_t stack,int minDur){const uint64_t item=ActionItem(stack);if(!item||minDur<1)return true;const uint64_t top=Virtual0(c,item,0x120);if(!top)return true;
+inline bool PfToolOk(const Context& c,uint64_t stack,int minDur){const uint64_t item=ActionItem(stack);if(!item||minDur<1)return true;const uint64_t top=Virtual0(c,item,VT_ITEM(0x120));if(!top)return true;
  const int maximum=reinterpret_cast<short(*)(uint64_t)>(top)(item);if(maximum<1)return true;return ArmorDurability(c,stack)>minDur;}
 inline int PfBestTool(const PfSelf& s,uint64_t block,int current,int minDur){const uint64_t box=ActionContainer(s.actor);const int n=std::min(ActionSize(s.c,box),9);if(current<0||current>=n)return -1;
  int best=-1;float score=-1.f;const uint64_t cur=ActionStackAt(s.c,box,current);if(PfToolOk(s.c,cur,minDur)){best=current;score=PfToolSpeed(s.c,cur,block);}
@@ -528,7 +534,7 @@ inline int PfBreak(PfExec& e,const PfSelf& s,const PfP& p,float reach){
  const uint8_t face=(e.breaking&&e.brkPos==p&&e.face<6)?e.face:PfFace(s,p);PfAimFace(e,p,face);
  float yaw,pitch;PfLookAngles(e,s,&yaw,&pitch);if(!PfWithin(s,yaw,pitch,e.tolerance))return 0;
  const uint64_t gm=PfGm(s);const uint64_t box=ActionContainer(s.actor);int32_t* sel=ActionSelected(s.actor);if(!gm||!box||!sel)return 2;
- uint8_t* destroying=(uint8_t*)(s.actor+0xb4a);const uint8_t was=*destroying;*destroying=1;int32_t at[3]={p.x,p.y,p.z};bool done=false;int result=0;
+ uint8_t* destroying=(uint8_t*)(s.actor+F_ACTOR(0xb4a));const uint8_t was=*destroying;*destroying=1;int32_t at[3]={p.x,p.y,p.z};bool done=false;int result=0;
  if(e.breaking&&e.brkPos==p){
   if(BbGmClock(gm)<=e.clock){const uint64_t f=Virtual0(s.c,gm,0x48);if(f)reinterpret_cast<void(*)(uint64_t)>(f)(gm);}e.clock=BbGmClock(gm);
   const uint64_t f=Virtual0(s.c,gm,0x18);float eye[3]={s.eye[0],s.eye[1],s.eye[2]};if(f)reinterpret_cast<bool(*)(uint64_t,int32_t*,uint8_t,float*,bool*)>(f)(gm,at,face,eye,&done);ActionSwing(s.c,s.actor,2);
@@ -560,7 +566,7 @@ inline int PfPlace(PfExec& e,const PfSelf& s,const PfP& p,float reach,const std:
 
 // ---- water bucket: clutch while falling, pick-up after landing
 struct PfShape{float v[6];int p[3];uint8_t flag;};
-inline bool PfFetch(const Context& c,uint64_t region,const float* box,std::vector<PfShape>& out){out.clear();const uint64_t fetch=region?Virtual0(c,region,0xb0):0;if(!fetch)return false;
+inline bool PfFetch(const Context& c,uint64_t region,const float* box,std::vector<PfShape>& out){out.clear();const uint64_t fetch=region?Virtual0(c,region,VT_BLOCKSOURCE(0xb0)):0;if(!fetch)return false;
  static uint64_t buf[3]{};constexpr uint64_t elements=0x2000,stride=0x30;if(!buf[0]){const uint64_t b=MoveBAllocate(elements*stride);if(!b)return false;buf[0]=buf[1]=b;buf[2]=b+elements*stride;}
  buf[1]=buf[0];if(!PfFetchRaw(fetch,region,buf,box)){buf[1]=buf[0];return false;}
  for(uint64_t e=buf[0];e<buf[1];e+=stride){PfShape h{};if(!Read(e+0x2c,&h.flag)||!Floats(e+8,h.v,6)||!Read(e+0x20,&h.p[0])||!Read(e+0x24,&h.p[1])||!Read(e+0x28,&h.p[2]))return false;out.push_back(h);}return true;}
@@ -700,7 +706,7 @@ inline PfOut PfExecute(PfController& k,const PfSelf& s,const PfConfig& cfg,float
  return out;}
 
 // ---- avoid regions: hostile mobs every tick, spawners every 40 ticks
-inline bool PfPaletteRaw(uint64_t fn,uint64_t storage,uint64_t* out){__try{reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(fn)(storage,out);return true;}__except(EXCEPTION_EXECUTE_HANDLER){return false;}}
+inline bool PfPaletteRaw(uint64_t fn,uint64_t storage,uint64_t* out){__try{reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(fn)(storage,out);Span70(out);return true;}__except(EXCEPTION_EXECUTE_HANDLER){return false;}}
 inline int PfBitsRaw(uint64_t fn,uint64_t storage){__try{return reinterpret_cast<int(*)(uint64_t)>(fn)(storage);}__except(EXCEPTION_EXECUTE_HANDLER){return -1;}}
 inline uint64_t PfChunkPtr(uint64_t fn,uint64_t region,int cx,int cz){int cp[2]={cx,cz};__try{return reinterpret_cast<uint64_t(*)(uint64_t,int*)>(fn)(region,cp);}__except(EXCEPTION_EXECUTE_HANDLER){return 0;}}
 inline void PfSubSpawners(PfController& k,const Context& c,uint64_t storage,int bx,int by,int bz,std::vector<PfP>& found){
@@ -713,10 +719,10 @@ inline void PfSubSpawners(PfController& k,const Context& c,uint64_t storage,int 
  for(uint32_t at=0;at<4096;++at){const uint32_t word=at/per;uint32_t value{};if(word>=words[0]||!Read(words[1]+4ull*word,&value))continue;const uint32_t pick=(value>>((at%per)*bits))&mask;
   if(pick<entries&&hit[pick])found.push_back(PfP{bx+(int)(at>>8),by+(int)(at&15),bz+(int)((at>>4)&15)});}}
 inline void PfSpawnerScan(PfController& k,const PfSelf& s,const PfConfig& cfg,const PfP& cell){
- k.spawners.clear();if(!s.region)return;const uint64_t chunkAt=Virtual(s.c,s.region,0x148);int16_t lowest{};if(!chunkAt||!Read(s.region+0x3a,&lowest))return;
+ k.spawners.clear();if(!s.region)return;const uint64_t chunkAt=Virtual(s.c,s.region,VT_BLOCKSOURCE(0x148));int16_t lowest{};if(!chunkAt||!Read(s.region+0x3a,&lowest))return;
  const int R=std::max(2,cfg.cacheRadius),pcx=cell.x>>4,pcz=cell.z>>4,lim=R*16;std::vector<PfP> found;
  for(int dx=-R;dx<=R;++dx)for(int dz=-R;dz<=R;++dz){const uint64_t chunk=PfChunkPtr(chunkAt,s.region,pcx+dx,pcz+dz);if(!chunk)continue;uint64_t begin{},end{};
-  if(!Read(chunk+0x1c8,&begin)||!Read(chunk+0x1d0,&end)||end<begin)continue;const uint32_t count=(uint32_t)std::min<uint64_t>((end-begin)/0x68,64);
+  if(!Read(chunk+F_LEVELCHUNK(0x1c8),&begin)||!Read(chunk+F_LEVELCHUNK(0x1d0),&end)||end<begin)continue;const uint32_t count=(uint32_t)std::min<uint64_t>((end-begin)/0x68,64);
   for(uint32_t i=0;i<count;++i){uint64_t layer0{};if(!Read(begin+0x68ull*i+0x30,&layer0)||!layer0)continue;PfSubSpawners(k,s.c,layer0,(pcx+dx)*16,lowest+16*(int)i,(pcz+dz)*16,found);}}
  std::vector<std::pair<int64_t,PfP>> cand;for(auto& p:found){if(std::abs(p.x-cell.x)>lim||std::abs(p.z-cell.z)>lim)continue;const int64_t a=p.x-cell.x,b=p.y-cell.y,c2=p.z-cell.z;cand.push_back({a*a+b*b+c2*c2,p});}
  std::sort(cand.begin(),cand.end(),[](const std::pair<int64_t,PfP>& a,const std::pair<int64_t,PfP>& b){return a.first<b.first;});for(size_t i=0;i<cand.size()&&i<16;++i)k.spawners.push_back(cand[i].second);}
@@ -848,7 +854,7 @@ inline void PfWanderTick(PfController& k,const PfP& cell,PfProcOut& o){auto& w=k
 inline bool PfFindTarget(const PfSelf& s,const std::string& name,float* feet,bool* dead,bool* air){bool found=false;const std::string want=PfLower(name);
  ForEachActor(s.c,[&](uintptr_t a){if(a==s.actor)return true;uint64_t id{};char nm[64]{};if(!RuntimeId(a,&id)||!PlayerName(id,nm,sizeof(nm)))return true;if(PfLower(nm)!=want)return true;
   float p[3];uintptr_t reg{},off{};uint32_t en{};if(!ActorPos(a,p)||!ActorEntity(a,&reg,&en))return true;float lift=0;if(Element(reg,en,"OffsetsComponent",0x44,&off))Read(off,&lift);if(!(lift>=0.f&&lift<8.f))lift=0;
-  feet[0]=p[0];feet[1]=p[1]-lift;feet[2]=p[2];float cur{},mx{};*dead=Attribute(reg,en,6,&cur,&mx)&&cur<=0.f;*air=!ActionOnGround(a);found=true;return false;});return found;}
+  feet[0]=p[0];feet[1]=p[1]-lift;feet[2]=p[2];float cur{},mx{};*dead=Attribute(reg,en,V70(6,7),&cur,&mx)&&cur<=0.f;*air=!ActionOnGround(a);found=true;return false;});return found;}
 inline void PfFollowTick(PfController& k,const PfSelf& s,const PfP& cell,PfProcOut& o){auto& f=k.follow;const int64_t now=PfNow();float p[3];bool dead=false,air=false;
  const bool found=PfFindTarget(s,f.name,p,&dead,&air);
  if(!found||dead){
@@ -883,9 +889,9 @@ inline bool PfMinePattern(const std::string& full,const std::string& pat){
  return name==base||name=="deepslate_"+base||name=="nether_"+base;}
 inline bool PfMineMatch(const std::vector<std::string>& patterns,const std::string& name){for(auto& t:patterns)if(PfMinePattern(name,t))return true;return false;}
 inline void PfMineScan(PfController& k,const PfSelf& s,const PfP& cell){auto& m=k.mine;std::vector<PfP> found;
- if(s.region){const uint64_t chunkAt=Virtual(s.c,s.region,0x148);int16_t lowest{};if(chunkAt&&Read(s.region+0x3a,&lowest)){const int R=(m.radius+15)/16,pcx=cell.x>>4,pcz=cell.z>>4;
+ if(s.region){const uint64_t chunkAt=Virtual(s.c,s.region,VT_BLOCKSOURCE(0x148));int16_t lowest{};if(chunkAt&&Read(s.region+0x3a,&lowest)){const int R=(m.radius+15)/16,pcx=cell.x>>4,pcz=cell.z>>4;
    for(int dx=-R;dx<=R;++dx)for(int dz=-R;dz<=R;++dz){const uint64_t chunk=PfChunkPtr(chunkAt,s.region,pcx+dx,pcz+dz);if(!chunk)continue;uint64_t begin{},end{};
-    if(!Read(chunk+0x1c8,&begin)||!Read(chunk+0x1d0,&end)||end<begin)continue;const uint32_t count=(uint32_t)std::min<uint64_t>((end-begin)/0x68,64);
+    if(!Read(chunk+F_LEVELCHUNK(0x1c8),&begin)||!Read(chunk+F_LEVELCHUNK(0x1d0),&end)||end<begin)continue;const uint32_t count=(uint32_t)std::min<uint64_t>((end-begin)/0x68,64);
     for(uint32_t i=0;i<count;++i){uint64_t layer0{};if(!Read(begin+0x68ull*i+0x30,&layer0)||!layer0)continue;
      const uint64_t palette=Virtual(s.c,layer0,0xa8),bitsOf=Virtual(s.c,layer0,0xa0),wordsOf=Virtual(s.c,layer0,0x90);if(!palette||!bitsOf||!wordsOf)continue;
      uint64_t pl[2]{};if(!PfPaletteRaw(palette,layer0,pl)||!pl[0]||!pl[1])continue;const uint32_t entries=(uint32_t)std::min<uint64_t>(pl[0],4096);std::vector<uint8_t> hit(entries,0);bool any=false;
@@ -989,7 +995,7 @@ inline int32_t PfSchemIndex(const ScSchem& sc,const PfP& p){const int w[3]={p.x,
 inline bool PfSchemSolid(const ScSchem& sc,int32_t idx){return idx>=0&&(size_t)idx<sc.data.palette.size()&&sc.data.palette[(size_t)idx].name!="minecraft:air";}   // every entry but minecraft:air
 inline uint64_t PfSchemBlock(const ScSchem& sc,int32_t idx){return idx>=0&&(size_t)idx<sc.resolved.size()?sc.resolved[(size_t)idx]:0;}
 // Half of a slab / stair block: vertical_half "top" -> 2 (other value 1), else upside_down_bit set -> 2 (clear 1), else 0.
-inline uint8_t PfBuildHalf(const Context& c,uint64_t block){const uint64_t states=block?SusTag(c,block+0xf0,"states",10):0;if(!states)return 0;
+inline uint8_t PfBuildHalf(const Context& c,uint64_t block){const uint64_t states=block?SusTag(c,block+F_BLOCK(0xf0),"states",10):0;if(!states)return 0;
  if(const uint64_t t=SusTag(c,states,"minecraft:vertical_half",8)){std::string v;SusString(t+8,&v);return v=="top"?2:1;}
  if(const uint64_t t=SusTag(c,states,"upside_down_bit",1)){uint8_t v{};Read(t+8,&v);return v?2:1;}return 0;}
 // Cells of the shown schematics that differ from the world, sorted by Y, then horizontal squared distance to the player cell;
@@ -1011,15 +1017,16 @@ inline bool PfSchemMatch(const PfP& p,uint64_t have){auto& sm=Schematics();std::
  for(auto& sc:sm.list){if(!sc->show||!PfSchemReady(*sc))continue;const int32_t idx=PfSchemIndex(*sc,p);if(idx<0||!PfSchemSolid(*sc,idx))continue;if(PfSchemBlock(*sc,idx)==have)return true;}return false;}
 // Stack holding a block: count byte (+0x22) set and the stack's block (+0x18) of the same BlockLegacy.
 inline bool PfBuildHolds(uint64_t stack,uint64_t want){uint64_t blk{},a{},b{};uint8_t cnt{};return stack&&want&&Read(stack+0x18,&blk)&&blk&&Read(stack+0x22,&cnt)&&cnt&&Read(blk+0x68,&a)&&a&&Read(want+0x68,&b)&&a==b;}
-inline void PfBuildNeed(PfBuildState& b,uint64_t block){uint64_t legacy{};char nm[96]{};if(block&&Read(block+0x68,&legacy)&&legacy)Text(legacy+0xe8,nm,sizeof(nm));++b.missing[nm];}
+inline void PfBuildNeed(PfBuildState& b,uint64_t block){uint64_t legacy{};char nm[96]{};if(block&&Read(block+0x68,&legacy)&&legacy)Text(legacy+F_BLOCKLEGACY(0xe8),nm,sizeof(nm));++b.missing[nm];}
 inline std::string PfBuildNeedText(const PfBuildState& b){if(b.missing.empty())return "-";std::string t;for(auto& [n,c]:b.missing){if(!t.empty())t+=", ";t+=n+" x"+std::to_string(c);}return t;}
 inline void PfBuildStatus(const PfBuildState& b,PfProcOut& o){o.brk=false;o.place=true;o.status="Building ("+std::to_string(b.placed)+" placed, "+std::to_string(b.targets.size())+" left nearby)";}
 // Done with a cell (placed or cleared): counted, its entries removed, placing stops.
 inline void PfBuildRemove(PfBuildState& b,const PfP& p){++b.placed;b.targets.erase(std::remove_if(b.targets.begin(),b.targets.end(),[&](const PfBuildTarget& t){return t.p==p;}),b.targets.end());b.placing=false;}
 inline void PfBuildScaffoldDrop(PfBuildState& b,const PfP& p){b.scaffold.erase(std::remove(b.scaffold.begin(),b.scaffold.end(),p),b.scaffold.end());b.scaffoldSet.erase(PfKey(p));}
-// Game clip (BlockSource vtable +0x198, liquids ignored, steps given): block hit -> cell, face, hit point.
+// Game clip (BlockSource vtable +0x198, +0x1a0 in 1.26.70; liquids ignored, steps given): block hit -> cell, face (the low
+// byte of +0x1c, which is all 1.26.70 keeps there), hit point.
 inline bool PfClip(const PfSelf& s,const float* from,const float* to,int steps,int32_t* cell,uint8_t* face,float* hit){
- const uint64_t clipOf=s.region?Virtual0(s.c,s.region,0x198):0;if(!clipOf)return false;
+ const uint64_t clipOf=s.region?Virtual0(s.c,s.region,VT_BLOCKSOURCE(0x198)):0;if(!clipOf)return false;
  using Clip=void*(*)(uint64_t,void*,const float*,const float*,bool,bool,int,bool,bool,uint64_t,const std::function<bool()>*,bool);
  static const std::function<bool()> accept=[]{return true;};alignas(16) uint8_t res[0x200]{};
  reinterpret_cast<Clip>(clipOf)(s.region,res,from,to,false,true,steps,false,false,s.actor,&accept,false);
@@ -1057,7 +1064,7 @@ inline bool PfBreakVisible(const PfSelf& s,const float* eye,const PfP& p,float r
 // north -> yaw -90 / 90 / 0 / 180; minecraft:cardinal_direction east / west / north / south -> yaw 90 / -90 / 0 / 180 (another
 // value: no fixed yaw). A cell whose constrained placement failed is placed without constraint.
 inline PfPlaceOpt PfBuildOrient(const Context& c,const PfBuildState& b,const PfBuildTarget& t){PfPlaceOpt o;if(b.orientFailed.count(PfKey(t.p)))return o;
- const uint64_t states=t.block?SusTag(c,t.block+0xf0,"states",10):0;if(!states)return o;std::string v;
+ const uint64_t states=t.block?SusTag(c,t.block+F_BLOCK(0xf0),"states",10):0;if(!states)return o;std::string v;
  if(const uint64_t g=SusTag(c,states,"pillar_axis",8)){if(SusString(g+8,&v)&&v.size()==1){if(v[0]=='x')o.mask=0x30;else if(v[0]=='z')o.mask=0x0c;else if(v[0]=='y')o.mask=0x03;}}
  if(const uint64_t g=SusTag(c,states,"weirdo_direction",3)){uint32_t w{};if(Read(g+8,&w)&&w<4){static const float yaw[4]={-90.f,90.f,0.f,180.f};o.fixedYaw=yaw[w];o.fixedOn=true;}}
  if(const uint64_t g=SusTag(c,states,"minecraft:cardinal_direction",8)){o.fixedOn=false;if(SusString(g+8,&v)){
@@ -1176,7 +1183,7 @@ inline void PfProcessTick(PfController& k,const PfSelf& s,const PfConfig& cfg,co
 // Auto Eat: on the ground, not breaking, hunger <= 14, after a 1000 ms cooldown: select a food item from the hotbar (not golden
 // apples, rotten flesh, spider eye, poisonous potato, pufferfish, chorus fruit, suspicious stew) and start using it; eating
 // lasts 1750 ms.
-inline bool PfEdible(const Context& c,uint64_t stack){const uint64_t item=ActionItem(stack);if(!item)return false;const uint64_t f=Virtual0(c,item,0x98);if(!f||!reinterpret_cast<bool(*)(uint64_t)>(f)(item))return false;
+inline bool PfEdible(const Context& c,uint64_t stack){const uint64_t item=ActionItem(stack);if(!item)return false;const uint64_t f=Virtual0(c,item,VT_ITEM(0x98));if(!f||!reinterpret_cast<bool(*)(uint64_t)>(f)(item))return false;
  std::string n;if(!ActionName(stack,&n))return false;if(n.compare(0,10,"minecraft:")==0)n.erase(0,10);
  static const char* no[]={"golden_apple","enchanted_golden_apple","rotten_flesh","spider_eye","poisonous_potato","pufferfish","chorus_fruit","suspicious_stew"};for(auto t:no)if(n==t)return false;return true;}
 // ItemReleaseInventoryTransaction (0xe0 bytes, game vtable RVA 0xeffad60, type 4): action 1 (release), selected slot, item
@@ -1193,7 +1200,7 @@ inline bool PfAutoEat(PfController& k,const PfSelf& s,const PfConfig& cfg){
   {const uint64_t held=ActionHeld(s.c,s.actor);if(PfEdible(s.c,held))PfReleaseItem(s.c,s.actor,held);}   // meal over: release a food item still in use
   k.eating=false;k.eatCool=true;k.eatCoolNs=PfNow();return false;}
  if(k.eatCool&&ActionMs(k.eatCoolNs)<=1000.0)return false;if(!cfg.autoEat||k.exec.breaking)return false;
- if(!s.onGround||k.exec.waterPending)return false;float hunger{},mx{};if(!Attribute(s.c.registry,s.c.entity,1,&hunger,&mx)||14.f<hunger)return false;
+ if(!s.onGround||k.exec.waterPending)return false;float hunger{},mx{};if(!Attribute(s.c.registry,s.c.entity,V70(1,2),&hunger,&mx)||14.f<hunger)return false;
  int slot{};if(!PfHotbarFind(s,[&](uint64_t st){return PfEdible(s.c,st);},&slot))return false;int32_t* sel=ActionSelected(s.actor);if(!sel)return false;
  if(*sel==slot){UseItem(s.c,s.actor,ActionHeld(s.c,s.actor),false);k.eatNs=PfNow();k.eatTimer=true;k.eating=true;}else *sel=slot;return true;}
 inline void PfStartProcess(PfController& k,const PfSelf& s,int proc){PfReset(k,&s);k.proc=proc;(void)s;}
@@ -1229,7 +1236,7 @@ inline bool PfWaypoint(const std::vector<std::string>& entries,const std::string
   if(t.size()<4)continue;std::string name;for(size_t i=0;i+3<t.size();++i){if(i)name+=' ';name+=t[i];}if(PfLower(name)!=w)continue;
   for(int i=0;i<3;++i)pos[i]=atoi(t[t.size()-3+i].c_str());return true;}return false;}
 // Last death: the health attribute reaching 0 (once per death) records the start cell, whatever the process.
-inline void PfDeathWatch(PfController& k,const PfSelf& s){float cur{},mx{};if(!Attribute(s.c.registry,s.c.entity,6,&cur,&mx))return;const bool dead=cur<=0.f;if(dead&&!k.wasDead){k.death=PfStartCell(k,s);k.deathKnown=true;}k.wasDead=dead;}
+inline void PfDeathWatch(PfController& k,const PfSelf& s){float cur{},mx{};if(!Attribute(s.c.registry,s.c.entity,V70(6,7),&cur,&mx))return;const bool dead=cur<=0.f;if(dead&&!k.wasDead){k.death=PfStartCell(k,s);k.deathKnown=true;}k.wasDead=dead;}
 
 // ---- publication, rotation, tick
 inline void PfRotate(const PfConfig& cfg,const PfOut& out){if(!out.hasRot){RotRelease(kRotPathFinder);return;}
@@ -1254,7 +1261,7 @@ inline void PfTickWork(){
  // A new local player or client level (leaving a world, joining or switching servers) ends the running process: the
  // cached world, its game mode and its block pointers belong to the old level, and the game's destroy-rate call on a stale
  // game mode jumped through a null pointer (an uncatchable Control Flow Guard fail-fast, crash of 14/11/2026).
- uint64_t level{},gm{};Read(s.actor+0x200,&level);Read(s.actor+0xac8,&gm);
+ uint64_t level{},gm{};Read(s.actor+F_ACTOR(0x200),&level);Read(s.actor+F_ACTOR(0xac8),&gm);
  const bool moved=k.world.region&&(k.world.actor!=s.actor||k.world.level!=level);
  if(moved&&k.proc!=kPfNone){PfReset(k,nullptr);PfMessage("Stopped pathing: the world changed.");}
  // A new dimension (portal, teleport) also ends it: goals and paths are coordinates of the dimension they were set in,
@@ -1297,7 +1304,7 @@ inline void PfTick(){auto& sh=PathFinder();if(game::FeatureStopped(&sh.fault))re
 // SprintIntent: Pause On Input sampling, then the movement keys: the move vector goes from the steering yaw to the world and
 // back into the head yaw frame; bits 13..16 at +-0.3, sprint bit 8 / flag 2 when 0.9 x length <= forward, jump bits 7 / 26
 // (and 25 on the first frame) with flag 0x10 unless the jump goes through the jump hook, sneak bits 0 / 21 and flag 1.
-inline void PfSprintWork(uint64_t input,uint64_t state,uint64_t movement){auto& sh=PathFinder();if(!sh.enabled.load()||!input)return;Context c{};uint64_t mine{};if(!Local(&c)||!Read(c.actor+0x240,&mine)||mine!=state)return;
+inline void PfSprintWork(uint64_t input,uint64_t state,uint64_t movement){auto& sh=PathFinder();if(!sh.enabled.load()||!input)return;Context c{};uint64_t mine{};if(!Local(&c)||!Read(c.actor+F_ACTOR(0x240),&mine)||mine!=state)return;
  if(PfCtl().proc==kPfNone)return;
  uint32_t& bits=*(uint32_t*)input;
  // Pause On Input reads the keys the player holds (the word at +0x10), never the effective word at +0: that one already

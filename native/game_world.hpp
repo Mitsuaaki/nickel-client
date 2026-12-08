@@ -15,7 +15,9 @@ struct WorldFrame{std::vector<WorldLine> lines;std::vector<WorldBox> boxes;std::
 // Trajectories: local player, then other players with Other Players
 inline void TrajectoryWork(const Context& context,const float* camera,std::vector<WorldLine>* out){
  auto& shared=Trajectory();float color[4],thickness;bool impact,others;AcquireSRWLockShared(&shared.lock);memcpy(color,shared.color,16);thickness=shared.thickness;impact=shared.impact;others=shared.others;ReleaseSRWLockShared(&shared.lock);
- float alpha=1;{uint64_t timer{};float value{};if(context.client&&Read(context.client+0xe8,&timer)&&timer&&Read(timer+8,&value)&&std::isfinite(value))alpha=std::clamp(value,0.f,1.f);}
+ // client+0xe8 (1.26.70: +0xf0) lies inside the first 0x40-byte callback member of the ClientInstance (+0xb8, 1.26.70 +0xc0):
+ // it reads 0 in a 1.26.70 world, so alpha stays 1. The game's own partial tick is *(*(*(client+0x1d0)+0xe8)+8) (vtable +0xd0).
+ float alpha=1;{uint64_t timer{};float value{};if(context.client&&Read(context.client+F_CLIENT(0xe8),&timer)&&timer&&Read(timer+8,&value)&&std::isfinite(value))alpha=std::clamp(value,0.f,1.f);}
  auto emit=[&](const TrajectoryPath& path){
   for(size_t i=1;i<path.points.size();++i){WorldLine line{};memcpy(line.a,path.points[i-1].data(),12);memcpy(line.b,path.points[i].data(),12);memcpy(line.colorA,color,16);memcpy(line.colorB,color,16);line.thickness=thickness;line.depth=true;out->push_back(line);}
   if(impact&&path.hit){static const int edges[12][2]={{0,1},{1,3},{3,2},{2,0},{4,5},{5,7},{7,6},{6,4},{0,4},{1,5},{2,6},{3,7}};const float* lo=path.box;const float* hi=path.box+3;
@@ -23,13 +25,13 @@ inline void TrajectoryWork(const Context& context,const float* camera,std::vecto
     memcpy(line.colorA,color,16);memcpy(line.colorB,color,16);line.thickness=thickness;line.depth=true;out->push_back(line);}}};
  {TrajectoryParams p{};if(TrajectoryPrepare(context,context.actor,alpha,&p)){float start[3]{};uint64_t rotation{};float angles[2]{};
    reinterpret_cast<float*(*)(float*,uint64_t,float)>(context.base+Rva(0x2ceda40))(start,context.actor,alpha);
-   if(Read(context.actor+0x250,&rotation)&&rotation&&Floats(rotation,angles,2))TrajectoryShooter(context,context.actor,p,start,angles[1],angles[0],camera,emit);}}
+   if(Read(context.actor+F_ACTOR(0x250),&rotation)&&rotation&&Floats(rotation,angles,2))TrajectoryShooter(context,context.actor,p,start,angles[1],angles[0],camera,emit);}}
  if(others){uintptr_t owners{},positions{};uint64_t begin{},end{};if(!Storage(context.registry,Fnv("ActorOwnerComponent"),&owners)||!Storage(context.registry,Fnv("RenderPositionComponent"),&positions)||!Read(owners+0x20,&begin)||!Read(owners+0x28,&end)||end<begin||(end-begin)>4*65536)return;
   for(uint64_t at=begin;at<end;at+=4){uint32_t entity{};uintptr_t slot{},element{};uint64_t actor{},rotation{};if(!Read(at,&entity)||entity>=0xfffc0000u||entity==context.entity)continue;
    if(!Has(context.registry,entity,"PlayerComponent")||!InStorage(owners,entity,8,&slot)||!Read(slot,&actor)||!actor)continue;int32_t type{};if(!Element(context.registry,entity,"ActorTypeComponent",4,&element)||!Read(element,&type)||!(type&0x100))continue;
    TrajectoryParams p{};if(!TrajectoryPrepare(context,actor,alpha,&p))continue;float start[3],lift=0,angles[2];if(!InStorage(positions,entity,12,&element)||!Floats(element,start,3))continue;
    if(Element(context.registry,entity,"OffsetsComponent",0x44,&element))Floats(element,&lift,1);start[1]=start[1]-lift+1.62001f;
-   if(!Read(actor+0x250,&rotation)||!rotation||!Floats(rotation,angles,2))continue;TrajectoryShooter(context,actor,p,start,angles[1],angles[0],camera,emit);}}
+   if(!Read(actor+F_ACTOR(0x250),&rotation)||!rotation||!Floats(rotation,angles,2))continue;TrajectoryShooter(context,actor,p,start,angles[1],angles[0],camera,emit);}}
  InterlockedExchange(&shared.seen,1);
 }
 inline bool TrajectoryLines(const Context& context,const float* camera,std::vector<WorldLine>& out){__try{TrajectoryWork(context,camera,&out);return true;}__except(EXCEPTION_EXECUTE_HANDLER){return false;}}
@@ -55,7 +57,7 @@ inline void WorldWork(void* ctx,void* renderer){
  uint32_t serial{};{std::lock_guard<std::mutex> lock(Shared().guard);serial=Shared().worldSerial;}
  int dimension{};if(!ReadDimension(&dimension))return;
  if(useFrame&&!nickel::visual::world_frame_fresh(GetTickCount64(),frame->tick,frame->actor,context.actor,frame->worldSerial,serial,frame->dimension,dimension))useFrame=false;
- uint64_t holder{};float origin[3];if(!Read((uintptr_t)renderer+0x480,&holder)||!holder||!Floats(holder+0x658,origin,3))return;
+ uint64_t holder{};float origin[3];if(!Read((uintptr_t)renderer+F_LEVELRENDERER(0x480),&holder)||!holder||!Floats(holder+V70(0x658,0x660),origin,3))return;
  // Trajectories are computed here, on the LevelRenderPrep thread
  std::vector<WorldLine> extra;
  if(trajectories&&!TrajectoryLines(context,origin,extra)){InterlockedExchange(&paths.fault,1);if(World().log)World().log("Trajectories: a fault was caught while simulating a path; Trajectories is disabled until the game restarts");}
@@ -87,9 +89,11 @@ inline void(*volatile schematicPrep)(void*,void*)=nullptr;   // Schematics ghost
 // LevelRenderPrepStartEvent: fired at the start of the same game function as LevelRenderPrepEvent (hook #21).
 // Used by True Sight.
 inline void(*volatile levelPrepStart)()=nullptr;
-inline void WorldPrepDetour(void* a,void* b,void* c,void* d){if(auto start=levelPrepStart)start();InterlockedExchange(&levelRenderPrep,1);worldPrepOriginal(a,b,c,d);InterlockedExchange(&levelRenderPrep,0);if(auto esp=levelPrepListener)esp(b,c);if(auto sp=schematicPrep)sp(b,c);WorldGuarded(b,c);}
+// The LevelRenderer of the last render-prep call (r8), read by the Pack Switcher on the game thread while in a world.
+inline volatile uintptr_t lastLevelRenderer=0;
+inline void WorldPrepDetour(void* a,void* b,void* c,void* d){lastLevelRenderer=(uintptr_t)c;if(auto start=levelPrepStart)start();InterlockedExchange(&levelRenderPrep,1);worldPrepOriginal(a,b,c,d);InterlockedExchange(&levelRenderPrep,0);if(auto esp=levelPrepListener)esp(b,c);if(auto sp=schematicPrep)sp(b,c);WorldGuarded(b,c);}
 inline int InstallWorldHook(void(*log)(const char*)){static int state=0;if(state)return state;state=-1;World().log=log;const uint8_t bytes[16]={0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0x48,0x81,0xec,0x28};state=InstallOne(0x4e09290,bytes,16,(void*)WorldPrepDetour,(void**)&worldPrepOriginal,"World drawing",log);return state;}
-inline bool ReadReachLimit(float* range){uintptr_t base{};uint32_t size{};if(!Supported(&base,&size)||0xef3f020+4>size)return false;float value{};if(!Read(base+Rva(0xef3f020),&value)||!std::isfinite(value)||value<=0||value>64)return false;*range=value;return true;}
+inline bool ReadReachLimit(float* range){uintptr_t base{};uint32_t size{};if(!Supported(&base,&size)||Rva(0xef3f020)+4>size)return false;float value{};if(!Read(base+Rva(0xef3f020),&value)||!std::isfinite(value)||value<=0||value>64)return false;*range=value;return true;}
 struct ReachFlags{volatile long enabled=0,cancel=0;};
 inline ReachFlags& WorldReach(){static ReachFlags* flags=new ReachFlags;return *flags;}
 inline bool CancelOutOfReach(uintptr_t local,uintptr_t target){

@@ -3,6 +3,7 @@
 // Sounds are classified by prefix (34 entries {prefix, category, label, suffix}): 0 Footsteps, 1 Blocks, 2 Containers,
 // 3 Eating, 4 Projectiles, 5 Combat; then "block.*.step/.fall/.hit/.break/.place", "mob.*" (Mobs) and the rest
 // (Other); "random.bow" below 0.6 volume = "Throw". Up to 256 sounds are kept for the render thread to draw.
+// 1.26.70: same function (same table position, same prologue and arguments), description fields unchanged.
 #pragma once
 #include "game_events.hpp"
 #include <MinHook.h>

@@ -39,6 +39,8 @@ inline int InstallSendHook(void(*log)(const char*)){static int state=0;if(state)
 // ---- PacketReceiveEvent: 177 per-type dispatchers (generated_receive_hooks.hpp); the packet is **(ev+0x60)
 // (r9 = shared_ptr<Packet>&). Three targets (ActorEvent 0x23a7320, StartGame 0x23a6fb0, LevelEvent
 // 0x23a7260) belong to game_events.hpp, whose detours also call ReceiveFilter.
+// 1.26.70: each target is paired by packet id (it is slot 1 of the dispatcher object the packet factory stores at
+// packet+0x20); 175 exist there, the two of AddVolumeEntity / RemoveVolumeEntity (ids 0xa6, 0xa7, removed) are skipped.
 inline bool(*volatile receiveUtility)(uintptr_t packet)=nullptr;   // true = packet not handled
 inline void(*volatile receiveCombat)(uintptr_t packet)=nullptr;   // Combat: may edit an incoming packet in place (Misplace)
 inline bool(*volatile receiveLag)(void* shared)=nullptr;   // Blink / Fake Lag: true = packet held

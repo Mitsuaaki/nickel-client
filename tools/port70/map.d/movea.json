@@ -1,0 +1,14 @@
+{
+ "comment": "group movea (game_movement, 2, 3, _a, _c, _b). Proofs: reports/port-1.26.70/movea.md.",
+ "code": {
+  "0x6d218d0": "0xc30ea70",
+  "0x6d22cf0": "0xc30fe90",
+  "0xce35400": "0x6230e30",
+  "0x65b0a70": "0x7966b60",
+  "0x6584450": "0x20dfc70",
+  "0x360a1f0": "0xc31b440",
+  "0xb3298f0": "0xf1ac180",
+  "0x3534c60": "0x293eb50"
+ },
+ "data": {}
+}

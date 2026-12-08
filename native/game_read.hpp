@@ -29,6 +29,7 @@ inline bool ReadBytes(uintptr_t address,uint8_t* out,int count){__try{memcpy(out
 // instructions must be identical except their relative fields (RIP-relative displacements and rel32 branch targets,
 // decoded with MinHook's hde64), the only bytes a relinked build changes in an identical function.
 inline bool CodeIs(uintptr_t address,const uint8_t* expected,int count){
+ expected=ExpectedCode(address,expected,&count);if(!expected)return false;   // recompiled build: the ported bytes, or not ported
  uint8_t now[64];if(count<=0||count>64||!ReadBytes(address,now,count))return false;
  if(currentBuild<=0)return !memcmp(now,expected,(size_t)count);
  uint8_t padded[64+16]{};memcpy(padded,expected,(size_t)count);
@@ -48,6 +49,7 @@ inline bool CodeIs(uintptr_t address,const uint8_t* expected,int count){
 // would be overwritten.
 inline bool HookTargetIs(uintptr_t address,const uint8_t* expected,int count){
  if(CodeIs(address,expected,count))return true;
+ expected=ExpectedCode(address,expected,&count);if(!expected)return false;
  if(count<=0||count>64)return false;
  static uintptr_t image=0;static uint32_t imageSize=0;
  if(!image){const auto base=(uintptr_t)GetModuleHandleW(nullptr);auto dos=(const IMAGE_DOS_HEADER*)base;auto nt=(const IMAGE_NT_HEADERS64*)(base+dos->e_lfanew);imageSize=nt->OptionalHeader.SizeOfImage;image=base;}
@@ -97,7 +99,8 @@ inline unsigned sharedFunctions=0;
 inline bool Supported(uintptr_t* base,uint32_t* size){
  static int state=0;static uintptr_t image=0;static uint32_t imageSize=0;
  if(!state){state=-1;wchar_t path[MAX_PATH]{};GetModuleFileNameW(nullptr,path,MAX_PATH);auto file=wcsrchr(path,L'\\');
-  if(_wcsicmp(file?file+1:path,L"Minecraft.Windows.exe"))buildRefusal="this process is not Minecraft.Windows.exe";
+  // NICKEL_TEST_PROCESS=1 in the game's environment accepts a renamed copy of the game (in-game tests beside the user's own game)
+  if(_wcsicmp(file?file+1:path,L"Minecraft.Windows.exe")&&!GetEnvironmentVariableW(L"NICKEL_TEST_PROCESS",nullptr,0))buildRefusal="this process is not Minecraft.Windows.exe";
   else{image=(uintptr_t)GetModuleHandleW(nullptr);auto dos=(const IMAGE_DOS_HEADER*)image;auto nt=(const IMAGE_NT_HEADERS64*)(image+dos->e_lfanew);imageSize=nt->OptionalHeader.SizeOfImage;
    uint16_t version[4]{};
    // NICKEL_FORCE_ADAPT=1 in the game's environment skips the profiles (test of the adapted path on a tested build).
@@ -109,26 +112,34 @@ inline bool Supported(uintptr_t* base,uint32_t* size){
     if(UseAdaptedBuild((const uint8_t*)image,version,std::move(adapted)))state=1;else buildRefusal=error;}}}
  *base=image;*size=imageSize;return state==1;
 }
-// Main client instance: *(base+0x128c0f90) -> +8 -> +0x20 -> +0x48, context at +0x30, tree at +0x9a0.
+// Main client instance: *(base+0x128c0f90) -> +8 -> +0x20 -> +0x48, context at +0x30, tree at +0x9a0, object at
+// node+0x38 (1.26.70: +0x18, tree at +0x9c8, object at node+0x40; node+0x38 became one of its interfaces).
 inline bool Client(Context* context){
  if(!Supported(&context->base,&context->size))return false;
  uint64_t game{},first{},second{},third{},head{},node{};
- if(!Read(context->base+Rva(0x128c0f90),&game)||!game||!Read(game+8,&first)||!Read(first+0x20,&second)||!Read(second+0x48,&third))return false;
- const uint64_t root=third+0x30;if(!Read(root+0x9a0,&head)||!Read(head+8,&node))return false;
+ if(!Read(context->base+Rva(0x128c0f90),&game)||!game||!Read(game+V70(8,0x18),&first)||!Read(first+0x20,&second)||!Read(second+0x48,&third))return false;
+ const uint64_t root=third+0x30;if(!Read(root+V70(0x9a0,0x9c8),&head)||!Read(head+8,&node))return false;
  uint64_t candidate=head;bool found=false;
  for(int i=0;i<128;++i){uint8_t flag{};if(!Read(node+0x19,&flag))return false;if(flag){found=true;break;}candidate=node;if(!Read(node,&node))return false;}
  uint8_t sentinel{},secondary{};if(!found||!Read(candidate+0x19,&sentinel)||sentinel||!Read(candidate+0x20,&secondary)||secondary)return false;
- uint64_t client{};if(!Read(candidate+0x38,&client)||!client)return false;context->client=client;return true;
+ uint64_t client{};if(!Read(candidate+V70(0x38,0x40),&client)||!client)return false;context->client=client;return true;
 }
 // Local player: weak reference at client+0x268 (registry owner) and entity at client+0x278.
 inline bool Local(Context* context){
  if(!Client(context))return false;uint64_t owner{};uint32_t entity{};
- if(!Read(context->client+0x268,&owner)||!owner||!Read(context->client+0x278,&entity)||(entity&0x3ffff)==0x3ffff)return false;
+ if(!Read(context->client+F_CLIENT(0x268),&owner)||!owner||!Read(context->client+F_CLIENT(0x278),&entity)||(entity&0x3ffff)==0x3ffff)return false;
  context->registry=owner+0x30;context->entity=entity;if(!LocalActor(context->registry,entity,&context->actor))return false;
  uint64_t table{};return Read(context->actor,&table)&&table>=context->base&&table<context->base+context->size;
 }
+// Code written for the reference build's layout only (files not yet ported to 1.26.70, see port70_gate.hpp): these
+// fail in a build with another layout.
+// In a ported file, first statement of a function whose 1.26.70 port is not done: `if(Unported70())return ...;   // port70: <what is missing>`
+inline bool Unported70(){return V70(0,1)!=0;}
+inline bool SupportedRef(uintptr_t* base,uint32_t* size){return Supported(base,size)&&!V70(0,1);}
+inline bool ClientRef(Context* context){return Client(context)&&!V70(0,1);}
+inline bool LocalRef(Context* context){return Local(context)&&!V70(0,1);}
 inline bool ReadPlayer(Player* player){
- Context context{};if(!Local(&context))return false;uint64_t state{};if(!Read(context.actor+0x240,&state)||!state)return false;
+ Context context{};if(!Local(&context))return false;uint64_t state{};if(!Read(context.actor+F_ACTOR(0x240),&state)||!state)return false;
  float data[9]{};for(int i=0;i<9;++i){if(!Read(state+i*4,&data[i])||!std::isfinite(data[i])||std::fabs(data[i])>=1e8f)return false;}
  for(int i=0;i<3;++i){player->position[i]=data[i];player->previous[i]=data[3+i];player->velocity[i]=data[6+i];}
  uintptr_t ground{};uint32_t packed{};player->onGround=Storage(context.registry,Fnv("OnGroundFlagComponent"),&ground)&&Packed(ground,context.entity,&packed);
@@ -138,15 +149,15 @@ inline bool ReadPlayer(Player* player){
 inline bool ReadYaw(float* yaw){
  Context context{};if(!Local(&context))return false;uintptr_t element{};float value{};
  if(Element(context.registry,context.entity,"ActorHeadRotationComponent",8,&element)&&Read(element,&value)&&std::isfinite(value)){*yaw=value;return true;}
- uint64_t rotation{};if(!Read(context.actor+0x250,&rotation)||!rotation||!Read(rotation+4,&value)||!std::isfinite(value))return false;*yaw=value;return true;
+ uint64_t rotation{};if(!Read(context.actor+F_ACTOR(0x250),&rotation)||!rotation||!Read(rotation+4,&value)||!std::isfinite(value))return false;*yaw=value;return true;
 }
 // Health: AttributesComponent (0x50-byte element), sorted uint32 ids in [+0,+8), values every 0x88 bytes at +0x18;
-// attribute 6 = health (+0x7c current value, +0x78 maximum).
+// attribute 6 = health, 7 in 1.26.70 (+0x7c current value, +0x78 maximum).
 inline bool ReadHealth(float* health,float* maximum){
  Context context{};if(!Local(&context))return false;uintptr_t element{};uint64_t begin{},end{},table{};
  if(!Element(context.registry,context.entity,"AttributesComponent",0x50,&element)||!Read(element,&begin)||!Read(element+8,&end)||!Read(element+0x18,&table)||end<begin||!table)return false;
  const uint64_t count=(end-begin)/4;if(!count||count>256)return false;
- for(uint64_t i=0;i<count;++i){uint32_t id{};if(!Read(begin+i*4,&id))return false;if(id!=6)continue;
+ for(uint64_t i=0;i<count;++i){uint32_t id{};if(!Read(begin+i*4,&id))return false;if(id!=V70(6u,7u))continue;   // minecraft:health is attribute 7 in 1.26.70 (player.hunger now starts at 2)
   float current{},top{};if(!Read(table+i*0x88+0x7c,&current)||!Read(table+i*0x88+0x78,&top)||!std::isfinite(current)||current<0||current>4096)return false;*health=current;*maximum=top;return true;}
  return false;
 }
@@ -159,14 +170,15 @@ inline int ReadEffects(Effect* effects,int capacity){
  return count;
 }
 // Server: u16 at client+0x6f8 (0 = singleplayer), MSVC std::string address at client+0x700, u32 port at client+0x784.
+// 1.26.70: +0x708, +0x728 and +0x7ac (read on a local server: 1, "127.0.0.1", 19132; 0 in a local world).
 // The size is re-read after the copy; if it changed in the meantime, the read is rejected.
 inline bool ReadServer(Server* server){
  Context context{};if(!Local(&context))return false;uint16_t flag{};uint64_t size{},capacity{},again{};
- if(!Read(context.client+0x6f8,&flag))return false;server->singleplayer=flag==0;server->address[0]=0;server->port=0;if(server->singleplayer)return true;
- if(!Read(context.client+0x710,&size)||!Read(context.client+0x718,&capacity)||size>capacity||size>255)return false;
- uint64_t data=context.client+0x700;if(capacity>15&&(!Read(context.client+0x700,&data)||!data))return false;
+ const uint64_t text=context.client+V70(0x700,0x728);if(!Read(context.client+V70(0x6f8,0x708),&flag))return false;server->singleplayer=flag==0;server->address[0]=0;server->port=0;if(server->singleplayer)return true;
+ if(!Read(text+0x10,&size)||!Read(text+0x18,&capacity)||size>capacity||size>255)return false;
+ uint64_t data=text;if(capacity>15&&(!Read(text,&data)||!data))return false;
  for(uint64_t i=0;i<size;++i){char byte{};if(!Read(data+i,&byte))return false;server->address[i]=byte>=32&&byte<127?byte:'?';}server->address[size]=0;
- if(!Read(context.client+0x710,&again)||again!=size||!Read(context.client+0x784,&server->port))return false;return true;
+ if(!Read(text+0x10,&again)||again!=size||!Read(context.client+V70(0x784,0x7ac),&server->port))return false;return true;
 }
 
 // ---- Latency (Ping module). The only place this file CALLS game functions: no pure-read path is known.
@@ -183,15 +195,16 @@ inline bool CallFill(uint64_t function,uint64_t self,void* out){__try{reinterpre
 // 1: latency read; 0: no latency (singleplayer or not yet connected, shown as 0 ms); -1: no player or a guard failed.
 inline int ReadPing(int64_t* milliseconds,PingTrace* trace){
  Context context{};trace->step=0;trace->getter=trace->status=0;if(!Local(&context))return -1;uint16_t flag{};
- trace->step=1;if(!Read(context.client+0x6f8,&flag))return -1;if(!flag)return 0;
+ trace->step=1;if(!Read(context.client+V70(0x6f8,0x708),&flag))return -1;if(!flag)return 0;
  uint64_t table{},getter{},x{},y{},begin{},end{},p{},q{},peerTable{},status{};uint8_t byte{};
- trace->step=2;if(!Read(context.client,&table)||table<context.base||table>=context.base+context.size||!Read(table+0x910,&getter)||!InCode(context,getter))return -1;trace->getter=getter-context.base;
+ trace->step=2;if(!Read(context.client,&table)||table<context.base||table>=context.base+context.size||!Read(table+VT_CLIENT(0x910),&getter)||!InCode(context,getter))return -1;trace->getter=getter-context.base;
  // In 1.26.62.01 this getter (RVA 0x232fe60) is just "mov rax,[rcx+0x1f0]; ret". While those eight bytes match,
  // the field is read directly instead of calling the function.
- uint64_t code{};const bool plain=Read(getter,&code)&&code==0xC3000001F0818B48ull;
- trace->step=3;if(plain?!Read(context.client+0x1f0,&x):!CallGetter(getter,context.client,&x))return -1;if(!x)return -1;
+ // 1.26.70 (seen on a local server): slot +0x840, field +0x200, vector at Y+0xe0, and Q->vtable[0x10] is the same forwarding thunk.
+ const uint64_t field=F_CLIENT(0x1f0);uint64_t code{};const bool plain=Read(getter,&code)&&code==(0xC300000000818B48ull|field<<24);
+ trace->step=3;if(plain?!Read(context.client+field,&x):!CallGetter(getter,context.client,&x))return -1;if(!x)return -1;
  trace->step=4;if(!Read(x+0x28,&byte))return -1;if(byte)return 0;if(!Read(x+0x20,&y)||!y)return 0;
- trace->step=5;if(!Read(y+0xe8,&begin)||!Read(y+0xf0,&end))return -1;if(begin==end||!begin)return 0;if(!Read(begin,&p))return -1;if(!p)return 0;
+ trace->step=5;if(!Read(y+V70(0xe8,0xe0),&begin)||!Read(y+V70(0xf0,0xe8),&end))return -1;if(begin==end||!begin)return 0;if(!Read(begin,&p))return -1;if(!p)return 0;
  trace->step=6;if(!Read(p+0x199,&byte))return -1;if(byte)return 0;if(!Read(p+0x118,&q))return -1;if(!q)return 0;
  trace->step=7;if(!Read(q,&peerTable)||peerTable<context.base||peerTable>=context.base+context.size||!Read(peerTable+0x10,&status)||!InCode(context,status))return -1;trace->status=status-context.base;
  trace->step=8;alignas(16) uint8_t out[256]{};if(!CallFill(status,q,out))return -1;int64_t value{};memcpy(&value,out+8,8);
@@ -210,13 +223,13 @@ inline void(*volatile packGameUpdate)(void*)=nullptr;   // Pack Switcher (game_p
 // Movement modules (game_movement.hpp): SprintIntent (input, state, flags) and packet receive.
 inline void(*volatile sprintMovement)(uint64_t input,uint64_t state,uint64_t flags)=nullptr;inline void(*volatile movementReceive)(uintptr_t packet,int id)=nullptr;
 // Item registry of the game's thread-local block (index at game RVA 0x128767c8, block = gs:[0x58][index], initialised when
-// byte +0x120 is set, weak reference at +0xce8 / +0xcf0). Item descriptors assert when it is empty, which is the case on the
+// byte +0x120 is set, weak reference at +0xce8 / +0xcf0; 1.26.70: +0x28f8 / +0x2900). Item descriptors assert when it is empty, which is the case on the
 // threads the overlay runs work from; the registry seen on the level tick is lent there for the duration of the call.
 struct ItemRegistryShared{std::atomic<uint64_t> object{0},control{0};};
 inline ItemRegistryShared& ItemRegistry(){static auto* s=new ItemRegistryShared;return *s;}
 inline uint64_t* ItemRegistrySlotAt(uintptr_t base){const uint32_t index=*reinterpret_cast<const uint32_t*>(base+Rva(0x128767c8));
  const uint64_t* table=reinterpret_cast<const uint64_t*>(__readgsqword(0x58));if(!table)return nullptr;uint8_t* block=reinterpret_cast<uint8_t*>(table[index]);
- return block&&block[0x120]?reinterpret_cast<uint64_t*>(block+0xce8):nullptr;}
+ return block&&block[0x120]?reinterpret_cast<uint64_t*>(block+V70(0xce8,0x28f8)):nullptr;}   // 1.26.70: 90 game reads of +0x28f8 next to the same TLS index (93 of +0xce8 in the reference)
 // Lends the registry to this thread when its slot is empty; returns the slot to give back (nullptr: nothing lent).
 inline uint64_t* ItemRegistryLendBegin(){uintptr_t base{};uint32_t size{};if(!Supported(&base,&size))return nullptr;uint64_t* slot=nullptr;
  __try{slot=ItemRegistrySlotAt(base);}__except(EXCEPTION_EXECUTE_HANDLER){return nullptr;}

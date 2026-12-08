@@ -28,7 +28,7 @@ struct ZipLineShared{std::atomic<bool> enabled{false},roof{true},autoJump{true},
 inline ZipLineShared& ZipLine(){static auto* s=new ZipLineShared;return *s;}
 
 inline void ZipLineWork(){auto& s=ZipLine();if(s.resetPending.exchange(false)){ActionCancel(kZipLine);s.active=false;s.hasY=false;}if(!s.enabled)return;
- Context c{};if(!Local(&c))return;uint64_t st{};float pos[6]{},lift=0;if(!Read(c.actor+0x240,&st)||!st)return;for(int i=0;i<6;++i)Read(st+0x18*(i/3)+(i%3)*4,&pos[i]);
+ Context c{};if(!Local(&c))return;uint64_t st{};float pos[6]{},lift=0;if(!Read(c.actor+F_ACTOR(0x240),&st)||!st)return;for(int i=0;i<6;++i)Read(st+0x18*(i/3)+(i%3)*4,&pos[i]);
  uintptr_t off{};if(Element(c.registry,c.entity,"OffsetsComponent",0x44,&off))Read(off,&lift);const int feetY=(int)floorf(pos[1]-lift+0.01f);
  const bool ground=ActionOnGround(c.actor);if(ground){s.y=feetY-1;s.hasY=true;}if(!s.hasY)return;
  const uint64_t region=ActorRegion(c);if(!region)return;const float reach=AbrReach(c,c.actor);if(!(reach>0.f))return;

@@ -61,9 +61,9 @@ inline void NamesWork(void* ui){
  }
  if(request.equipment&&!frame->rows.empty()){
   uint64_t gui{};float size[6];
-  if(Read(context.client+0x668,&gui)&&gui&&Floats(gui+0x40,size,6)&&size[0]>0&&size[1]>0&&size[4]>0&&size[5]>0){
+  if(Read(context.client+F_CLIENT(0x668),&gui)&&gui&&Floats(gui+0x40,size,6)&&size[0]>0&&size[1]>0&&size[4]>0&&size[5]>0){
    uint64_t game{},first{},second{},third{},screenContext{},clientOfUi{};
-   if(Read(context.base+Rva(0x128c0f90),&game)&&Read(game+8,&first)&&Read(first+0x20,&second)&&Read(second+0x48,&third)&&third&&Read((uintptr_t)ui+0x10,&screenContext)&&screenContext&&Read((uintptr_t)ui+8,&clientOfUi)&&clientOfUi){
+   if(Read(context.base+Rva(0x128c0f90),&game)&&Read(game+V70(8,0x18),&first)&&Read(first+0x20,&second)&&Read(second+0x48,&third)&&third&&Read((uintptr_t)ui+0x10,&screenContext)&&screenContext&&Read((uintptr_t)ui+8,&clientOfUi)&&clientOfUi){
     const float ratioX=size[4]/size[0],ratioY=size[5]/size[1];alignas(16) uint8_t ctx[0x300];memset(ctx,0,sizeof(ctx));
     reinterpret_cast<void*(*)(uint8_t*,uint64_t,uint64_t,uint64_t)>(context.base+Rva(0x57e2560))(ctx,screenContext,clientOfUi,third);
     for(auto& row:frame->rows){
@@ -77,7 +77,7 @@ inline void NamesWork(void* ui){
      for(int i=0;i<n;++i){const float x=startX+i*pitch,y=topY;if(x+side<0||x>request.width||y+side<0||y>request.height)continue;
       RenderIcon(context,ui,ctx,row.actor,stacks[i],x*ratioX,y*ratioY,side*ratioX/16,1.f);
       NametagIcon icon{};icon.x=x;icon.y=y;icon.side=side;icon.ratioX=ratioX;icon.ratioY=ratioY;
-      if(request.durability){const uint64_t item=ItemOf(stacks[i]),top=Virtual(context,item,0x120);if(top){const int maximum=reinterpret_cast<short(*)(uint64_t)>(top)(item);if(maximum>0){uint64_t data{};const int damage=Read(stacks[i]+0x10,&data)&&data?NbtInt(data,"Damage"):0;const int64_t left=(int64_t)maximum-damage;const int remaining=left<0?0:left>maximum?maximum:(int)left;icon.maximum=maximum;icon.remaining=remaining;}}}
+      if(request.durability){const uint64_t item=ItemOf(stacks[i]),top=Virtual(context,item,VT_ITEM(0x120));if(top){const int maximum=reinterpret_cast<short(*)(uint64_t)>(top)(item);if(maximum>0){uint64_t data{};const int damage=Read(stacks[i]+0x10,&data)&&data?NbtInt(data,"Damage"):0;const int64_t left=(int64_t)maximum-damage;const int remaining=left<0?0:left>maximum?maximum:(int)left;icon.maximum=maximum;icon.remaining=remaining;}}}
       row.icons.push_back(icon);}
     }
     reinterpret_cast<void(*)(uint8_t*)>(context.base+Rva(0x57e29e0))(ctx);

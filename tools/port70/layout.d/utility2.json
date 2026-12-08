@@ -1,0 +1,8 @@
+{"classes": {
+ "BlockSource": {"note": "group utility2. Vtable 0xf189a10 -> 0x1045f510 (live region of the local player): one slot inserted at +0xb0 in 1.26.70, every reference slot >= +0xb0 is 8 higher; +0x3a = lowest y (int16)",
+                 "points": [["0x3a", "0x3a"]], "slots": [["0x18", "0x18"], ["0xb0", "0xb8"], ["0x198", "0x1a0"]]},
+ "GameMode": {"points": [["0x24", "0x24"], ["0xb8", "0xb8"]], "slots": [["0x8", "0x8"], ["0x18", "0x18"], ["0x20", "0x20"], ["0x48", "0x48"]]},
+ "Block": {"note": "constructor 0x3165bb0 -> 0x4c709c0: every member from the CompoundTag (+0xf0) on is 8 higher", "points": [["0xf0", "0xf8"]], "slots": []},
+ "BlockActor": {"note": "base constructor 0x4c40cd0 -> 0x6526eb0 (leaf): type byte at +0x14 in both, one new int at +0xf8 in 1.26.70", "points": [["0x14", "0x14"]], "slots": []},
+ "BedBlockActor": {"note": "constructor 0x32fb1a0 -> 0x64d1ab0: colour (default 14)", "points": [["0xf8", "0x100"]], "slots": []}
+}}

@@ -17,6 +17,12 @@
 // the entity's virtual calls (+0x48 true, +0x28 false).
 // Actor types (component 0x4f6ba419): 93 lightning, 64 dropped item, 317 armor stand, bit 0x100 mob;
 // players are never hidden.
+// 1.26.70: fog fields are 8 further (+0x973 / +0x972 / +0x970, floats at +0x43c); the emitter name is a variant
+// (index byte +0x38: 0 = std::string at +0x18, 1 = { data, size } at +0x18); actor+0x375 moved with the actor table.
+// The screen effect object's burning byte is at +0xc1 (kinds 0 / 2 / 3 / 4 / 7 keep their number, a 10th kind was added);
+// the block entity struct of the 12th argument of #9 is laid out 8 bytes lower (the detour only passes it on). Unchanged:
+// holder+0x28 and context +0x75 / +0x76, the arguments and result of #3 and #9, the block entity render object's
+// virtual calls +0x20 / +0x28 / +0x48, BlockLegacy +0x28 (material 8 = plants).
 #pragma once
 #include <string>
 #include "game_view.hpp"
@@ -40,14 +46,18 @@ inline int ParticleOption(const char* name){
  if(strncmp(name,"minecraft:",10))return -1;for(auto& entry:table)if(!strcmp(name+10,entry.name))return entry.option;return -1;
 }
 using ParticleFunction=void(*)(void*,void*,float);inline ParticleFunction particleOriginal=nullptr;
-inline bool ParticleHidden(void* particle){auto& shared=Filter();if(!shared.particles)return false;const long mask=shared.particleMask;if(mask&1)return true;char name[80]{};if(!Text((uintptr_t)particle+0x18,name,sizeof(name)))return false;const int option=ParticleOption(name);return option>0&&(mask>>option)&1;}
+inline bool EmitterName(uintptr_t particle,char* out,size_t capacity){if(!V70(0,1))return Text(particle+0x18,out,capacity);
+ uint8_t kind{};uint64_t data{},size{};if(!Read(particle+0x38,&kind))return false;if(kind==0)return Text(particle+0x18,out,capacity);
+ if(kind!=1||!Read(particle+0x18,&data)||!Read(particle+0x20,&size)||!data||size>=capacity)return false;for(uint64_t i=0;i<size;++i)if(!Read(data+i,&out[i]))return false;out[size]=0;return true;}
+inline bool ParticleHidden(void* particle){auto& shared=Filter();if(!shared.particles)return false;const long mask=shared.particleMask;if(mask&1)return true;char name[80]{};if(!EmitterName((uintptr_t)particle,name,sizeof(name)))return false;const int option=ParticleOption(name);return option>0&&(mask>>option)&1;}
 inline void ParticleDetour(void* particle,void* second,float third){if(ParticleHidden(particle)){InterlockedExchange(&Filter().particleSeen,1);return;}particleOriginal(particle,second,third);}
 // Screen effects (hook #218 in game_view.hpp)
-inline bool EffectHidden(void* descriptor){auto& shared=Filter();uint64_t object{};uint8_t kind{},burning{};if(!descriptor||!Read((uintptr_t)descriptor,&object)||!object||!Read((uintptr_t)descriptor+8,&kind))return false;
- if(kind==2)return shared.particles&&(shared.particleMask&1);if(!shared.noRender)return false;if(kind==0)return shared.fireOverlay!=0;if(kind==7)return shared.entityFire&&Read(object+0xc9,&burning)&&burning;return false;}
+inline bool EffectHidden(void* descriptor){auto& shared=Filter();uint64_t object{};uint8_t kind{},burning{};
+ if(!descriptor||!Read((uintptr_t)descriptor,&object)||!object||!Read((uintptr_t)descriptor+8,&kind))return false;
+ if(kind==2)return shared.particles&&(shared.particleMask&1);if(!shared.noRender)return false;if(kind==0)return shared.fireOverlay!=0;if(kind==7)return shared.entityFire&&Read(object+V70(0xc9,0xc1),&burning)&&burning;return false;}
 using FogFunction=uint64_t(*)(void*,void*,void*,void*);inline FogFunction fogOriginal=nullptr;
-inline void FogWork(void* fog){auto& shared=Filter();if(!shared.noRender)return;uint8_t lava{},snow{},water{};if(!Read((uintptr_t)fog+0x96b,&lava)||!Read((uintptr_t)fog+0x96a,&snow)||!Read((uintptr_t)fog+0x968,&water))return;
- const bool clear=lava?shared.lavaFog!=0:snow?shared.snowFog!=0:water?shared.waterFog!=0:shared.fog!=0;if(!clear)return;const float away[2]={1000000.f,1000008.f};memcpy((void*)((uintptr_t)fog+0x434),away,8);InterlockedExchange(&shared.fogSeen,1);}
+inline void FogWork(void* fog){auto& shared=Filter();if(!shared.noRender)return;uint8_t lava{},snow{},water{};if(!Read((uintptr_t)fog+V70(0x96b,0x973),&lava)||!Read((uintptr_t)fog+V70(0x96a,0x972),&snow)||!Read((uintptr_t)fog+V70(0x968,0x970),&water))return;
+ const bool clear=lava?shared.lavaFog!=0:snow?shared.snowFog!=0:water?shared.waterFog!=0:shared.fog!=0;if(!clear)return;const float away[2]={1000000.f,1000008.f};memcpy((void*)((uintptr_t)fog+V70(0x434,0x43c)),away,8);InterlockedExchange(&shared.fogSeen,1);}
 inline void FogGuarded(void* fog){__try{FogWork(fog);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Filter().fault,1);}}
 // Extra listener on the same hook (Custom Sky fog), called after No Render
 inline void(*fogListener)(void*)=nullptr;
@@ -59,11 +69,12 @@ inline int ActorVerdict(void* pointer){
  auto& shared=Filter();if((!shared.noRender&&!shared.optimize)||!pointer)return 0;const uintptr_t actor=(uintptr_t)pointer;uintptr_t registry{},storage{},element{};uint32_t entity{};int32_t type{};if(!ActorEntity(actor,&registry,&entity)||Has(registry,entity,"PlayerComponent"))return 0;
  if(!Storage(registry,0x4f6ba419u,&storage)||!InStorage(storage,entity,4,&element)||!Read(element,&type))return 0;const bool mob=(type>>8)&1;
  if(shared.noRender){if(type==93){if(shared.lightning)return 1;}else if(type==64){if(shared.items)return 1;}else if(type==317){if(shared.stands)return 1;}else if(mob&&shared.mobs)return 1;}
- if(!shared.optimize||type==317||Has(registry,entity,"LocalPlayerComponent"))return 0;uint8_t keep{};if(Read(actor+0x375,&keep)&&keep)return 0;float radius=0;if(type==64){if(!shared.farItems)return 0;radius=shared.itemRadius;}else if(mob){if(!shared.farMobs)return 0;radius=shared.mobRadius;}else return 0;
+ if(!shared.optimize||type==317||Has(registry,entity,"LocalPlayerComponent"))return 0;uint8_t keep{};if(Read(actor+F_ACTOR(0x375),&keep)&&keep)return 0;float radius=0;if(type==64){if(!shared.farItems)return 0;radius=shared.itemRadius;}else if(mob){if(!shared.farMobs)return 0;radius=shared.mobRadius;}else return 0;
  float position[3],origin[3];auto& view=View();if(!view.tick||GetTickCount64()-view.tick>500)return 0;AcquireSRWLockShared(&view.lock);memcpy(origin,view.origin,12);ReleaseSRWLockShared(&view.lock);
  if(!Storage(registry,0xe53c7221u,&storage)||!InStorage(storage,entity,12,&element)||!Floats(element,position,3))return 0;const float dx=position[0]-origin[0],dy=position[1]-origin[1],dz=position[2]-origin[2],squared=dx*dx+dy*dy+dz*dz;return std::isfinite(squared)&&squared>radius*radius?2:0;
 }
-inline bool QuietContext(void* holder){uint64_t ctx{};uint8_t a{},b{};return holder&&Read((uintptr_t)holder+0x28,&ctx)&&ctx&&Read(ctx+0x75,&a)&&Read(ctx+0x76,&b)&&!a&&!b;}
+inline bool QuietContext(void* holder){uint64_t ctx{};uint8_t a{},b{};   // same offsets in 1.26.70 (context constructor 0x57e2560; +0x75 read by 0x531a580, +0x76 set around the hand by 0x4e0b620)
+ return holder&&Read((uintptr_t)holder+0x28,&ctx)&&ctx&&Read(ctx+0x75,&a)&&Read(ctx+0x76,&b)&&!a&&!b;}
 using ActorFunction=void(*)(void*,void*,void*,void*,void*,void*,uint8_t);inline ActorFunction actorOriginal=nullptr;
 // Actor render subscribers (hook #0, ActorRenderEvent): highlight before and after the game call.
 struct ActorRenderToken{uint64_t data[8];bool on=false;};
@@ -98,14 +109,16 @@ inline void BlockActorDetour(uint64_t a,uint64_t b,uint64_t c,uint64_t d,uint64_
  float saved[16];float* restore=nullptr;if(auto walls=blockActorWalls)restore=walls(b,d,f,saved);
  blockActorOriginal(a,b,c,d,e,f,g,h,i,j,k,l);if(restore)memcpy(restore,saved,64);}
 
-inline int InstallParticleHook(void(*log)(const char*)){static int state=0;if(state)return state;const uint8_t bytes[16]={0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0x48,0x81,0xec,0x98};state=InstallOne(0x6b4b0e0,bytes,16,(void*)ParticleDetour,(void**)&particleOriginal,"No Particle",log);return state;}
+inline int InstallParticleHook(void(*log)(const char*)){static int state=0;if(state)return state;const uint8_t bytes[16]={0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0x48,0x81,0xec,(uint8_t)V70(0x98,0xd8)};state=InstallOne(0x6b4b0e0,bytes,16,(void*)ParticleDetour,(void**)&particleOriginal,"No Particle",log);return state;}
 inline int InstallFogHook(void(*log)(const char*)){static int state=0;if(state)return state;const uint8_t bytes[16]={0x55,0x41,0x56,0x56,0x57,0x53,0x48,0x81,0xec,0xa0,0x00,0x00,0x00,0x48,0x8d,0xac};state=InstallOne(0x5390350,bytes,16,(void*)FogDetour,(void**)&fogOriginal,"No Render (fog)",log);return state;}
 inline int InstallWeatherHook(void(*log)(const char*)){static int state=0;if(state)return state;const uint8_t bytes[16]={0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0x48,0x81,0xec,0x38};state=InstallOne(0x5ad3f70,bytes,16,(void*)WeatherDetour,(void**)&weatherOriginal,"No Render (weather)",log);return state;}
 inline int InstallActorHooks(void(*log)(const char*)){static int state=0;if(state)return state;state=-1;
- const uint8_t a[16]={0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0x48,0x81,0xec,0xe8},b[16]={0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0x48,0x81,0xec,0x38},c[10]={0x41,0x56,0x56,0x57,0x55,0x53,0x48,0x83,0xec,0x40};
+ const uint8_t a[16]={0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0x48,0x81,0xec,(uint8_t)V70(0xe8,0xc8)},b[16]={0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0x48,0x81,0xec,0x38},c[10]={0x41,0x56,0x56,0x57,0x55,0x53,0x48,0x83,0xec,0x40};
+ // 1.26.70: the actor-list function (MC 0x6ebb280) pushes three more registers but takes the same (lists, actor, key, flag) and its caller reads the result the same way
  if(!addOriginal&&InstallOne(0x6ebb280,c,10,(void*)AddDetour,(void**)&addOriginal,"Actor lists",log)!=1)return state;if(InstallOne(0x594c5c0,a,16,(void*)ActorDetour,(void**)&actorOriginal,"Actor render",log)!=1)return state;
  if(InstallOne(0x59508a0,b,16,(void*)TagDetour,(void**)&tagOriginal,"Actor name tag",log)!=1)return state;state=1;return state;}
-inline int InstallBlockActorHook(void(*log)(const char*)){static int state=0;if(state)return state;const uint8_t bytes[16]={0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0x48,0x81,0xec,0x38};state=InstallOne(0x6a5df90,bytes,16,(void*)BlockActorDetour,(void**)&blockActorOriginal,"Optimizations (block entities)",log);return state;}
+inline int InstallBlockActorHook(void(*log)(const char*)){static int state=0;if(state)return state;
+ const uint8_t bytes[16]={0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0x48,0x81,0xec,0x38};state=InstallOne(0x6a5df90,bytes,16,(void*)BlockActorDetour,(void**)&blockActorOriginal,"Optimizations (block entities)",log);return state;}
 // No Render Foliage: block+0x68 is the BlockLegacy; its material byte at +0x28 is 8 for foliage.
 inline bool FoliageHidden(void* block){
  if(!Filter().noRender||!Filter().foliage||Filter().foliageFault||!block)return false;
@@ -125,7 +138,7 @@ inline void TessellateExtraDetour(void* a,void* b,void* block,void* d,uint64_t e
  uint8_t saved[5];const auto xrayOn=tessellateXrayOn;const bool xr=tessellateXray!=nullptr&&xrayOn&&xrayOn();if(xr&&TessellateXray(a,block,saved)){TessellateRestore(a,saved);return;}tessellateExtraOriginal(a,b,block,d,e);if(xr)TessellateRestore(a,saved);}
 inline int InstallFoliageHooks(void(*log)(const char*)){
  static int state=0;if(state)return state;state=-1;
- const uint8_t first[16]={0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x55,0x53,0x48,0x81,0xec,0xb8};
+ const uint8_t first[16]={0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x55,0x53,0x48,0x81,0xec,(uint8_t)V70(0xb8,0xa8)};
  const uint8_t second[16]={0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0x48,0x83,0xec,0x60,0x0f};
  if(InstallOne(0x681b6d0,first,16,(void*)TessellateDetour,(void**)&tessellateOriginal,"Foliage (tessellate)",log)!=1)return state;
  if(InstallOne(0x68902c0,second,16,(void*)TessellateExtraDetour,(void**)&tessellateExtraOriginal,"Foliage (extra tessellate)",log)!=1)return state;

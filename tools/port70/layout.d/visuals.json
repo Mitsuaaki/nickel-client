@@ -1,0 +1,8 @@
+{"classes": {
+ "ItemActor": {"note": "group visuals. Reference vtable 0xf1b1580 (136 slots), 0x104cc7e0 in 1.26.70 (141 slots). Constructor 0x38ca7f0 -> 0x51d24d0 (0.971): every member write 0x18 higher, 'equal' sites; +0x484 / +0x488 lie between two proved members",
+               "points": [["0x468", "0x480"], ["0x474", "0x48c"], ["0x480", "0x498"], ["0x48c", "0x4a4"]], "slots": []},
+ "BlockLegacy": {"note": "group visuals. Flag word read by the block-face function 0x68b0ac0 -> 0x5f6d670 (133/137 instructions equal): `test byte [legacy+0x130],4` / `[legacy+0x140],4`",
+                 "points": [["0x130", "0x140"]], "slots": []},
+ "Item": {"note": "slot 6 (+0x30) is the leaf `mov rax,[rcx+0x178]` / `[rcx+0x188]` in both tables (0xf101e80 / 0x103dd390)",
+          "points": [], "slots": [["0x30", "0x30"]]}
+}}

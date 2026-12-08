@@ -7,6 +7,8 @@
 // Nether tunnels). Aggregation (0.5 ms), scoring and verdict, 1 s purge, trail merging, chunk ages, and a
 // global database (finds + trails + ages per dimension, also read by MiniMap "Show Finds"), Notify and Auto
 // Waypoint. Drawing is in menu.cpp. The global database is not saved to disk.
+// 1.26.70: as game_sus.hpp (getChunk region vtable +0x150, subchunks [chunk+0x228,+0x230), name legacy+0xf0, tag
+// block+0xf8, palette / words getters fill {data, count}); the render distance getter only moved (map).
 #pragma once
 #include "game_sus.hpp"
 #include "game_packets.hpp"
@@ -97,12 +99,12 @@ struct BfState{uint64_t level=0,region=0;int dim=0,radius=-1;std::vector<std::st
 inline BfState& BfData(){static auto* s=new BfState;return *s;}
 inline uint16_t BfSignalId(BfState& st,const std::string& name,uint8_t signal,uint8_t weight,uint16_t mask){for(size_t i=0;i<st.signals.size();++i)if(st.signals[i].name==name&&st.signals[i].signal==signal)return (uint16_t)i;
  st.signals.push_back({name,signal,weight,mask});return (uint16_t)(st.signals.size()-1);}
-inline int BfIntState(const Context& c,uint64_t block,const char* key){const uint64_t states=SusTag(c,block+0xf0,"states",10);const uint64_t t=states?SusTag(c,states,key,3):0;int32_t v=0;if(t)Read(t+8,&v);return v;}
-inline BfEntry BfClassify(const Context& c,BfState& st,uint64_t block){BfEntry e{};uint64_t legacy{};char raw[96]{};if(!block||!Read(block+0x68,&legacy)||!legacy||!Text(legacy+0xe8,raw,sizeof(raw)))return e;const std::string n=raw;
+inline int BfIntState(const Context& c,uint64_t block,const char* key){const uint64_t states=SusTag(c,block+F_BLOCK(0xf0),"states",10);const uint64_t t=states?SusTag(c,states,key,3):0;int32_t v=0;if(t)Read(t+8,&v);return v;}
+inline BfEntry BfClassify(const Context& c,BfState& st,uint64_t block){BfEntry e{};uint64_t legacy{};char raw[96]{};if(!block||!Read(block+0x68,&legacy)||!legacy||!Text(legacy+F_BLOCKLEGACY(0xe8),raw,sizeof(raw)))return e;const std::string n=raw;
  uint8_t material{},bits{};Read(legacy+0x28,&material);Read(legacy+0x29,&bits);e.solid=material==0?0:((bits&0x17)==0x14?1:2);if((bits&2)&&BfIntState(c,block,"liquid_depth")!=0)e.flowing=true;
  // signal
  if(std::binary_search(st.custom.begin(),st.custom.end(),n)){e.id=BfSignalId(st,n,11,2,0);e.sig=true;}
- else if(n=="minecraft:deepslate"){const uint64_t states=SusTag(c,block+0xf0,"states",10);const uint64_t axis=states?SusTag(c,states,"pillar_axis",8):0;std::string v;
+ else if(n=="minecraft:deepslate"){const uint64_t states=SusTag(c,block+F_BLOCK(0xf0),"states",10);const uint64_t axis=states?SusTag(c,states,"pillar_axis",8):0;std::string v;
   if(axis&&SusString(axis+8,&v)&&v!="y"){e.id=BfSignalId(st,"rotated_deepslate",9,2,0);e.sig=true;}}
  else{const bool endObs=st.dim==2&&(n=="minecraft:obsidian"||n=="minecraft:end_rod"),netherGlow=st.dim==1&&(n=="minecraft:shroomlight"||n=="minecraft:glowstone");
   if(!endObs&&!netherGlow){bool done=false;
@@ -120,10 +122,10 @@ inline uint64_t BfPalette(const Context& c,uint64_t storage){return SusPalette(c
 // Layer 0: palette entries and indices.
 inline bool BfLayer(const Context& c,BfState& st,uint64_t storage,std::vector<BfEntry>& entries,uint16_t* index){entries.clear();if(!storage)return false;
  const uint64_t palette=Virtual(c,storage,0xa8),bitsOf=Virtual(c,storage,0xa0),wordsOf=Virtual(c,storage,0x90);if(!palette||!bitsOf||!wordsOf)return false;
- uint64_t p[2]{};reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(palette)(storage,p);if(!p[0]||!p[1])return false;const uint32_t n=(uint32_t)std::min<uint64_t>(p[0],4096);entries.resize(n);
+ uint64_t p[2]{};reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(palette)(storage,p);Span70(p);if(!p[0]||!p[1])return false;const uint32_t n=(uint32_t)std::min<uint64_t>(p[0],4096);entries.resize(n);
  for(uint32_t i=0;i<n;++i){uint64_t b{};entries[i]=Read(p[1]+8ull*i,&b)?BfEntryOf(c,st,b):BfEntry{};}
  const int bits=reinterpret_cast<int(*)(uint64_t)>(bitsOf)(storage);if(bits<=0){memset(index,0,4096*2);return true;}if(bits>32)return false;
- uint64_t words[2]{};reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(wordsOf)(storage,words);if(!words[0]||!words[1])return false;const uint32_t per=32/bits,mask=bits==32?0xffffffffu:((1u<<bits)-1);
+ uint64_t words[2]{};reinterpret_cast<void*(*)(uint64_t,uint64_t*)>(wordsOf)(storage,words);Span70(words);if(!words[0]||!words[1])return false;const uint32_t per=32/bits,mask=bits==32?0xffffffffu:((1u<<bits)-1);
  for(uint32_t at=0;at<4096;++at){const uint32_t w=at/per;uint32_t v{};index[at]=0xffff;if(w>=words[0]||!Read(words[1]+4ull*w,&v))continue;const uint32_t pick=(v>>((at%per)*bits))&mask;index[at]=pick<n?(uint16_t)pick:0xffff;}return true;}
 inline void BfFillGrid(const Context& c,BfState& st,uint8_t* grid,uint64_t sub,int first,int last,int shift,uint8_t fill){uint64_t l0{};
  if(!sub||!Read(sub+0x30,&l0)||!l0){memset(grid+(shift+first)*256+256,sub?0:fill,(size_t)(last-first)*256+256);return;}std::vector<BfEntry> e;static uint16_t idx[4096];
@@ -192,7 +194,7 @@ inline void BfPublish(BfState& st){auto& s=BaseFinder();std::vector<BfFindView> 
 // ---- main loop
 inline void BaseFinderWork(){auto& s=BaseFinder();auto& st=BfData();BfConfig cfg;{std::lock_guard<std::mutex> l(s.guard);cfg=s.cfg;}
  static bool was=false;if(!cfg.enabled){if(was){BfResetAll(st);st.level=0;st.region=0;BfPublish(st);}was=false;return;}if(!was){BfResetAll(st);st.level=0;}was=true;   // enable / disable: reset
- Context c{};if(!Local(&c)){BfResetAll(st);return;}const uint64_t region=ActorRegion(c);if(!region){BfResetAll(st);return;}uint64_t level{};Read(c.actor+0x200,&level);int dim=0;ReadDimension(&dim);
+ Context c{};if(!Local(&c)){BfResetAll(st);return;}const uint64_t region=ActorRegion(c);if(!region){BfResetAll(st);return;}uint64_t level{};Read(c.actor+F_ACTOR(0x200),&level);int dim=0;ReadDimension(&dim);
  if(level!=st.level||region!=st.region||dim!=st.dim){BfResetAll(st);st.level=level;st.region=region;st.dim=dim;}
  std::vector<std::string> custom=cfg.custom;std::sort(custom.begin(),custom.end());
  if(custom!=st.custom||cfg.chunkAges!=st.agesOn||cfg.trails!=st.trailsOn){st.custom=custom;st.agesOn=cfg.chunkAges;st.trailsOn=cfg.trails;st.entries.clear();st.signals.clear();BfResetAnalysis(st);}
@@ -202,12 +204,12 @@ inline void BaseFinderWork(){auto& s=BaseFinder();auto& st=BfData();BfConfig cfg
  if(R!=st.radius){st.radius=R;st.offsets.clear();for(int dx=-R;dx<=R;++dx)for(int dz=-R;dz<=R;++dz)if(dx*dx+dz*dz<=R*R)st.offsets.push_back({dx,dz});
   std::stable_sort(st.offsets.begin(),st.offsets.end(),[](auto& a,auto& b){return a.first*a.first+a.second*a.second<b.first*b.first+b.second*b.second;});st.period=(int)st.offsets.size()/8000+1;st.countdown=0;}
  if(--st.countdown>0)return;st.countdown=st.period;
- uint64_t where{};float feet[3]{},lift=0;if(!Read(c.actor+0x240,&where)||!where||!Floats(where,feet,3))return;uintptr_t off{};if(Element(c.registry,c.entity,"OffsetsComponent",0x44,&off))Floats(off,&lift,1);feet[1]-=lift;
+ uint64_t where{};float feet[3]{},lift=0;if(!Read(c.actor+F_ACTOR(0x240),&where)||!where||!Floats(where,feet,3))return;uintptr_t off{};if(Element(c.registry,c.entity,"OffsetsComponent",0x44,&off))Floats(off,&lift,1);feet[1]-=lift;
  {std::lock_guard<std::mutex> l(s.guard);memcpy(s.feet,feet,12);}
- int16_t minY{};if(!Read(region+0x3a,&minY))return;const int px=(int)std::floor(feet[0]),pz=(int)std::floor(feet[2]);const uint64_t chunkAt=Virtual(c,region,0x148);if(!chunkAt)return;
+ int16_t minY{};if(!Read(region+0x3a,&minY))return;const int px=(int)std::floor(feet[0]),pz=(int)std::floor(feet[2]);const uint64_t chunkAt=Virtual(c,region,VT_BLOCKSOURCE(0x148));if(!chunkAt)return;
  const int64_t t0=ActionNs();auto late=[&](double ms){return (double)(ActionNs()-t0)/1e6>ms;};++st.gen;st.inRange.clear();const size_t before=st.chunks.size();
  for(auto& o:st.offsets){int cp[2]={(px>>4)+o.first,(pz>>4)+o.second};const uint64_t chunk=reinterpret_cast<uint64_t(*)(uint64_t,int*)>(chunkAt)(region,cp);if(!chunk)continue;uint64_t b{},e{};
-  if(!Read(chunk+0x1c8,&b)||!Read(chunk+0x1d0,&e)||e<b)continue;const uint32_t count=(uint32_t)std::min<uint64_t>((e-b)/0x68,64);const uint64_t key=((uint64_t)(uint32_t)cp[0]<<32)|(uint32_t)cp[1];BfChunk& r=st.chunks[key];
+  if(!Read(chunk+F_LEVELCHUNK(0x1c8),&b)||!Read(chunk+F_LEVELCHUNK(0x1d0),&e)||e<b)continue;const uint32_t count=(uint32_t)std::min<uint64_t>((e-b)/0x68,64);const uint64_t key=((uint64_t)(uint32_t)cp[0]<<32)|(uint32_t)cp[1];BfChunk& r=st.chunks[key];
   if(r.chunk!=chunk||r.begin!=b||(r.read&&r.count!=count)){r.chunk=chunk;r.begin=b;r.subs.clear();r.read=false;}r.count=count;r.x=cp[0];r.z=cp[1];r.gen=st.gen;st.inRange.push_back(key);}
  for(auto it=st.chunks.begin();it!=st.chunks.end();)it=it->second.gen==st.gen?std::next(it):st.chunks.erase(it);if(st.chunks.size()!=before&&st.robin>=st.inRange.size())st.robin=0;
  std::vector<uint64_t> dirty,flowing;{std::lock_guard<std::mutex> l(s.pendGuard);dirty.swap(s.dirty);flowing.swap(s.flowing);}

@@ -100,7 +100,10 @@ def main():
         points = {int(a, 16) for a in re.findall(r'\{0x([0-9a-f]+)u,0x[0-9a-f]+u\}', text.split('kPoints_')[1])}
         data = {int(a, 16) for a in re.findall(r'\{0x([0-9a-f]+)u,0x[0-9a-f]+u\}', text.split('kData_')[1].split(';')[0])}
         constants = {int(c, 16) for c in re.findall(r'0x([0-9a-f]+)u', text.split('kConstants_')[1].split(';')[0])} if 'kConstants_' in text else set()
+        # a recompiled build (tools/port_map.py) lists the addresses it has not ported yet: what uses them stays off
+        unported = {int(c, 16) for c in re.findall(r'0x([0-9a-f]+)u', text.split('kUnported_')[1].split(';')[0])} if 'kUnported_' in text else set()
         for v, (sec, where) in used.items():
+            if v in unported: continue
             if (sec == '.text' and v not in points) or (sec != '.text' and v not in data and v not in points and v not in constants):
                 missing.append(f'{g.name}: 0x{v:x} ({where}) not verified, run tools/port_build.py')
     for line in direct: print('NOT TRANSLATED', line)

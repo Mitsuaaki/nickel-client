@@ -38,11 +38,13 @@ inline void FoliageWork(void*){
  auto& shared=FoliageRefresh();uint64_t generation=0;
  {std::lock_guard<std::mutex> lock(shared.guard);if(shared.fault||shared.working||!nickel::visual::foliage_refresh_pending(shared.state))return;generation=shared.state.generation;shared.working=true;}
  auto finish=[&](bool ack){std::lock_guard<std::mutex> lock(shared.guard);if(ack)nickel::visual::acknowledge_foliage(shared.state,generation);shared.working=false;};
- struct Probe{unsigned char b[16];};static const unsigned char expected[16]={0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0x48,0x83,0xec,0x78};
- uintptr_t base{};uint32_t size{};Probe probe{};
- if(!Supported(&base,&size)||!Read(base+Rva(0x7921b70),&probe)||std::memcmp(probe.b,expected,16))return finish(false);
+ // CodeIs: these are the reference build's bytes (no relative field in them); 1.26.70 is compared with its own bytes.
+ // The game's own loop (0x946b60, same in 1.26.70): client vtable +0x5c8 (+0x508 in 1.26.70) -> renderer+0x30 list -> node+0x18.
+ static const unsigned char expected[16]={0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0x48,0x83,0xec,0x78};
+ uintptr_t base{};uint32_t size{};
+ if(!Supported(&base,&size)||!CodeIs(base+Rva(0x7921b70),expected,16))return finish(false);
  Context context{};if(!Client(&context))return finish(false);
- const uint64_t rendererOf=Virtual(context,context.client,0x5c8);if(!rendererOf)return finish(false);
+ const uint64_t rendererOf=Virtual(context,context.client,VT_CLIENT(0x5c8));if(!rendererOf)return finish(false);
  const uint64_t renderer=reinterpret_cast<uint64_t(*)(uint64_t)>(rendererOf)(context.client);if(!renderer)return finish(false);
  const auto targets=nickel::visual::read_foliage_targets(renderer,[](uintptr_t at,uint64_t* value){return Read(at,value);});
  if(!targets.known)return finish(false);

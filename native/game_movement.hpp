@@ -9,6 +9,7 @@
 // or Speed (Fixed), change clamped to +/-Acceleration.
 // - Disable clears the knockback timestamp.
 // Yaw: actor rotation (*(actor+0x250)+4, degrees), the same field as Free Look / Debug Overlay.
+// 1.26.70: actor+0x240 -> +0x248 and +0x250 -> +0x258 (F_ACTOR); everything else here is unchanged (reports/port-1.26.70/movea.md).
 #pragma once
 #include "game_events.hpp"
 #include <atomic>
@@ -24,7 +25,7 @@ inline bool LocalFlying(const Context& c){uintptr_t storage{},element{};uint32_t
 inline void StrafeWork(uint64_t input,uint64_t state,uint64_t flags){
  auto& s=Strafe();bool always,fixed,stop,knocked;float accel,speed;int pause;uint64_t at;
  {std::lock_guard<std::mutex> lock(s.guard);if(!s.enabled)return;always=s.always;fixed=s.fixed;stop=s.stop;accel=s.acceleration;speed=s.speed;pause=s.pause;knocked=s.knocked;at=s.knockedNs;}
- Context c{};uint64_t mine{};if(!input||!state||!flags||!Local(&c)||!Read(c.actor+0x240,&mine)||mine!=state)return;
+ Context c{};uint64_t mine{};if(!input||!state||!flags||!Local(&c)||!Read(c.actor+F_ACTOR(0x240),&mine)||mine!=state)return;
  if(!always&&LocalHas(c,0xc29078a0u))return;
  uint64_t bits{};if(!Read(flags,&bits)||((bits>>2)&1)||((bits>>32)&1))return;
  if(LocalFlying(c)||LocalHas(c,0x78e89f39u)||LocalHas(c,0x832a2768u))return;
@@ -33,7 +34,7 @@ inline void StrafeWork(uint64_t input,uint64_t state,uint64_t flags){
  float inX{},inZ{};if(!Read(input+0x24,&inX)||!Read(input+0x28,&inZ))return;const float eps=1e-4f;const float wish=std::sqrt(inX*inX+inZ*inZ),current=std::sqrt(vx*vx+vz*vz);
  if(wish<=eps){if(!stop||current<=eps)return;const float drop=std::fmin(accel,std::fmax(-accel,-current)),next=current+drop;*v=vx/current*next;*z=vz/current*next;return;}
  if(current<=eps&&!fixed)return;
- uint64_t rotation{};float yaw{};if(!Read(c.actor+0x250,&rotation)||!rotation||!Read(rotation+4,&yaw)||!std::isfinite(yaw))return;
+ uint64_t rotation{};float yaw{};if(!Read(c.actor+F_ACTOR(0x250),&rotation)||!rotation||!Read(rotation+4,&yaw)||!std::isfinite(yaw))return;
  const float r=(yaw+90)*.0174532925f,f19=std::cos(r),f20=std::sin(r),a0=-inX/wish,a1=inZ/wish,dz=f19*a0+f20*a1,dx=f19*a1-f20*a0;
  const float target=fixed?speed:current;float change=std::fmax(-accel,target-current);change=std::fmin(accel,change);const float next=current+change;
  *v=dx*next;*z=dz*next;}

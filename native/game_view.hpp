@@ -11,7 +11,8 @@
 // No Camera Bob  hook #12   RVA 0x6f2ed10  the game function is skipped.
 // Hurt Color     hook #3    RVA 0x6ebb280  returns false for every actor; the tint: hook at the start of RVA 0x6b230b0,
 // game first, then the returned colour is replaced if the actor (*(r8+0x38)) is hurt (byte +0x238 bit 2
-// and **(actor+0x448) > 0).
+// and **(actor+0x448) > 0; 1.26.70: +0x240 and +0x460).
+// 1.26.70: Time Changer's function is the overworld's (Dimension vtable +0xf8); one Dimension class has its own copy there.
 #pragma once
 #include "game_hand.hpp"
 
@@ -55,7 +56,7 @@ inline bool(*volatile actorAddHighlight)(void* actor)=nullptr;
 inline bool AddDetour(void* a,void* b,void* c,bool d){if(actorVerdict){const int verdict=actorVerdict(b);if(verdict==2)return true;if(verdict==1)return false;}if(Camera().hurtColor)return false;
  if(auto highlight=actorAddHighlight)if(highlight(b))return false;return addOriginal(a,b,c,d);}
 using HurtFunction=float*(*)(void*,float*,void*);inline HurtFunction hurtOriginal=nullptr;
-inline void HurtWork(float* out,void* parameters){auto& shared=Camera();if(!shared.hurtColor||!out)return;uint64_t actor{},counter{};uint8_t flags{};int32_t ticks{};if(!Read((uintptr_t)parameters+0x38,&actor)||!actor||!Read(actor+0x238,&flags)||!(flags&2)||!Read(actor+0x448,&counter)||!counter||!Read(counter,&ticks)||ticks<=0)return;memcpy(out,shared.hurt,16);InterlockedExchange(&shared.hurtSeen,1);}
+inline void HurtWork(float* out,void* parameters){auto& shared=Camera();if(!shared.hurtColor||!out)return;uint64_t actor{},counter{};uint8_t flags{};int32_t ticks{};if(!Read((uintptr_t)parameters+0x38,&actor)||!actor||!Read(actor+F_ACTOR(0x238),&flags)||!(flags&2)||!Read(actor+F_ACTOR(0x448),&counter)||!counter||!Read(counter,&ticks)||ticks<=0)return;memcpy(out,shared.hurt,16);InterlockedExchange(&shared.hurtSeen,1);}
 inline void HurtGuarded(float* out,void* parameters){__try{HurtWork(out,parameters);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Camera().fault,1);}}
 // Extra subscriber for the actor overlay colour (none at the moment).
 inline void(*volatile overlayListener)(float* out,void* parameters)=nullptr;
@@ -76,13 +77,16 @@ inline int InstallHurtHooks(void(*log)(const char*)){static int state=0;if(state
  if(InstallOverlayHook(log)!=1)return state;if(!addOriginal&&InstallOne(0x6ebb280,b,10,(void*)AddDetour,(void**)&addOriginal,"Actor lists",log)!=1)return state;state=1;return state;}
 
 // ---- Game options: options = client->vtable[0x560](client); inline pointer array at options+0x10; int at option+0x18
-inline uint64_t GameOptions(const Context& context){const uint64_t get=Virtual(context,context.client,0x560);uint64_t options{};return get&&CallGetter(get,context.client,&options)?options:0;}
-inline bool OptionValue(int index,int* value){Context context{};if(!Client(&context))return false;const uint64_t options=GameOptions(context);uint64_t option{};int32_t read{};if(!options||!Read(options+0x10+8ull*index,&option)||!option||!Read(option+0x18,&read))return false;*value=read;return true;}
+// 1.26.70: array at options+0x20 and the option ids moved (0x339 -> 0x345 options): only the ids checked there are
+// read (3 perspective and 0x18d sensitivity unchanged, 0x2bf graphics mode -> 0x2c1).
+inline uint64_t GameOptions(const Context& context){const uint64_t get=Virtual(context,context.client,VT_CLIENT(0x560));uint64_t options{};return get&&CallGetter(get,context.client,&options)?options:0;}
+inline bool OptionValue(int index,int* value){Context context{};if(!Client(&context))return false;if(index==0x2bf)index=(int)V70(0x2bf,0x2c1);else if(Unported70()&&index!=3)return false;   // port70: other option ids are not checked
+ const uint64_t options=GameOptions(context);uint64_t option{};int32_t read{};if(!options||!Read(options+F_OPTIONS(0x10)+8ull*index,&option)||!option||!Read(option+0x18,&read))return false;*value=read;return true;}
 // Zoom sensitivity: node = chain of option #0x18d (+8 then +0x238 while non-null; int type +0x1d4 == 3);
 // FNV-1a 64 hash table on the u32 key: mask node+0x48, buckets node+0x30 (16 bytes), sentinel node+0x20,
 // key element+0x10, float +0x14.
 inline bool SensitivitySlot(float** slot){
- Context context{};if(!Client(&context))return false;const uint64_t options=GameOptions(context);uint64_t node{},inner{},next{};int32_t kind{};if(!options||!Read(options+0x10+8ull*0x18d,&node)||!node)return false;
+ Context context{};if(!Client(&context))return false;const uint64_t options=GameOptions(context);uint64_t node{},inner{},next{};int32_t kind{};if(!options||!Read(options+F_OPTIONS(0x10)+8ull*0x18d,&node)||!node)return false;
  for(int guard=0;guard<16;++guard){if(!Read(node+8,&inner)||!inner)return false;if(!Read(inner+0x238,&next))return false;if(!next)break;node=next;}if(!Read(inner+0x1d4,&kind)||kind!=3)return false;
  uint64_t mask{},buckets{},end{},first{},last{};if(!Read(node+0x48,&mask)||!Read(node+0x30,&buckets)||!Read(node+0x20,&end)||!buckets)return false;uint64_t hash=0xcbf29ce484222325ull;const uint32_t key=1;for(int i=0;i<4;++i)hash=(hash^((key>>(8*i))&0xff))*0x100000001b3ull;
  if(!Read(buckets+(hash&mask)*16,&first)||!Read(buckets+(hash&mask)*16+8,&last)||!last||last==end)return false;uint64_t element=last;for(int guard=0;guard<64;++guard){uint32_t found{};if(!Read(element+0x10,&found))return false;if(found==key){*slot=(float*)(element+0x14);return true;}if(element==first)return false;if(!Read(element+8,&element)||!element)return false;}return false;

@@ -3,6 +3,8 @@
 // - Attack reach: a mid-function hook at RVA 0x4e0a4a7, right after the game loads the entity pick distance into xmm7.
 //   When xmm7 still holds the default reach (the float at RVA 0xef3f020, 3.0), it is replaced by the drawn reach.
 // - Block reach: GameMode::getPickRange (RVA 0x376f1a0) returns max(game value, Block Reach Distance).
+// 1.26.70: the pick distance site (0xe62c90) has the same ten bytes and the same register (xmm7), so the stub replays
+// them unchanged; getPickRange is 0x3a7aa20, same arguments (reports/port-1.26.70/combata.md).
 #pragma once
 #include "game_read.hpp"
 #include <MinHook.h>

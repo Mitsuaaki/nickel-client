@@ -10,6 +10,8 @@
 // - Velocity: SetActorMotionPacket (0x28) for the local player: Chance; Normal scales by H% / V%; Anchor
 // (delay in ticks then vy -= Amount, or y = -Amount without delay); Drop cancels the packet and the next
 // NetworkStackLatency (0x73).
+// 1.26.70: actor+0x240 -> +0x248 (F_ACTOR); components, MoveInput bits and SetActorMotionPacket are unchanged
+// (reports/port-1.26.70/movea.md).
 #pragma once
 #include "game_movement2.hpp"
 #include <random>
@@ -28,7 +30,7 @@ inline void Move3TickWork(){auto& m=Move3();std::lock_guard<std::mutex> l(m.guar
  // Step
  if(m.wasStep&&!m.step){if(have&&m.stepSaved){uintptr_t h{};if(Element(c.registry,c.entity,"MaxAutoStepComponent",4,&h))*(float*)h=m.savedStep;}m.stepSaved=false;}m.wasStep=m.step;
  if(m.wasFlight&&!m.flight&&have)if(uintptr_t ab=Move3Abilities(c))*(uint32_t*)(ab+4)&=~3u;m.wasFlight=m.flight;
- if(!have)return;uint64_t sv{};Read(c.actor+0x240,&sv);
+ if(!have)return;uint64_t sv{};Read(c.actor+F_ACTOR(0x240),&sv);
  if(m.step){uintptr_t h{};if(Element(c.registry,c.entity,"MaxAutoStepComponent",4,&h)){if(!m.stepSaved){Read(h,&m.savedStep);m.stepSaved=true;}*(float*)h=m.stepHeight;}}
  if(m.spider&&sv){uintptr_t hc{},in=Move3Input(c);uint8_t a{},b{};uint32_t bits{};if(Element(c.registry,c.entity,"HorizontalCollisionFlagComponent",2,&hc)&&Read(hc,&a)&&Read(hc+1,&b)&&(a||b==1)&&in&&Read(in+0x10,&bits)&&(bits&(0xfu<<13))){
    float vy{};Read(sv+0x1c,&vy);if(vy<m.spiderSpeed)*(float*)(sv+0x1c)=m.spiderSpeed;}}

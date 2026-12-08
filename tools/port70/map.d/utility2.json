@@ -1,0 +1,5 @@
+{
+ "comment": "group utility2 (Bed Breaker, Auto Mace, Auto Crystal, Auto Anchor, Crystal / Anchor Optimizer, Air Place, Auto Web, Auto Crossbow, Auto Crouch Reset). These files hold one game address, 0x376b010, already mapped by the net fragment. Proofs: reports/port-1.26.70/utility2.md.",
+ "code": {},
+ "data": {}
+}

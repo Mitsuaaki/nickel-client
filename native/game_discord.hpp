@@ -64,9 +64,10 @@ inline void DiscordSetEnabled(bool on,void(*log)(const char*)){auto& s=Discord()
 inline void DiscordDetails(bool inLevel,bool multiplayer){auto& s=Discord();if(!s.enabled)return;std::string d=!inLevel?"Currently Idle...":(multiplayer?"Playing Multiplayer":"Playing Singleplayer");
  if(d.size()>127)d.resize(127);std::lock_guard<std::mutex> lock(s.guard);s.details=d;}
 // GameUpdate #30: level = client->vtable[0xf0]; multiplayer = client->vtable[0x370] true and the 16-bit field
-// at client+0x6f8 non-zero (offsets from the signature table).
-inline void DiscordGameUpdate(){static std::atomic<bool> fault{false};if(!Discord().enabled)return;__try{Context c{};if(!Client(&c))return;
- const uint64_t lv=Virtual0(c,c.client,0xf0),mp=Virtual0(c,c.client,0x370);uint64_t level=lv?reinterpret_cast<uint64_t(*)(uint64_t)>(lv)(c.client):0;bool multi=false;
- if(level&&mp&&(reinterpret_cast<uint8_t(*)(uint64_t)>(mp)(c.client)&1)){uint16_t n{};multi=Read(c.client+0x6f8,&n)&&n!=0;}
+// at client+0x6f8 non-zero (offsets from the signature table). 1.26.70: slots 0x68 / 0x2c8, field +0x708 (1 on a server).
+inline void DiscordGameUpdate(){
+ static std::atomic<bool> fault{false};if(!Discord().enabled)return;__try{Context c{};if(!Client(&c))return;
+ const uint64_t lv=Virtual0(c,c.client,VT_CLIENT(0xf0)),mp=Virtual0(c,c.client,VT_CLIENT(0x370));uint64_t level=lv?reinterpret_cast<uint64_t(*)(uint64_t)>(lv)(c.client):0;bool multi=false;
+ if(level&&mp&&(reinterpret_cast<uint8_t(*)(uint64_t)>(mp)(c.client)&1)){uint16_t n{};multi=Read(c.client+V70(0x6f8,0x708),&n)&&n!=0;}
  DiscordDetails(level!=0,multi);}__except(EXCEPTION_EXECUTE_HANDLER){if(!fault.exchange(true)&&Discord().log)Discord().log("Discord Presence: fault while reading the game state (retried on the next update)");}}
 }

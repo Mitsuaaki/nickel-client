@@ -1,0 +1,7 @@
+{"classes": {
+ "Minecraft": {"points": [["0xe8", "0xf8"]], "slots": []},
+ "Options": {"points": [["0x10", "0x20"]], "slots": []},
+ "Actor": {"points": [["0x42c", "0x444"], ["0x478", "0x490"]], "slots": [["0x498", "0x4a8"]]},
+ "LevelRendererPlayer": {"note": "the object at LevelRenderer+0x480 (first argument of the fog and block outline functions); no vt here.", "points": [["0x424", "0x42c"], ["0x658", "0x660"], ["0x968", "0x970"], ["0x988", "0x990"], ["0x1160", "0x1168"]], "slots": []},
+ "Level": {"note": "vtable 0x1045b040 in 1.26.70, 0xf2cf790 in the reference build (421 / 419 slots); no vt here, only the slot checked by hand.", "points": [], "slots": [["0xa78", "0xa78"]]}
+}}

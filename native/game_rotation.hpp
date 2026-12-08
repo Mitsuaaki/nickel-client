@@ -38,7 +38,7 @@ inline RotManager& Rotations(){static auto* m=new RotManager;return *m;}
 inline void(*rotationLog)(const char*)=nullptr;inline void RotOnce(int i,const char* t){static bool told[16]{};if(i<16&&!told[i]&&rotationLog){told[i]=true;rotationLog(t);}}
 inline bool RotEnabled(int module){return module>0&&module<32&&Rotations().enabled[module].load();}
 inline bool RotFinite(float v){return std::isfinite(v);}
-inline bool RotRead(uintptr_t actor,float* pitch,float* yaw){uint64_t rot{};return Read(actor+0x250,&rot)&&rot&&Read(rot,pitch)&&Read(rot+4,yaw);}
+inline bool RotRead(uintptr_t actor,float* pitch,float* yaw){uint64_t rot{};return Read(actor+F_ACTOR(0x250),&rot)&&rot&&Read(rot,pitch)&&Read(rot+4,yaw);}
 
 // Submit.
 inline void RotSubmit(RotRequest r){auto& m=Rotations();std::lock_guard<std::recursive_mutex> lock(m.guard);if(!RotEnabled(r.module)||!RotFinite(r.yaw)||!RotFinite(r.pitch))return;
@@ -69,14 +69,14 @@ inline void RotApply(RotManager& m,RotRequest& r,uintptr_t actor){Context c{};Cl
  if(r.fresh||!r.hasOut){float cp{},cy{};if(!RotRead(actor,&cp,&cy))return;
   if(r.relative){r.yaw=fmodf(r.yaw+cy,360.f);r.pitch=RotClampPitch(r.pitch+cp);r.relative=false;}
   float dy=fmodf(r.yaw-cy,360.f),dp=r.pitch-cp,factor=1.f;
-  if(r.speed>0.f){float step=m.dt;if(r.tag==1){uint64_t mc{},timer{};float tps=20.f;if(Read(c.client+0x1d0,&mc)&&mc&&Read(mc+0xe8,&timer)&&timer)Read(timer,&tps);step=tps<=0.f?0.05f:1.f/tps;}
+  if(r.speed>0.f){float step=m.dt;if(r.tag==1){uint64_t mc{},timer{};float tps=20.f;if(Read(c.client+F_CLIENT(0x1d0),&mc)&&mc&&Read(mc+F_MINECRAFT(0xe8),&timer)&&timer)Read(timer,&tps);step=tps<=0.f?0.05f:1.f/tps;}
    factor=1.f-expf(-(step<0?0:step)*r.speed);factor=factor<0?0:(factor>1?1:factor);}
   dy*=factor;dp*=factor;if(r.hasMax){const float s=r.maxStep;dy=dy>s?s:(dy<-s?-s:dy);dp=dp>s?s:(dp<-s?-s:dp);}
   const float yaw=fmodf(dy+cy,360.f),pitch=RotClampPitch(dp+cp);
   if(r.mode<2){float turn[2]={-dp,dy};reinterpret_cast<void(*)(uintptr_t,float*)>(c.base+Rva(0x6da57d0))(actor,turn);}   // game turn function
   r.out[0]=pitch;r.out[1]=r.hasHead?r.head:yaw;r.out[2]=yaw;r.hasOut=true;r.fresh=false;}
  bool keep=false;
- if(r.mode==1||r.mode==2){uint64_t rot{};if(Read(actor+0x250,&rot)&&rot){*(float*)rot=r.out[0];*(float*)(rot+4)=r.out[2];}   // write rotation and head
+ if(r.mode==1||r.mode==2){uint64_t rot{};if(Read(actor+F_ACTOR(0x250),&rot)&&rot){*(float*)rot=r.out[0];*(float*)(rot+4)=r.out[2];}   // write rotation and head
   uintptr_t registry{},head{};uint32_t entity{};if(ActorEntity(actor,&registry,&entity)&&Element(registry,entity,"ActorHeadRotationComponent",8,&head)){*(float*)head=r.out[1];*(float*)(head+4)=r.out[1];}
   if(r.mode==2){memcpy(m.memory,r.out,sizeof(m.memory));keep=r.hasOut;}}
  m.memValid=keep;m.selValid=true;m.selId=r.module;}
@@ -101,7 +101,7 @@ inline void RotPopWork(){auto& m=Rotations();std::lock_guard<std::recursive_mute
 inline bool RotCameraWork(uintptr_t actor){auto& m=Rotations();std::lock_guard<std::recursive_mutex> lock(m.guard);if(!m.stack.empty()||m.requests.empty())return false;
  Context c{};if(!Local(&c)||c.actor!=actor)return false;RotRequest* r=RotBest(m,actor,false);if(!r||r->mode!=2||!m.selValid||m.selId!=r->module||!m.memValid)return false;
  uintptr_t registry{},head{};uint32_t entity{};if(ActorEntity(actor,&registry,&entity)&&Element(registry,entity,"ActorHeadRotationComponent",8,&head))*(float*)head=m.memory[1];
- uint64_t rot{};if(Read(actor+0x250,&rot)&&rot){*(float*)rot=m.memory[0];*(float*)(rot+4)=m.memory[2];}
+ uint64_t rot{};if(Read(actor+F_ACTOR(0x250),&rot)&&rot){*(float*)rot=m.memory[0];*(float*)(rot+4)=m.memory[2];}
  {static ULONGLONG told=0;const ULONGLONG now=GetTickCount64();if(rotationLog&&now-told>2000){told=now;char line[120];snprintf(line,sizeof(line),"Rotations: camera pose rewritten for module %d",r->module);rotationLog(line);}}return true;}
 inline std::atomic<uint64_t> rotAuthInputs{0};   // PlayerAuthInputPackets sent so far (see StepUse in game_actions.hpp)
 inline void RotSilentWork(uintptr_t packet){uint64_t table{},get{};if(!Read(packet,&table)||!table||!Read(table+8,&get)||!get||reinterpret_cast<int(*)(uintptr_t)>(get)(packet)!=0x90)return;rotAuthInputs.fetch_add(1);

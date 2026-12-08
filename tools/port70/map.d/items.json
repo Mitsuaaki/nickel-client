@@ -1,0 +1,22 @@
+{
+ "comment": "group items (items, inventory, actions, player modules). Proofs: reports/port-1.26.70/items.md.",
+ "code": {
+  "0x65c0c40": "0x7975e30",
+  "0x1aebe20": "0x44e9ed0",
+  "0x1a52620": "0x321f930",
+  "0x2f5950": "0xa63c00",
+  "0x2b6c950": "0x3c3bb10",
+  "0x2b71330": "0x3c404f0",
+  "0x2b72b40": "0x3c41cd0",
+  "0x2b71680": "0x3c40840",
+  "0x2b72860": "0x3c419f0",
+  "0x2b80b40": "0x3c4fcb0",
+  "0x3a6e6b0": "0x7e4f610",
+  "0x2af140": "0x3551ac0"
+ },
+ "data": {
+  "0x128767c8": "0x13910ee8",
+  "0xeffaee0": "0x10277330",
+  "0xf115f20": "0x10277230"
+ }
+}

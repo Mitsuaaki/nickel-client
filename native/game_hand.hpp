@@ -13,6 +13,10 @@
 // Third Person Nametags: two-byte patch in game code at RVA 0x5397e23, "74 DB" -> "90 90"; restored on disable.
 // Item Inspect key rotations are applied X, then Y, then Z. Block Hit "Exhibition" uses an approximate pose;
 // "1.7" and "1.8" share the same path.
+// 1.26.70 (reports/port-1.26.70/view.md): same hooks and arguments; the two equip heights left the renderer
+// (+0x18c/+0x190) for a player component (storage 0x4fa1c0ad, 0x150-byte element, +0x144/+0x148); HashedString
+// is 0x38 bytes (text kind byte at +0x28, 0 = std::string); nametag jump is "74 DA"; camera +0x658 -> +0x660;
+// the hit face is the low byte of +0x1c (another byte follows it).
 #pragma once
 #include "game_render.hpp"
 
@@ -65,8 +69,8 @@ inline bool StackLevel(uint64_t stack,uint64_t back,uint64_t* matrix){uint64_t m
 inline bool EndsWith(const char* text,const char* suffix){const size_t a=strlen(text),b=strlen(suffix);return a>=b&&!strcmp(text+a-b,suffix);}
 // Name (without namespace) of the selected slot's item: *(player+0x5e0): int slot at +0x10, container *(+0xb8).
 inline bool HeldName(const Context& context,char* name,size_t capacity,int* slot,uint64_t* item){
- uint64_t supplies{},inventory{};int32_t selected{};if(!Read(context.actor+0x5e0,&supplies)||!supplies||!Read(supplies+0x10,&selected)||selected<0||selected>40||!Read(supplies+0xb8,&inventory)||!inventory)return false;const uint64_t get=Virtual(context,inventory,0x38);if(!get)return false;
- const uint64_t stack=reinterpret_cast<uint64_t(*)(uint64_t,int)>(get)(inventory,selected);char full[64]{};if(!ValidStack(stack)||!Text(ItemOf(stack)+0xd8,full,sizeof(full)))return false;strncpy_s(name,capacity,Bare(full),_TRUNCATE);*slot=selected;*item=ItemOf(stack);return true;
+ uint64_t supplies{},inventory{};int32_t selected{};if(!Read(context.actor+F_ACTOR(0x5e0),&supplies)||!supplies||!Read(supplies+F_PLAYERINVENTORY(0x10),&selected)||selected<0||selected>40||!Read(supplies+F_PLAYERINVENTORY(0xb8),&inventory)||!inventory)return false;const uint64_t get=Virtual(context,inventory,VT_CONTAINER(0x38));if(!get)return false;
+ const uint64_t stack=reinterpret_cast<uint64_t(*)(uint64_t,int)>(get)(inventory,selected);char full[64]{};if(!ValidStack(stack)||!Text(ItemOf(stack)+F_ITEM(0xd8),full,sizeof(full)))return false;strncpy_s(name,capacity,Bare(full),_TRUNCATE);*slot=selected;*item=ItemOf(stack);return true;
 }
 // Java's transformFirstPersonItem(h, s).
 inline Mat4 FirstPerson(float h,float s){const float root=std::sqrt(std::max(s,0.f)),pi=3.14159265f;return Translation(.56f,-.52f-.6f*h,-.72f)*Rotation(45,0,1,0)*Rotation(-20*std::sin(s*s*pi),0,1,0)*Rotation(-20*std::sin(root*pi),0,0,1)*Rotation(-80*std::sin(root*pi),1,0,0);}
@@ -91,12 +95,14 @@ inline bool HandWork(void* self,void* ctx,void* actor,int hand,HandSaved* saved)
  Mat4 current{},under{},inverse{};if(!Floats(top,current.m,16)||!Floats(parent,under.m,16)||!Inverse(under,&inverse))return false;
  Mat4 target=current,extra=Identity();float shift[3]={0,0,0};bool changed=false;const Mat4 local=inverse*current;const double now=HandClock();
  if(viewModel){shift[0]=hand?-offset[0]:offset[0];shift[1]=offset[1];shift[2]=-offset[2];changed=changed||shift[0]!=0||shift[1]!=0||shift[2]!=0;}
- const uint64_t useOf=Virtual(context,context.actor,0x498);const int using_=useOf?reinterpret_cast<int(*)(uint64_t)>(useOf)(context.actor):0;float swingNow{},swingOld{},alpha{};Read(context.actor+0x42c,&swingNow);Read(context.actor+0x478,&swingOld);Read((uintptr_t)ctx+0xb0,&alpha);alpha=std::clamp(alpha,0.f,1.f);
+ const uint64_t useOf=Virtual(context,context.actor,VT_ACTOR(0x498));const int using_=useOf?reinterpret_cast<int(*)(uint64_t)>(useOf)(context.actor):0;float swingNow{},swingOld{},alpha{};Read(context.actor+F_ACTOR(0x42c),&swingNow);Read(context.actor+F_ACTOR(0x478),&swingOld);Read((uintptr_t)ctx+0xb0,&alpha);alpha=std::clamp(alpha,0.f,1.f);
  char name[64]{};int slot=-1;uint64_t item=0;const bool holding=HeldName(context,name,sizeof(name),&slot,&item);const bool sword=holding&&EndsWith(name,"_sword");
  // Block Hit (main hand): 100 ms rise and fall, smoothed blend between the game pose and Java's blocking pose.
  if(hand==0){static double last=0;static float progress=0;const float dt=last?(float)((now-last)/100):0;last=now;
   if(!blockHit||using_>0)progress=0;else{const bool active=holding&&(allItems||sword)&&(always||((GetAsyncKeyState(VK_RBUTTON)&0x8000)&&shared.playing));progress=std::clamp(progress+(active?dt:-dt),0.f,1.f);}
-  if(blockHit&&progress>0){float newer{},older{};Read((uintptr_t)self+0x18c,&newer);Read((uintptr_t)self+0x190,&older);const float h=1-(older+(newer-older)*alpha);float delta=swingNow-swingOld;if(delta<0)delta+=1;const float s=std::clamp(swingOld+alpha*delta,0.f,1.f),root=std::sqrt(s),pi=3.14159265f;
+  if(blockHit&&progress>0){float newer{},older{};uintptr_t heights=(uintptr_t)self+0x18c,storage{};
+   if(V70(0,1))heights=Storage(context.registry,0x4fa1c0adu,&storage)&&InStorage(storage,context.entity,0x150,&heights)?heights+0x144:0;   // 1.26.70: player component
+   if(heights){Read(heights,&newer);Read(heights+4,&older);}const float h=1-(older+(newer-older)*alpha);float delta=swingNow-swingOld;if(delta<0)delta+=1;const float s=std::clamp(swingOld+alpha*delta,0.f,1.f),root=std::sqrt(s),pi=3.14159265f;
    const Mat4 swing=Translation(-.4f*std::sin(root*pi),.2f*std::sin(2*root*pi),-.2f*std::sin(s*pi))*FirstPerson(h,s);Mat4 swingInverse{};
    if(Inverse(swing,&swingInverse)){const Mat4 base=swingInverse*local,pose=animation==2?Translation(-.04f,.13f,0)*FirstPerson(h/2.5f,0):FirstPerson(h,0),block=Translation(-.5f,.2f,0)*Rotation(30,0,1,0)*Rotation(-80,1,0,0)*Rotation(60,0,1,0);
     Mat4 goal=pose*base*block;for(int i=0;i<12;++i)goal.m[i]*=blockScale;const float t=(3-2*progress)*progress*progress;target=under*(t>=1?goal:Blend(local,goal,t));changed=true;}}}
@@ -132,13 +138,13 @@ using AttachableFunction=void(*)(void*,void*,uint32_t*,void*,void*);inline Attac
 inline bool ArmorHidden(void* stack,uint32_t* slotPointer,void* actor){
  auto& shared=Hand();if(!shared.noArmor)return false;uint32_t slot{};if(!Read((uintptr_t)slotPointer,&slot)||slot>3||!shared.armorSlot[slot])return false;
  if(shared.armorTarget){Context context{};const bool self=Local(&context)&&(uint64_t)actor==context.actor;if((shared.armorTarget==1)!=self)return false;}
- char name[64]{};const uint64_t item=ItemOf((uint64_t)stack);if(!item||!Text(item+0xd8,name,sizeof(name)))return false;
+ char name[64]{};const uint64_t item=ItemOf((uint64_t)stack);if(!item||!Text(item+F_ITEM(0xd8),name,sizeof(name)))return false;
  return EndsWith(name,"_helmet")||EndsWith(name,"_cap")||EndsWith(name,"_chestplate")||EndsWith(name,"_tunic")||EndsWith(name,"_leggings")||EndsWith(name,"_boots");
 }
 inline void AttachableDetour(void* a,void* stack,uint32_t* slot,void* d,void* actor){if(ArmorHidden(stack,slot,actor))return;attachableOriginal(a,stack,slot,d,actor);}
 
 // ---- Block Outline: drawn with the game's Tessellator (camera-facing quad ribbons, then flushed)
-struct HashedName{uint64_t hash;std::string text;uint64_t last;};
+struct HashedName{uint64_t hash;std::string text;uint64_t last;uint64_t last70;};   // 1.26.70: `last` is the text kind (0 = std::string), the game's last-match pointer follows
 // The game's HashedString is 64-bit FNV-1 (multiply THEN xor), not FNV-1a (name_tag -> 0x9d4d4085a61f9885,
 // name_tag_depth_tested -> 0xc2fad6537c4a4e6d). FNV-1a looks up an unusable material and nothing gets drawn.
 inline uint64_t HashedStringHash(const std::string& text){uint64_t hash=0xcbf29ce484222325ull;for(unsigned char byte:text)hash=(hash*0x100000001b3ull)^byte;return hash;}
@@ -169,12 +175,12 @@ inline void PenFlush(const Pen& pen,uint64_t ctx,uint64_t* material){
 }
 inline bool PenOpen(const Context& context,uint64_t ctx,Pen* pen){uint64_t top{};pen->context=&context;if(!Read(ctx+0xb0,&pen->tess)||!pen->tess||!Read(ctx+0x18,&pen->camera)||!pen->camera||!StackLevel(pen->camera,0,&top)||!Floats(top,pen->view.m,16)||!Floats(pen->camera+0xc0,pen->back.m,16)||!Read(pen->camera+0x138,&pen->nearPlane))return false;pen->nearPlane=std::max(.001f,pen->nearPlane);return true;}
 inline void OutlineWork(void* renderer,void* holder,const int* position){
- auto& shared=Hand();Context context{};if(!Local(&context))return;uint64_t ctx{};float camera[3];if(!Read((uintptr_t)holder+0x28,&ctx)||!ctx||!Floats((uintptr_t)renderer+0x658,camera,3))return;Pen pen{};if(!PenOpen(context,ctx,&pen))return;
+ auto& shared=Hand();Context context{};if(!Local(&context))return;uint64_t ctx{};float camera[3];if(!Read((uintptr_t)holder+0x28,&ctx)||!ctx||!Floats((uintptr_t)renderer+F_LEVELRENDERERPLAYER(0x658),camera,3))return;Pen pen{};if(!PenOpen(context,ctx,&pen))return;
  uint64_t* material=Material(context,shared.visibleOnly);if(!material)return;float lo[3],hi[3];for(int i=0;i<3;++i){lo[i]=position[i]-camera[i];hi[i]=lo[i]+1;}
  auto corner=[&](int index,const float* low,const float* high,float* out){static const int pick[8][3]={{0,0,0},{1,0,0},{1,0,1},{0,0,1},{0,1,0},{1,1,0},{1,1,1},{0,1,1}};for(int i=0;i<3;++i)out[i]=pick[index][i]?high[i]:low[i];};
  static const int faces[6][4]={{0,1,2,3},{4,5,6,7},{0,1,5,4},{3,2,6,7},{0,3,7,4},{1,2,6,5}};   // bottom, top, north (z-), south (z+), west (x-), east (x+)
  if(shared.overlay){float low[3],high[3];for(int i=0;i<3;++i){low[i]=lo[i]-.002f;high[i]=hi[i]+.002f;}int only=-1;bool draw=true;
-  if(shared.faceOnly){draw=false;uint64_t level{},hit{};int32_t kind{},face{},at[3]{};if(Read(context.actor+0x200,&level)&&level){const uint64_t get=Virtual(context,level,0xa78);if(get&&CallGetter(get,level,&hit)&&hit&&Read(hit+0x18,&kind)&&kind==0&&Read(hit+0x1c,&face)&&Read(hit+0x20,&at[0])&&Read(hit+0x24,&at[1])&&Read(hit+0x28,&at[2])&&at[0]==position[0]&&at[1]==position[1]&&at[2]==position[2]&&face>=0&&face<6){only=face;draw=true;}}}
+  if(shared.faceOnly){draw=false;uint64_t level{},hit{};int32_t kind{},face{},at[3]{};if(Read(context.actor+F_ACTOR(0x200),&level)&&level){const uint64_t get=Virtual(context,level,VT_LEVEL(0xa78));if(get&&CallGetter(get,level,&hit)&&hit&&Read(hit+0x18,&kind)&&kind==0&&Read(hit+0x1c,&face)&&((face&=(int32_t)V70(~0u,0xff)),true)&&Read(hit+0x20,&at[0])&&Read(hit+0x24,&at[1])&&Read(hit+0x28,&at[2])&&at[0]==position[0]&&at[1]==position[1]&&at[2]==position[2]&&face>=0&&face<6){only=face;draw=true;}}}
   if(draw){PenBegin(pen,only>=0?8:0x30);for(int f=0;f<6;++f){if(only>=0&&f!=only)continue;float quad[4][3];for(int i=0;i<4;++i)corner(faces[f][i],low,high,quad[i]);PenQuad(pen,shared.overlayColor,quad);}PenFlush(pen,ctx,material);}}
  {const float centre[3]={(lo[0]+hi[0])/2,(lo[1]+hi[1])/2,(lo[2]+hi[2])/2},pad=std::max(.001f,std::sqrt(centre[0]*centre[0]+centre[1]*centre[1]+centre[2]*centre[2])*shared.thickness*.001f);float low[3],high[3];for(int i=0;i<3;++i){low[i]=lo[i]-pad;high[i]=hi[i]+pad;}
   static const int edges[12][2]={{0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},{0,4},{1,5},{2,6},{3,7}};PenBegin(pen,0x60);for(auto& edge:edges){float a[3],b[3];corner(edge[0],low,high,a);corner(edge[1],low,high,b);PenSegment(pen,a,b,shared.thickness,shared.outlineColor);}PenFlush(pen,ctx,material);}
@@ -202,7 +208,7 @@ inline int InstallOutlineHook(void(*log)(const char*)){static int state=0;if(sta
 inline int PatchOwnNametag(bool on,void(*log)(const char*)){
  static bool applied=false;if(on==applied)return 1;uintptr_t base{};uint32_t size{};if(!Supported(&base,&size))return -1;uint8_t* at=(uint8_t*)(base+Rva(0x5397e23));const uint8_t before[10]={0x48,0x8b,0x1e,0x48,0x3b,0x9d,0xb8,0x00,0x00,0x00};
  if(!CodeIs(base+Rva(0x5397e19),before,10)){if(log)log("Third Person Nametags: unexpected code before the patch site, nothing written");return -1;}
- uint8_t now[2]{};if(!Read((uintptr_t)at,&now[0])||!Read((uintptr_t)at+1,&now[1]))return -1;const uint8_t jump[2]={0x74,0xdb},nops[2]={0x90,0x90};if(memcmp(now,on?jump:nops,2)){if(log)log("Third Person Nametags: unexpected bytes at the patch site, nothing written");return -1;}
+ uint8_t now[2]{};if(!Read((uintptr_t)at,&now[0])||!Read((uintptr_t)at+1,&now[1]))return -1;const uint8_t jump[2]={0x74,(uint8_t)V70(0xdb,0xda)},nops[2]={0x90,0x90};if(memcmp(now,on?jump:nops,2)){if(log)log("Third Person Nametags: unexpected bytes at the patch site, nothing written");return -1;}   // 1.26.70: the loop register is r12, the jump is one byte longer
  DWORD old{};if(!VirtualProtect(at,2,PAGE_EXECUTE_READWRITE,&old))return -1;memcpy(at,on?nops:jump,2);VirtualProtect(at,2,old,&old);FlushInstructionCache(GetCurrentProcess(),at,2);applied=on;if(log)log(on?"Third Person Nametags: patch applied":"Third Person Nametags: original bytes restored");return 1;
 }
 }

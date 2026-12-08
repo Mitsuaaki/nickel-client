@@ -1,0 +1,11 @@
+{
+ "comment": "group finder (Base Finder, Schematics, their UI reads). Proofs: reports/port-1.26.70/finder.md.",
+ "code": {
+  "0x5b6f550": "0x3818160",
+  "0x4deffe0": "0x4b4fc80",
+  "0x5353600": "0x5cdb910"
+ },
+ "data": {
+  "0x129c8110": "0x139c9a78"
+ }
+}

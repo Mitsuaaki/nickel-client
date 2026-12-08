@@ -215,9 +215,9 @@ int StorageSet(lua_State* L){Script* s=ScriptOf(L);const std::string key=luaL_ch
 
 // ---------------------------------------------------------------- player / world (reads, render or game thread)
 void PushVector(lua_State* L,const float v[3]){lua_pushvector(L,v[0],v[1],v[2]);}
-bool LocalEye(float eye[3]){game::Player p{};if(!game::ReadPlayer(&p))return false;eye[0]=p.position[0];eye[1]=p.position[1];eye[2]=p.position[2];return true;}   // player position is at eye height (state +0x240)
-bool LocalRotation(float* yaw,float* pitch){game::Context c{};uint64_t rot{};if(!game::Local(&c)||!game::Read(c.actor+0x250,&rot)||!rot)return false;return game::Read(rot,pitch)&&game::Read(rot+4,yaw);}
-bool EntityPosition(uint64_t id,float out[3]){game::Context c{};uintptr_t actor{};uint64_t state{};return game::Local(&c)&&game::ActorByRuntimeId(c.registry,id,&actor)&&game::Read(actor+0x240,&state)&&state&&game::Floats(state,out,3);}
+bool LocalEye(float eye[3]){game::Player p{};if(!game::ReadPlayer(&p))return false;eye[0]=p.position[0];eye[1]=p.position[1];eye[2]=p.position[2];return true;}   // player position is at eye height (state +0x240, +0x248 in 1.26.70)
+bool LocalRotation(float* yaw,float* pitch){game::Context c{};uint64_t rot{};if(!game::Local(&c)||!game::Read(c.actor+F_ACTOR(0x250),&rot)||!rot)return false;return game::Read(rot,pitch)&&game::Read(rot+4,yaw);}
+bool EntityPosition(uint64_t id,float out[3]){game::Context c{};uintptr_t actor{};uint64_t state{};return game::Local(&c)&&game::ActorByRuntimeId(c.registry,id,&actor)&&game::Read(actor+F_ACTOR(0x240),&state)&&state&&game::Floats(state,out,3);}
 int PlayerInWorld(lua_State* L){game::Context c{};lua_pushboolean(L,game::Local(&c));return 1;}
 int PlayerPosition(lua_State* L){game::Context c{};uintptr_t off{};float eye[3],drop=1.62f;if(!LocalEye(eye)){lua_pushnil(L);return 1;}if(game::Local(&c)&&game::Element(c.registry,c.entity,"OffsetsComponent",0x44,&off))game::Floats(off,&drop,1);eye[1]-=drop;PushVector(L,eye);return 1;}
 int PlayerEye(lua_State* L){float eye[3];if(!LocalEye(eye)){lua_pushnil(L);return 1;}PushVector(L,eye);return 1;}
@@ -234,11 +234,11 @@ int PlayerFlags(lua_State* L,int bit){game::DebugInfo d{};lua_pushboolean(L,game
 int PlayerSneaking(lua_State* L){return PlayerFlags(L,1);}
 int PlayerSprinting(lua_State* L){return PlayerFlags(L,3);}
 int PlayerGameMode(lua_State* L){game::DebugInfo d{};static const char* n[]={"Survival","Creative","Adventure","Spectator"};const bool ok=game::ReadDebug(&d,false);lua_pushstring(L,ok&&d.gameMode>=0&&d.gameMode<4?n[d.gameMode]:ok&&d.gameMode==5?"Default":"Undefined");return 1;}
-int PlayerFall(lua_State* L){game::Context c{};uintptr_t storage{},element{};float fall=0;if(game::Local(&c)&&game::Storage(c.registry,0xce6b34f6u,&storage)&&game::InStorage(storage,c.entity,4,&element))game::Read(element,&fall);lua_pushnumber(L,fall);return 1;}
+int PlayerFall(lua_State* L){game::Context c{};uintptr_t storage{},element{};float fall=0;if(game::Local(&c)&&game::Storage(c.registry,0xce6b34f6u,&storage)&&game::InStorage(storage,c.entity,8,&element))game::Read(element,&fall);lua_pushnumber(L,fall);return 1;}
 int PlayerHas(lua_State* L,uint32_t component){game::Context c{};uintptr_t storage{};uint32_t packed{};lua_pushboolean(L,game::Local(&c)&&game::Storage(c.registry,component,&storage)&&game::Packed(storage,c.entity,&packed));return 1;}
 int PlayerInWater(lua_State* L){return PlayerHas(L,0x78e89f39u);}
 int PlayerInLava(lua_State* L){return PlayerHas(L,game::Fnv("InLavaFlagComponent"));}
-int PlayerSlot(lua_State* L){game::Context c{};uint64_t inv{};int32_t slot=0;if(game::Local(&c)&&game::Read(c.actor+0x5e0,&inv)&&inv)game::Read(inv+0x10,&slot);lua_pushnumber(L,slot+1);return 1;}
+int PlayerSlot(lua_State* L){game::Context c{};uint64_t inv{};int32_t slot=0;if(game::Local(&c)&&game::Read(c.actor+F_ACTOR(0x5e0),&inv)&&inv)game::Read(inv+0x10,&slot);lua_pushnumber(L,slot+1);return 1;}
 // Player writes: requested here, applied during the tick (game thread).
 struct ScriptWrites{std::mutex guard;bool velocity=false,add=false,jump=false,swing=false,teleport=false;int slot=-1;float v[3]{},a[3]{},t[3]{};};ScriptWrites scriptWrites;
 // Requests made outside a world are dropped (docs/scripting.md); so are requests still pending when the client level changes.
@@ -261,13 +261,13 @@ int ReadScriptEntities(ScriptEntity* out,int capacity,float radius,bool playersO
  game::Context c{};uintptr_t owners{},positions{};float origin[3];if(!game::Local(&c)||!game::Storage(c.registry,game::Fnv("ActorOwnerComponent"),&owners)||!LocalEye(origin))return 0;
  uint64_t begin{},end{};if(!game::Read(owners+0x20,&begin)||!game::Read(owners+0x28,&end)||end<begin||(end-begin)%4||(end-begin)>4*65536)return 0;int n=0;
  for(uint64_t at=begin;at<end&&n<capacity;at+=4){uint32_t entity{};uintptr_t slot{},element{};uint64_t actor{},state{},box{};if(!game::Read(at,&entity))break;if(entity>=0xfffc0000u)continue;
-  if(!game::InStorage(owners,entity,8,&slot)||!game::Read(slot,&actor)||!actor||!game::Read(actor+0x240,&state)||!state)continue;ScriptEntity e{};if(!game::Floats(state,e.pos,3))continue;game::Floats(state+0x18,e.vel,3);
+  if(!game::InStorage(owners,entity,8,&slot)||!game::Read(slot,&actor)||!actor||!game::Read(actor+F_ACTOR(0x240),&state)||!state)continue;ScriptEntity e{};if(!game::Floats(state,e.pos,3))continue;game::Floats(state+0x18,e.vel,3);
   const float dx=e.pos[0]-origin[0],dy=e.pos[1]-origin[1],dz=e.pos[2]-origin[2];if(radius>0&&dx*dx+dy*dy+dz*dz>radius*radius)continue;
   e.player=game::Has(c.registry,entity,"PlayerComponent");if(playersOnly&&!e.player)continue;e.local=entity==c.entity;
   if(!game::Element(c.registry,entity,"RuntimeIDComponent",8,&element)||!game::Read(element,&e.id))continue;
-  if(e.player){if(!game::Text(actor+0xbe8,e.name,sizeof(e.name)))e.name[0]=0;}else game::EntityName(c,actor,e.name,sizeof(e.name));
-  float mx{};e.health=-1;game::Attribute(c.registry,entity,6,&e.health,&mx);int32_t type{};if(game::Element(c.registry,entity,"ActorTypeComponent",4,&element)&&game::Read(element,&type))e.type=type;
-  memcpy(e.eye,e.pos,12);float b[6],drop=0;if(game::Read(actor+0x248,&box)&&box&&game::Floats(box,b,6)){e.box=true;if(game::Element(c.registry,entity,"OffsetsComponent",0x44,&element))game::Floats(element,&drop,1);
+  if(e.player){if(!game::Text(actor+F_ACTOR(0xbe8),e.name,sizeof(e.name)))e.name[0]=0;}else game::EntityName(c,actor,e.name,sizeof(e.name));
+  float mx{};e.health=-1;game::Attribute(c.registry,entity,game::V70(6u,7u),&e.health,&mx);int32_t type{};if(game::Element(c.registry,entity,"ActorTypeComponent",4,&element)&&game::Read(element,&type))e.type=type;
+  memcpy(e.eye,e.pos,12);float b[6],drop=0;if(game::Read(actor+F_ACTOR(0x248),&box)&&box&&game::Floats(box,b,6)){e.box=true;if(game::Element(c.registry,entity,"OffsetsComponent",0x44,&element))game::Floats(element,&drop,1);
    const float hx=(b[3]-b[0])/2,hz=(b[5]-b[2])/2,low=e.pos[1]-drop;e.lo[0]=e.pos[0]-hx;e.lo[1]=low;e.lo[2]=e.pos[2]-hz;e.hi[0]=e.pos[0]+hx;e.hi[1]=low+(b[4]-b[1]);e.hi[2]=e.pos[2]+hz;e.pos[1]=low;}
   out[n++]=e;}
  return n;}
@@ -492,7 +492,7 @@ void ScriptsTickWork(){
  bool velocity=false,add=false,jump=false,swing=false,teleport=false;int slot=-1;float v0[3]{},a0[3]{},t0[3]{};
  {std::lock_guard<std::mutex> lock(scriptWrites.guard);velocity=scriptWrites.velocity;add=scriptWrites.add;jump=scriptWrites.jump;swing=scriptWrites.swing;teleport=scriptWrites.teleport;slot=scriptWrites.slot;memcpy(v0,scriptWrites.v,12);memcpy(a0,scriptWrites.a,12);memcpy(t0,scriptWrites.t,12);
   scriptWrites.velocity=scriptWrites.add=scriptWrites.jump=scriptWrites.swing=scriptWrites.teleport=false;scriptWrites.slot=-1;}
- {static uint64_t lastLevel=0;uint64_t level{};if(!local||!game::Read(c.actor+0x200,&level)||level!=lastLevel){lastLevel=local?level:0;velocity=add=jump=swing=teleport=false;slot=-1;}}   // made in another world or outside one: dropped
+ {static uint64_t lastLevel=0;uint64_t level{};if(!local||!game::Read(c.actor+F_ACTOR(0x200),&level)||level!=lastLevel){lastLevel=local?level:0;velocity=add=jump=swing=teleport=false;slot=-1;}}   // made in another world or outside one: dropped
  auto finite=[](const float* v){return std::isfinite(v[0])&&std::isfinite(v[1])&&std::isfinite(v[2]);};if(!finite(v0))velocity=false;if(!finite(a0))add=false;
  // hotbar switch as the action queue does it; an empty slot is not selected: SendMobEquipment needs an item, and the
  // server would keep the old one while the client shows the new slot
@@ -502,7 +502,7 @@ void ScriptsTickWork(){
  // feet position turned into the eye-level position the movement state holds. Servers may refuse long moves.
  if(local&&teleport&&finite(t0)){float lift=1.62f;uintptr_t off{};if(game::Element(c.registry,c.entity,"OffsetsComponent",0x44,&off))game::Floats(off,&lift,1);
   if(std::isfinite(lift)&&lift>=0.f&&lift<8.f){const float dest[3]={t0[0],t0[1]+lift,t0[2]};game::LookTpMove(c.actor,dest);}}
- uint64_t state{};if(local&&game::Read(c.actor+0x240,&state)&&state){float* v=reinterpret_cast<float*>(state+0x18);   // velocity: movement state +0x18 (see ReadPlayer in game_read.hpp)
+ uint64_t state{};if(local&&game::Read(c.actor+F_ACTOR(0x240),&state)&&state){float* v=reinterpret_cast<float*>(state+0x18);   // velocity: movement state +0x18 (see ReadPlayer in game_read.hpp)
   if(velocity)memcpy(v,v0,12);if(add)for(int i=0;i<3;++i)v[i]+=a0[i];if(jump)v[1]=std::max(v[1],.42f);}
  Fire(ScriptEvent::Tick);}
 void ScriptsTick(){static volatile long stopped_=0;if(!game::FeatureStopped(&stopped_))__try{ScriptsTickWork();}__except(game::FeatureFault("ScriptsTick",&stopped_,GetExceptionInformation())){game::FeatureFlush();}}

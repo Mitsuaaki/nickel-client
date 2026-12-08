@@ -1,0 +1,5 @@
+{
+ "comment": "group moved (game_movement_d.hpp: Knockback Desync, Auto Jump Reset, Look TP, Auto MLG). The file holds no game address of its own (createPacket, the send and receive paths are in the net fragment). Proofs: reports/port-1.26.70/moved.md.",
+ "code": {},
+ "data": {}
+}

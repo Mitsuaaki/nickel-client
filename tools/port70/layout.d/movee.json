@@ -1,0 +1,8 @@
+{"classes": {
+ "BlockSource": {"note": "group movee. Nothing new: +0x28 / +0xb0 / +0x148 / +0x198 from combatb / utility2 / playerbc, lowest y +0x3a from utility2 / finder. Re-read live on the player's region (vtable 0x1045f510): +0x28 = 0x3fc4930, +0xb8 = 0x3fce540, +0x150 = 0x3fc36e0, +0x1a0 = 0x3fd0cb0, the functions those reports matched; +0x3a = -64",
+                 "points": [["0x3a", "0x3a"]], "slots": [["0x28", "0x28"], ["0xb0", "0xb8"], ["0x148", "0x150"], ["0x198", "0x1a0"]]},
+ "Item": {"note": "group movee. 0xf101e80 / 0x103dd390: max damage leaf `movzx eax,word [rcx+0x150]` at +0x120 is `movzx eax,word [rcx+0x160]` at +0x118; +0x98 (is food: calls its own slot +0xc8, `setne al`) identical on the same slot",
+          "points": [], "slots": [["0x98", "0x98"], ["0x120", "0x118"]]},
+ "GameMode": {"note": "group movee. The derived class used outside creative (reference vtable 0xf1a9f20, 1.26.70 0x104479e0, seen live at actor+0xae0): +0x08 is the same 12-instruction wrapper (`cmp byte [rcx+0xc8],1`, else jump to the base start), +0x18 / +0x20 are the base functions, +0x48 is 0x37702f0 -> 0x3a7ba20 (234 / 234 instructions, one vtable offset of another object differs)",
+              "points": [], "slots": [["0x8", "0x8"], ["0x18", "0x18"], ["0x20", "0x20"], ["0x48", "0x48"]]}
+}}
