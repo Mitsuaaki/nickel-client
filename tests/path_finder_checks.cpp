@@ -120,6 +120,8 @@ int main(){
   check(!PfHopRun(run(8,99),s,east+30.f),"not while facing 30 degrees off the run");
   {PfSelf off=s;off.pos[2]=1.f;check(!PfHopRun(run(8,99),off,east),"not half a block off its line");}
   {auto path=run(8,99);path[2].nbrk=1;check(!PfHopRun(path,s,east),"not into a step that breaks a block");}
-  {auto path=run(8,99);path[0].to.y=1;check(!PfHopRun(path,s,east),"not on a step up");}}
+  {auto path=run(8,99);path[0].to.y=1;check(!PfHopRun(path,s,east),"not on a step up");}
+  {PfSelf air=s;air.pos[0]=1.5f;air.pos[1]=1.2f;const auto path=run(8,99);check(PfReachedStep(path[0],air),"a walk step is reached in the air at jump height");
+   air.pos[1]=2.f;check(!PfReachedStep(path[0],air),"but not 2 blocks above it");}}
 
  std::printf("%s\n",failed?"path finder checks FAILED":"path finder checks passed");return failed?1:0;}

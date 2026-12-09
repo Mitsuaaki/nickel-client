@@ -606,12 +606,13 @@ inline bool PfPickup(PfExec& e,const PfSelf& s,PfOut& out){
 inline void PfCentre(const PfP& q,float* o){o[0]=q.x+.5f;o[1]=(float)q.y;o[2]=q.z+.5f;}
 // Step reached (the next four are checked): pillar on the ground at the target height, climbs / swims within 0.6 and above
 // (below) target - 0.1 (+ 0.1), falls within 0.6 and level (in the air only on a climbable), walks within 0.35 and level
-// (in the air only for walks and diagonals).
+// (in the air only for walks and diagonals, there up to 1.3 above: a sprint jump passes its steps at jump height, and a
+// step left behind unreached turned the steering backwards in mid-air).
 inline bool PfReachedStep(const PfStep& st,const PfSelf& s){
  float to[3];PfCentre(st.to,to);const float dist=std::sqrt((to[2]-s.pos[2])*(to[2]-s.pos[2])+(to[0]-s.pos[0])*(to[0]-s.pos[0]));const float ty=(float)st.to.y;const uint8_t t=st.type;
  if((uint8_t)(t-4)<9){switch(t){case 7:return s.onGround&&ty-0.1f<=s.pos[1];case 8:case 10:return dist<0.6f&&ty-0.1f<=s.pos[1];case 9:case 11:case 12:return dist<0.6f&&s.pos[1]<=ty+0.1f;default:break;}
   if(0.6f<=dist)return false;const float dy=std::fabs(s.pos[1]-ty);if(!s.onGround&&dy<0.6f&&!s.inWater)return s.climb;return dy<0.6f;}
- const bool ok=s.onGround||s.inWater||s.climb;if(0.35f<=dist)return false;const float dy=std::fabs(s.pos[1]-ty);if(0.6f<=dy)return false;return ok?true:t<2;}
+ const bool ok=s.onGround||s.inWater||s.climb;if(0.35f<=dist)return false;const float dy=s.pos[1]-ty;if(ok||t>=2)return ok&&std::fabs(dy)<0.6f;return -0.6f<dy&&dy<1.3f;}
 inline size_t PfReachedCount(const std::vector<PfStep>& path,const PfSelf& s){size_t n=0;const size_t end=std::min<size_t>(path.size(),4);for(size_t i=0;i<end;++i)if(PfReachedStep(path[i],s))n=i+1;return n;}
 // Parkour take-off passed: progress along the step direction from the start centre >= 0.55.
 inline bool PfPastTakeoff(const PfStep& st,const PfSelf& s){const float fx=(float)(st.to.x-st.from.x),fz=(float)(st.to.z-st.from.z),len=std::sqrt(fx*fx+fz*fz);if(len<0.001f)return false;
