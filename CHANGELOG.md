@@ -9,6 +9,23 @@ Nickel's change history comes from its commits and, once published, its releases
 Write a short imperative commit or PR title describing the resulting behavior; release notes are written from that
 record. Do not add a handwritten entry here for each change.
 
+## 2.0.0-beta
+
+### Added
+
+- Minecraft 1.26.70 is supported, next to 1.26.62, 1.26.63 and 1.26.65.
+- The in-game menu and the launcher are available in 12 languages (English, French, German, Spanish, Italian,
+  Portuguese, Polish, Russian, Turkish, Arabic, Chinese, Japanese): pick yours with the flag at the bottom left.
+
+### Changed
+
+- The launcher shows the supported game versions as a range, 1.26.60 - 1.26.70.
+
+### Known limits on Minecraft 1.26.70
+
+- Chams, Walls, Outline ESP, Hand Chams and the Block ESP styles colour one at a time: with several switched on, the
+  first one is drawn.
+
 ## 1.5.0-beta
 
 ### Added

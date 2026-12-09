@@ -42,8 +42,7 @@ The launcher updates itself: **Settings → Check for updates** downloads the ne
 it. Updates are signed and checked before they replace the launcher. Module settings, configs, scripts and schematics
 stay in `%APPDATA%\Nickel`; the launcher's own options are kept in a `data` folder next to `Nickel.exe`.
 
-Nickel targets Minecraft: Bedrock Edition **1.26.62**, **1.26.63**, **1.26.65** and **1.26.70** (Pack Switcher is not
-available in 1.26.70 yet; any other copy of 1.26.60 or later is adapted to
+Nickel targets Minecraft: Bedrock Edition **1.26.62**, **1.26.63**, **1.26.65** and **1.26.70** (any other copy of 1.26.60 or later is adapted to
 automatically) for Windows 10 and 11 (x64). No Mojang
 assets are shipped. The [documentation](https://nickelclient.com/docs/) covers every screen and module.
 
