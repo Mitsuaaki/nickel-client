@@ -23,6 +23,10 @@ manifest's size and SHA-256. Downloads come over HTTPS from nickelclient.com or 
    sign the artifact you publish, never a rebuild). Mark it as the latest release and not as a pre-release: launchers
    read `releases/latest/download/`, which skips pre-releases. Then download the three published assets and run
    `verify` on them.
+   Also upload `build/Release/Nickel.Overlay.dll` from the same build, for people who load the client themselves
+   (Proton or Wine on Linux, untested). It is the file embedded in `Nickel.exe`: its SHA-256 is the name of the
+   `data/runtime/<sha256>` folder the launcher extracts it to; write it in the release notes. Launchers ignore this
+   asset and the signed manifest does not cover it.
 5. Copy the same three files to the website's data volume (`/data`), then write `{"tag":"v1.0.1-beta"}` to
    `/data/release.json` for launchers older than 1.0.1, which still read `/api/release`.
 
