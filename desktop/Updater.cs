@@ -106,7 +106,8 @@ public static class Updater
     catch (Exception error) { last = error; }
    }
    if (!ok) throw new InvalidOperationException("The update could not be downloaded or does not match the signed release. Nothing was installed." + (last != null ? $" ({last.Message})" : ""));
-   ReleaseTrust.SwapVerified(download, current, release.Manifest);
+   try { ReleaseTrust.SwapVerified(download, current, release.Manifest); }
+   catch (UnauthorizedAccessException) { throw new InvalidOperationException("Windows or your antivirus blocked the update. Close every Nickel window and try again, or download the new Nickel.exe from nickelclient.com."); }
   }
   finally { try { if (File.Exists(download)) File.Delete(download); } catch { } }
   if (start) Restart();
@@ -153,7 +154,7 @@ public static class Updater
   try
   {
    var path = Environment.ProcessPath; if (path == null) return;
-   if (File.Exists(path + ".old")) File.Delete(path + ".old");
+   foreach (var old in Directory.EnumerateFiles(Path.GetDirectoryName(path)!, Path.GetFileName(path) + "*.old")) try { File.Delete(old); } catch { }   // one still running stays for the next start
    foreach (var stale in Directory.EnumerateFiles(Path.GetDirectoryName(path)!, ".Nickel-update-*.exe"))
     if (DateTime.UtcNow - File.GetLastWriteTimeUtc(stale) > TimeSpan.FromHours(1)) File.Delete(stale);
   }

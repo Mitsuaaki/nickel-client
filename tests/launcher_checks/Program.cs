@@ -116,6 +116,22 @@ Check("hash: a truncated hash is refused", () => !ReleaseTrust.HashMatches(SHA25
 // ---- the launcher's own self-tests (also run by "Nickel.exe --self-test")
 Check("ReleaseTrust.SelfTest passes", () => Report(ReleaseTrust.SelfTest()));
 Check("GameBuilds.SelfTest passes", () => Report(GameBuilds.SelfTest()));
+// a second launcher still running from Nickel.exe.old: Windows refuses to delete it ("Access to the path ... is denied"), the update renames it aside
+Check("update swap: an .old that is still running is renamed aside, the swap goes on", () =>
+{
+ var dir = Path.Combine(Path.GetTempPath(), $"nickel-busy-{Guid.NewGuid():N}"); Directory.CreateDirectory(dir);
+ var current = Path.Combine(dir, "Nickel.exe"); var download = Path.Combine(dir, "download.exe"); var old = current + ".old";
+ File.Copy(Path.Combine(Environment.SystemDirectory, "waitfor.exe"), old);
+ using var running = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(old, $"nickel-{Guid.NewGuid():N} /t 60") { UseShellExecute = false, CreateNoWindow = true })!;
+ try
+ {
+  var good = new byte[5 * 1024 * 1024]; Random.Shared.NextBytes(good); File.WriteAllBytes(download, good); File.WriteAllText(current, "launcher");
+  try { File.Delete(old); return false; } catch (UnauthorizedAccessException) { }
+  ReleaseTrust.SwapVerified(download, current, new ReleaseManifest("Nickel", "beta", "1.0.1-beta", "v1.0.1-beta", "Nickel.exe", good.Length, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(good))));
+  return File.ReadAllBytes(current).AsSpan().SequenceEqual(good) && File.ReadAllText(old) == "launcher" && Directory.GetFiles(dir, "Nickel.exe.*.old").Length == 1;
+ }
+ finally { try { running.Kill(); running.WaitForExit(5000); Directory.Delete(dir, true); } catch { } }
+});
 
 // ---- validated game builds
 Check("game builds: SupportedVersions is \"1.26.60 - 1.26.70\"", () => GameBuilds.SupportedVersions == "1.26.60 - 1.26.70");

@@ -91,7 +91,8 @@ nPyPtAPFFv7Bbrw0skygiWqt6xC0HMHVzYyFtKyPC7rek9TwENLS46xh3A==
   if (hold.Length != manifest.Size || !HashMatches(SHA256.HashData(hold), manifest))
    throw new InvalidOperationException("The downloaded file does not match the signed release. Nothing was installed.");
   var old = current + ".old";
-  if (File.Exists(old)) File.Delete(old);
+  // an .old that still runs (a second launcher is open) cannot be deleted, only renamed; Updater.Cleanup deletes it at a later start
+  if (File.Exists(old)) try { File.Delete(old); } catch (Exception busy) when (busy is IOException or UnauthorizedAccessException) { File.Move(old, $"{current}.{Guid.NewGuid():N}.old"); }
   File.Move(current, old);   // Windows allows renaming a running EXE
   try { File.Move(download, current); }
   catch (Exception swap)
