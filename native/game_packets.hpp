@@ -30,7 +30,11 @@ inline bool ReceivePacket(const Context& c,GamePacket* p){const uint64_t get=Vir
  const uint64_t handle=Virtual0(c,dispatcher,8);if(!handle)return false;reinterpret_cast<void(*)(uint64_t,uint64_t,uint64_t,GamePacket*)>(handle)(dispatcher,connection,callback,p);return true;}
 inline std::string& PacketText(uint64_t at){return *reinterpret_cast<std::string*>(at);}
 struct OptionalText{std::string text;bool has=false;};
-inline void ClientMessage(const Context& c,const std::string& text){std::string line=text;OptionalText none{};reinterpret_cast<void(*)(uint64_t,std::string*,OptionalText*)>(c.base+Rva(0x6da9820))(c.actor,&line,&none);}
+// Every chat line of the client: a bold grey arrow, then the text in orange. Grey and reset codes inside the text become
+// orange too; other colours stay as highlights.
+inline std::string ClientLine(std::string text){for(size_t i=0;i+2<text.size();++i)if((uint8_t)text[i]==0xc2&&(uint8_t)text[i+1]==0xa7){if(text[i+2]=='7')text[i+2]='6';else if(text[i+2]=='r'){text.insert(i+3,"Â§""6");i+=3;}}
+ return "Â§lÂ§""7Â»Â§r Â§""6"+text;}
+inline void ClientMessage(const Context& c,const std::string& text){std::string line=ClientLine(text);OptionalText none{};reinterpret_cast<void(*)(uint64_t,std::string*,OptionalText*)>(c.base+Rva(0x6da9820))(c.actor,&line,&none);}
 inline bool SendChat(const Context& c,const std::string& message){
  uintptr_t user{};if(!Element(c.registry,c.entity,"UserEntityIdentifierComponent",0x250,&user))return false;   // 0x250-byte element, xuid at +0xd0
  GamePacket p=CreatePacket(c,9);if(!p.object)return false;

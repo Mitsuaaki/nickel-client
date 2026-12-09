@@ -5,7 +5,8 @@
 // - a goal behind a long wall is found through the detour, never reported as proven unreachable;
 // - a sealed goal is proven unreachable (every reachable cell expanded without touching the edge of the known world);
 // - PfGoalProblem refuses goals in unbreakable blocks and in the air, and accepts a goal inside a breakable block;
-// - walk first: the pass without breaking goes around a wall the full search digs through, and is refused when shut in.
+// - walk first: the pass without breaking goes around a wall the full search digs through, and is refused when shut in;
+// - sprint jump (PfHopRun) only on a straight level run of plain steps.
 #include "game_movement_e.hpp"
 #include <cstdio>
 
@@ -109,5 +110,16 @@ int main(){
   TestWorld box;for(int x=-2;x<=2;++x)for(int z=-2;z<=2;++z)for(int y=0;y<=3;++y)if(std::abs(x)==2||std::abs(z)==2||y==3)box.Set({x,y,z},Stone(0.5f));
   PfSearch shut=Run(box,Block({10,0,0}),{0,0,0},false);
   check(!PfWalkAccept(shut),"shut in, the walk pass is refused and the full search takes over");}
+
+ {  // 7. sprint jump: only on a straight level run of plain steps with 6 blocks left, on the line and facing along it
+  auto run=[](int steps,int turnAt){std::vector<PfStep> path;PfP at{0,0,0};for(int i=0;i<steps;++i){PfStep st;st.from=at;at=i>=turnAt?PfP{at.x,at.y,at.z+1}:PfP{at.x+1,at.y,at.z};st.to=at;path.push_back(st);}return path;};
+  PfSelf s;s.pos[0]=0.5f;s.pos[1]=0.f;s.pos[2]=0.5f;const float east=PfYawFromTo(0.f,0.f,1.f,0.f);
+  check(PfHopRun(run(8,99),s,east),"a straight run of 8 blocks is sprint jumped");
+  check(!PfHopRun(run(4,99),s,east),"a run of 4 blocks is not");
+  check(!PfHopRun(run(8,3),s,east),"a turn 3 blocks ahead is not jumped into");
+  check(!PfHopRun(run(8,99),s,east+30.f),"not while facing 30 degrees off the run");
+  {PfSelf off=s;off.pos[2]=1.f;check(!PfHopRun(run(8,99),off,east),"not half a block off its line");}
+  {auto path=run(8,99);path[2].nbrk=1;check(!PfHopRun(path,s,east),"not into a step that breaks a block");}
+  {auto path=run(8,99);path[0].to.y=1;check(!PfHopRun(path,s,east),"not on a step up");}}
 
  std::printf("%s\n",failed?"path finder checks FAILED":"path finder checks passed");return failed?1:0;}

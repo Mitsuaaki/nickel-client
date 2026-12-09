@@ -28,6 +28,7 @@
 // touching an unloaded chunk or the Cache Radius proves the goal unreachable. The search runs in slices on the tick
 // thread (4 ms while a path is walked, 10 ms while standing) up to Search Time. Walk first: every goal but Tunnel and Mine
 // targets is first searched without breaking or placing (40 % of Search Time); see PfWalkFirst.
+// Sprinting on a straight level run of 6 blocks or more jumps (PfHopRun).
 // Execution (per tick): steps already reached (the next four are checked) are dropped; a finished complete path is
 // "arrived". A step first breaks its listed cells (face chosen by view direction and free neighbours, aim within 12 deg,
 // start / continue destroy through the game mode, 600 tick limit, best hotbar tool; Save Tools keeps tools with more than
@@ -636,6 +637,15 @@ inline float PfSimApproach(const MsSim& base,PfExec in,const float* target,float
 // Parkour take-off: one simulated tick with the current input (jump released); jump when the player would leave the ground.
 inline bool PfSimLeaves(const MsSim& base,PfExec in){MsSim sim=base;in.jump=false;MsInput rec;PfSimInput(rec,in,sim.state,false);MsOutput out;MsTick(sim.env,out,sim.state,rec);
  return !MsOutGround(out)&&!MsOutFailed(out);}
+// Sprint jump (faster than sprinting): the path goes on straight and level for at least 6 blocks of plain walk / diagonal
+// steps (nothing to break, place or open), the player is within 0.3 of that line and faces along it within 10 degrees.
+// The 6 blocks leave room to land (a jump covers about 4.3) and slow down before a turn, a drop or the goal.
+inline bool PfHopRun(const std::vector<PfStep>& path,const PfSelf& s,float yaw){
+ const PfStep& a=path[0];const int dx=a.to.x-a.from.x,dz=a.to.z-a.from.z;if(a.type>1||a.from.y!=a.to.y||(!dx&&!dz))return false;size_t n=1;
+ for(;n<path.size();++n){const PfStep& b=path[n];if(b.type>1||b.to.y!=a.to.y||b.to.x-b.from.x!=dx||b.to.z-b.from.z!=dz||b.nbrk||b.hasPlace||b.hasDoor)break;}
+ const float len=std::sqrt((float)(dx*dx+dz*dz)),ux=dx/len,uz=dz/len,ex=path[n-1].to.x+.5f-s.pos[0],ez=path[n-1].to.z+.5f-s.pos[2];
+ if(ex*ux+ez*uz<6.f||0.3f<std::fabs(ex*uz-ez*ux))return false;
+ const float rad=yaw*0.017453292f;return 0.985f<std::cos(rad)*uz-std::sin(rad)*ux;}   // forward of a yaw is (-sin, cos)
 inline void PfSteer(PfController& k,const PfSelf& s,const PfConfig& cfg,PfOut& out){
  PfExec& e=k.exec;const std::vector<PfStep>& path=k.path;const PfStep& st=path[0];const float px=s.pos[0],py=s.pos[1],pz=s.pos[2];
  float to0[3];PfCentre(st.to,to0);const float d0=std::sqrt((to0[2]-pz)*(to0[2]-pz)+(to0[0]-px)*(to0[0]-px));float tgt[3]={to0[0],to0[1],to0[2]};size_t n=1;
@@ -663,6 +673,7 @@ inline void PfSteer(PfController& k,const PfSelf& s,const PfConfig& cfg,PfOut& o
     const float floorY=std::min(to0[1],(float)st.from.y)-(st.type==5?1.f:0.f);e.sprint=sprint;PfExec withJump=e;withJump.jump=true;
     const float a=simOk?PfSimApproach(sim,withJump,to0,floorY,14):3.4028234663852886e+38f,b=simOk?PfSimApproach(sim,e,to0,floorY,14):3.4028234663852886e+38f;
     e.jump=a+0.05f<b||(d0<1.1f&&0.6f<to0[1]-py);}
+   else if(sprint&&sim.state.m[0x1d6]==1)e.jump=PfHopRun(path,s,yaw);
    break;}
  e.sprint=sprint;
  // jump on the ground (not on a climbable, not in water) goes through the jump hook; otherwise the jump key is held
@@ -1295,7 +1306,8 @@ inline void PfTickWork(){
  PfOut out;
  if(k.proc==kPfNone){PfExecClear(k.exec,&s);k.state=0;PfPublish(k,s,cfg);PfRotate(cfg,out);return;}
  PfAvoidUpdate(k,s,cfg);
- bool paused=k.userPaused;if(sh.keyPause.load()){if(ActionMs(sh.keyNs.load())>1500.0)sh.keyPause=false;else paused=true;}
+ bool paused=k.userPaused||k.wasDead;   // dead: nothing to search from, and failing there would end the goal
+ if(sh.keyPause.load()){if(ActionMs(sh.keyNs.load())>1500.0)sh.keyPause=false;else paused=true;}
  if(paused){PfExecClear(k.exec,&s);k.state=4;PfPublish(k,s,cfg);PfRotate(cfg,out);return;}
  if(k.search)PfSearchTick(k,s,cfg);
  k.exec.minDurability=cfg.saveTools?10:0;
