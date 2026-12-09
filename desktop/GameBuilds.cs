@@ -88,8 +88,8 @@ public static class GameBuilds
   ]),
  ];
 
- /// <summary>The validated game versions for display, for example "1.26.62 / 1.26.63 / 1.26.65 / 1.26.70".</summary>
- public static string SupportedVersions => string.Join(" / ", Validated.Select(b => $"{b.Major}.{b.Minor}.{b.Build}").Distinct());
+ /// <summary>The supported range for display, "1.26.60 - 1.26.70": from the first version Adaptable() to the newest validated one.</summary>
+ public static string SupportedVersions => "1.26.60 - " + Validated.Select(b => new Version(b.Major, b.Minor, b.Build)).Max();
 
  /// <summary>True for the file name of the game's executable (any folder).</summary>
  // NICKEL_TEST_PROCESS=1 accepts a renamed copy of the game (in-game tests beside the user's own game); the overlay reads the same variable.
@@ -150,7 +150,7 @@ public static class GameBuilds
   var version = $"{info.FileMajorPart}.{info.FileMinorPart}.{info.FileBuildPart}.{info.FilePrivatePart}";
   var validated = VersionValidated(info.FileMajorPart, info.FileMinorPart, info.FileBuildPart, builds);
   if (!validated && !Adaptable(info.FileMajorPart, info.FileMinorPart, info.FileBuildPart))
-   return $"Nickel supports Minecraft 1.26.60 and later (tested: {SupportedVersions}); this game is {version}.";
+   return $"Nickel supports Minecraft {SupportedVersions}; this game is {version}.";
   var sameVersion = builds.Where(b => b.Major == info.FileMajorPart && b.Minor == info.FileMinorPart && b.Build == info.FileBuildPart).ToArray();
   using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
   build = Identify(file, sameVersion, out var reason);
