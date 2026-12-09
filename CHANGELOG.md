@@ -9,6 +9,14 @@ Nickel's change history comes from its commits and, once published, its releases
 Write a short imperative commit or PR title describing the resulting behavior; release notes are written from that
 record. Do not add a handwritten entry here for each change.
 
+## 2.6.2-beta
+
+### Fixed
+
+- Launcher: updating no longer fails with "Access to the path ... is denied" when another Nickel launcher is still open.
+  This fix works for the updates that come after this one; if this update is refused, close every Nickel window and
+  try again, or download Nickel.exe again from nickelclient.com.
+
 ## 2.6.1-beta
 
 ### Added
