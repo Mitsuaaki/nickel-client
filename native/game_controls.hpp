@@ -22,8 +22,10 @@ inline void PlaceControl(uint64_t control,float x,float y,int depth){
 }
 // 0: let the game draw; 1: skip drawing (Hide)
 inline int ControlWork(void* control){
- {auto& all=Controls();bool active=false;for(int i=0;i<6;++i)active=active||all.slots[i].enabled||all.slots[i].moved;if(!active)return 0;}   // nothing enabled and nothing left to put back: skip the name read (racy flag reads are harmless)
- char name[32]{};if(!control||!Text((uintptr_t)control+0x20,name,sizeof(name)))return 0;auto& shared=Controls();int index=-1;for(int i=0;i<6;++i)if(!strcmp(name,shared.slots[i].name))index=i;if(index<0)return 0;if(index==5)shared.cursorTick=GetTickCount64();   // native crosshair: time of the last render (used by Custom Crosshair)
+ {auto& all=Controls();bool active=hotbarSeen.wanted;for(int i=0;i<6;++i)active=active||all.slots[i].enabled||all.slots[i].moved;if(!active)return 0;}   // nothing enabled and nothing left to put back: skip the name read (racy flag reads are harmless)
+ char name[32]{};if(!control||!Text((uintptr_t)control+0x20,name,sizeof(name)))return 0;
+ if(hotbarSeen.wanted&&(!strcmp(name,"desktop_hotbar")||!strcmp(name,"pocket_hotbar"))){memcpy(&hotbarSeen.x,(void*)((uintptr_t)control+0x10),8);memcpy(&hotbarSeen.w,(void*)((uintptr_t)control+0x48),8);hotbarSeen.tick=GetTickCount64();return 0;}   // Armor HUD, Hotbar mode (hud_screen.json: hotbar_chooser)
+ auto& shared=Controls();int index=-1;for(int i=0;i<6;++i)if(!strcmp(name,shared.slots[i].name))index=i;if(index<0)return 0;if(index==5)shared.cursorTick=GetTickCount64();   // native crosshair: time of the last render (used by Custom Crosshair)
  AcquireSRWLockShared(&shared.lock);const ControlSlot slot=shared.slots[index];ReleaseSRWLockShared(&shared.lock);const uint64_t self=(uint64_t)control;
  if(!slot.enabled){
   if(slot.moved){uint64_t parent=*(uint64_t*)(self+0x88);float base[2]={0,0},offset[2];if(parent)memcpy(base,(void*)(parent+0x10),8);memcpy(offset,(void*)(self+0x40),8);PlaceControl(self,base[0]+offset[0],base[1]+offset[1],0);

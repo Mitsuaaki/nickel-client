@@ -1203,7 +1203,7 @@
   "How fast the gradient moves",
   "Background color",
   "Shows armor and durability",
-  "Show armor horizontally or vertically",
+  "Show armor in a row, in a column, or in slots next to the hotbar",
   "Show Held Item",
   "Also show the item in your hand",
   "Show Durability",
@@ -1726,7 +1726,10 @@
   "Keeps mining the blocks you started, even when you look away",
   "How many blocks to mine at once",
   "Stop mining a block further than this",
-  "Also enlarge end crystals, wind charges and fireballs"
+  "Also enlarge end crystals, wind charges and fireballs",
+  "Hotbar",
+  "Totem Count",
+  "Show the totems you carry above the hotbar"
  ],
  "menu": [
   "Rotations: rotation manager attached (GameUpdate, LevelTick, screen, camera, PlayerAuthInput)",

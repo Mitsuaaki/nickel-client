@@ -17,8 +17,13 @@
 #include <string>
 
 namespace game {
-struct ArmorRequest{bool enabled,vertical,held,durability;float x,y,scale;};
-struct ArmorResult{int count;char text[5][16];};
+struct ArmorRequest{bool enabled,vertical,held,durability,hotbar,totems;float x,y,scale;};
+// Hotbar mode (slots left of the game's hotbar): unit = pixels per UI unit (0: nothing drawn), slotX / slotY = top-left
+// of each 16-unit icon in pixels, wear = share of the durability used (-1: no bar), totems = how many are carried (-1: off).
+struct ArmorResult{int count;char text[5][16];float unit,slotX[5],slotY[5],wear[5],totemX,totemY;int totems;};
+// Where the game last drew its hotbar, in UI units: written by ControlWork (game_controls.hpp), read by ArmorWork, both on
+// the game's render thread.
+struct HotbarSeen{float x,y,w,h;uint64_t tick;bool wanted;};inline HotbarSeen hotbarSeen{};
 struct ArmorShared{SRWLOCK lock=SRWLOCK_INIT;ArmorRequest request{};ArmorResult result{};volatile long fault=0;volatile long frames=0;};
 inline ArmorShared& Armor(){static ArmorShared* shared=new ArmorShared;return *shared;}
 using ScreenFunction=void(*)(void*,void*);inline ScreenFunction screenOriginal=nullptr;
@@ -78,24 +83,39 @@ inline void ScreenPublish(const char* name){uint64_t words[4]{};std::memcpy(word
 inline bool ScreenSnapshot(char out[32]){for(int tries=0;tries<8;++tries){const uint32_t before=screenSeq.load(std::memory_order_acquire);if(before&1)continue;uint64_t words[4];for(int i=0;i<4;++i)words[i]=screenPublished[i].load(std::memory_order_relaxed);
   std::atomic_thread_fence(std::memory_order_acquire);if(screenSeq.load(std::memory_order_relaxed)!=before)continue;std::memcpy(out,words,32);out[31]=0;return out[0]!=0;}
  out[0]=0;return false;}
+inline int Carried(const Context&,const char*,uint64_t*);inline uint64_t DisplayStack(const Context&,const char*);inline void UiImage(const Context&,void*,const char*,float,float,float,float,float);   // defined below
+// Hotbar mode, in UI units scaled by k = hotbar height / 22: a slot is 20 x 22 between two 1-unit caps, drawn with the
+// resource pack's own hotbar images; its icon is 16 x 16 at +2, +3; groups are 6 apart. The worn armour comes first, then
+// the off-hand item, then the hotbar; the totem icon sits 33 above the hotbar, clear of the hearts and of the XP level.
 inline void ArmorWork(void* view,void* ui){
- auto& shared=Armor();AcquireSRWLockShared(&shared.lock);const ArmorRequest request=shared.request;ReleaseSRWLockShared(&shared.lock);if(!request.enabled)return;
+ auto& shared=Armor();AcquireSRWLockShared(&shared.lock);const ArmorRequest request=shared.request;ReleaseSRWLockShared(&shared.lock);hotbarSeen.wanted=request.enabled&&request.hotbar;if(!request.enabled)return;
  (void)view;if(strcmp(currentScreen,"hud_screen"))return;
- ArmorResult result{};uint64_t stacks[5]{};Context context{};
+ ArmorResult result{};result.totems=-1;uint64_t stacks[5]{},totem=0;bool off=false;Context context{};
  if(Local(&context)){uintptr_t registry{},storage{},equipment{};uint32_t entity{};uint64_t hand{},armor{};
   if(ActorEntity(context.actor,&registry,&entity)&&Storage(registry,0xb06141a9u,&storage)&&InStorage(storage,entity,0x10,&equipment)&&Read(equipment,&hand)&&Read(equipment+8,&armor)){   // ActorEquipmentComponent: hand container, armour container
-   if(request.held&&hand)if(const uint64_t get=Virtual(context,hand,0x38)){const uint64_t stack=reinterpret_cast<uint64_t(*)(uint64_t,int)>(get)(hand,0);if(ValidStack(stack))stacks[result.count++]=stack;}
+   if(request.held&&!request.hotbar&&hand)if(const uint64_t get=Virtual(context,hand,0x38)){const uint64_t stack=reinterpret_cast<uint64_t(*)(uint64_t,int)>(get)(hand,0);if(ValidStack(stack))stacks[result.count++]=stack;}
    if(armor){const uint64_t get=Virtual(context,armor,0x38),size=Virtual(context,armor,0xa0);if(get&&size){const int slots=reinterpret_cast<int(*)(uint64_t)>(size)(armor);
-     for(int i=0;i<slots&&i<4&&result.count<5;++i){const uint64_t stack=reinterpret_cast<uint64_t(*)(uint64_t,int)>(get)(armor,i);if(ValidStack(stack))stacks[result.count++]=stack;}}}}}
- if(request.durability)for(int i=0;i<result.count;++i){const uint64_t item=ItemOf(stacks[i]),top=Virtual(context,item,VT_ITEM(0x120));if(!top)continue;const int maximum=reinterpret_cast<short(*)(uint64_t)>(top)(item);if(maximum<=0)continue;
-  uint64_t data{};const int damage=Read(stacks[i]+0x10,&data)&&data?NbtInt(data,"Damage"):0;wsprintfA(result.text[i],"%d",maximum-damage>0?maximum-damage:0);}
- AcquireSRWLockExclusive(&shared.lock);shared.result=result;ReleaseSRWLockExclusive(&shared.lock);InterlockedIncrement(&shared.frames);if(!result.count)return;
+     for(int i=0;i<slots&&i<4&&result.count<5;++i){const uint64_t stack=reinterpret_cast<uint64_t(*)(uint64_t,int)>(get)(armor,i);if(ValidStack(stack))stacks[result.count++]=stack;}}}
+   if(request.hotbar&&hand){const uint64_t get=Virtual(context,hand,0x38),size=Virtual(context,hand,0xa0);if(get&&size&&reinterpret_cast<int(*)(uint64_t)>(size)(hand)>1){const uint64_t stack=reinterpret_cast<uint64_t(*)(uint64_t,int)>(get)(hand,1);if(ValidStack(stack)){stacks[result.count++]=stack;off=true;}}}}
+  if(request.hotbar&&request.totems){result.totems=Carried(context,"totem_of_undying",&totem);if(!totem)totem=DisplayStack(context,"totem_of_undying");}}
+ for(int i=0;i<result.count;++i){result.wear[i]=-1;if(!request.durability)continue;const uint64_t item=ItemOf(stacks[i]),top=Virtual(context,item,VT_ITEM(0x120));if(!top)continue;const int maximum=reinterpret_cast<short(*)(uint64_t)>(top)(item);if(maximum<=0)continue;
+  uint64_t data{};const int damage=Read(stacks[i]+0x10,&data)&&data?NbtInt(data,"Damage"):0;wsprintfA(result.text[i],"%d",maximum-damage>0?maximum-damage:0);if(damage>0)result.wear[i]=damage<maximum?damage/(float)maximum:1.f;}
  // Pixel -> game UI unit ratio: *(client+0x668) + 0x40: [0],[1] size in pixels, [4],[5] size in UI units
- uint64_t gui{},game{},first{},second{},third{},screenContext{},clientOfUi{};float size[6];if(!Read(context.client+F_CLIENT(0x668),&gui)||!gui||!Floats(gui+0x40,size,6)||!(size[0]>0)||!(size[1]>0)||!(size[4]>0)||!(size[5]>0))return;
+ uint64_t gui{},game{},first{},second{},third{},screenContext{},clientOfUi{};float size[6]{};const bool sized=context.client&&Read(context.client+F_CLIENT(0x668),&gui)&&gui&&Floats(gui+0x40,size,6)&&size[0]>0&&size[1]>0&&size[4]>0&&size[5]>0;
+ const float ratioX=sized?size[4]/size[0]:1,ratioY=sized?size[5]/size[1]:1,s=request.scale;const int pieces=off?result.count-1:result.count;float k=1,top=0,strip[2]{},iconX[5]{},totemX=0,totemY=0;
+ if(request.hotbar){bool shown=sized;float hx=(size[4]-182)/2,hy=size[5]-22,hw=182,hh=22;   // never seen: where the classic hotbar sits
+  if(hotbarSeen.tick){shown=shown&&GetTickCount64()-hotbarSeen.tick<1000;hx=hotbarSeen.x;hy=hotbarSeen.y;if(hotbarSeen.w>=91&&hotbarSeen.h>=11){hw=hotbarSeen.w;hh=hotbarSeen.h;}}   // not drawn for a second: the game hides it (spectator)
+  if(!shown){result=ArmorResult{};totem=0;}
+  else{k=hh/22;top=hy;float x=hx;if(off){x-=28*k;strip[1]=x;iconX[result.count-1]=x+3*k;}if(pieces){x-=(8+20*pieces)*k;strip[0]=x;for(int i=0;i<pieces;++i)iconX[i]=x+(3+20*i)*k;}
+   totemX=hx+hw/2-8*k;totemY=hy-33*k;result.unit=k/ratioX;result.totemX=totemX/ratioX;result.totemY=totemY/ratioY;for(int i=0;i<result.count;++i){result.slotX[i]=iconX[i]/ratioX;result.slotY[i]=(top+3*k)/ratioY;}}}
+ AcquireSRWLockExclusive(&shared.lock);shared.result=result;ReleaseSRWLockExclusive(&shared.lock);InterlockedIncrement(&shared.frames);if(!sized||(!result.count&&!totem))return;
  if(!Read(context.base+Rva(0x128c0f90),&game)||!Read(game+V70(8,0x18),&first)||!Read(first+0x20,&second)||!Read(second+0x48,&third)||!third||!Read((uintptr_t)ui+0x10,&screenContext)||!screenContext||!Read((uintptr_t)ui+8,&clientOfUi)||!clientOfUi)return;
- const float ratioX=size[4]/size[0],ratioY=size[5]/size[1],s=request.scale;alignas(16) uint8_t ctx[0x300];memset(ctx,0,sizeof(ctx));
+ if(request.hotbar)for(int group=0;group<2;++group){const int slots=group?off:pieces;if(!slots)continue;const float x=strip[group];UiImage(context,ui,"textures/ui/hotbar_start_cap",x,top,k,22*k,.65f);
+  for(int i=0;i<slots;++i)UiImage(context,ui,"textures/ui/hotbar_0",x+(1+20*i)*k,top,20*k,22*k,1.f);UiImage(context,ui,"textures/ui/hotbar_end_cap",x+(1+20*slots)*k,top,k,22*k,.65f);}
+ alignas(16) uint8_t ctx[0x300];memset(ctx,0,sizeof(ctx));
  reinterpret_cast<void*(*)(uint8_t*,uint64_t,uint64_t,uint64_t)>(context.base+Rva(0x57e2560))(ctx,screenContext,clientOfUi,third);
- for(int i=0;i<result.count;++i)RenderIcon(context,ui,ctx,context.actor,stacks[i],(request.x+5*s+(request.vertical?0:i*22*s))*ratioX,(request.y+5*s+(request.vertical?i*22*s:0))*ratioY,s*20*ratioX*.0625f,1.f);
+ if(request.hotbar){for(int i=0;i<result.count;++i)RenderIcon(context,ui,ctx,context.actor,stacks[i],iconX[i],top+3*k,k,1.f);if(totem)RenderIcon(context,ui,ctx,context.actor,totem,totemX,totemY,k,result.totems>0?1.f:.5f);}
+ else for(int i=0;i<result.count;++i)RenderIcon(context,ui,ctx,context.actor,stacks[i],(request.x+5*s+(request.vertical?0:i*22*s))*ratioX,(request.y+5*s+(request.vertical?i*22*s:0))*ratioY,s*20*ratioX*.0625f,1.f);
  reinterpret_cast<void(*)(uint8_t*)>(context.base+Rva(0x57e29e0))(ctx);
 }
 inline void ArmorGuarded(void* view,void* ui){__try{ArmorWork(view,ui);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Armor().fault,1);}}
@@ -182,6 +202,28 @@ inline uint64_t Fnv64(const std::string& text){uint64_t hash=0xcbf29ce484222325u
 inline void DropShared(const Context& context,uint64_t control){
  if(!control||InterlockedDecrement((volatile long*)(control+8)))return;uint64_t table{},destroy{},drop{};if(!Read(control,&table)||!Read(table,&destroy)||!Read(table+8,&drop)||!InCode(context,destroy)||!InCode(context,drop))return;
  reinterpret_cast<void(*)(uint64_t)>(destroy)(control);if(!InterlockedDecrement((volatile long*)(control+0xc)))reinterpret_cast<void(*)(uint64_t)>(drop)(control);
+}
+// One resource-pack image drawn by the game, position and size in UI units (the calls IconWork documents above).
+// shortcut: IconWork keeps its own copy of these calls, to leave Effect Display untouched; merge them when one changes.
+inline void UiImage(const Context& context,void* ui,const char* path,float x,float y,float w,float h,float alpha){
+ struct Location{uint32_t system;uint32_t pad;std::string path;uint64_t hash,full;};struct Hashed{uint64_t hash;std::string text;uint64_t last;uint64_t last70;};static_assert(sizeof(Location)==0x38&&sizeof(Hashed)==0x38,"layout");
+ const uint64_t self=(uint64_t)ui,getTexture=Virtual(context,self,0x100),drawImage=Virtual(context,self,0x40),flushImages=Virtual(context,self,0x50);if(!getTexture||!drawImage||!flushImages)return;
+ static Hashed* material=nullptr;if(!material){material=new Hashed{};material->text="ui_textured_and_glcolor_sprite";material->hash=Fnv64(material->text);}
+ Location location{};location.path=path;location.hash=Fnv64(location.path);location.full=(0xcbf29ce484222325ull*0x100000001b3ull)^location.hash;uint64_t texture[4]{};
+ reinterpret_cast<void*(*)(uint64_t,uint64_t*,Location*,int)>(getTexture)(self,texture,&location,0);
+ if(texture[0]){const float position[2]={x,y},extent[2]={w,h},zero[2]={0,0},one[2]={1,1},tint[4]={1,1,1,alpha};
+  reinterpret_cast<void(*)(uint64_t,uint64_t,const float*,const float*,const float*,const float*,uint8_t)>(drawImage)(self,texture[0],position,extent,zero,one,0);
+  reinterpret_cast<void(*)(uint64_t,const float*,float,Hashed*)>(flushImages)(self,tint,1.f,material);}
+ DropShared(context,texture[1]);DropShared(context,texture[3]);
+}
+// How many of one item (name without its namespace) the player carries, inventory and off hand; *first = a stack of it.
+inline int Carried(const Context& context,const char* bare,uint64_t* first){
+ int total=0;auto tally=[&](uint64_t stack){uint8_t quantity{};char name[64]{};if(!ValidStack(stack)||!Read(stack+0x22,&quantity)||!quantity||!Text(ItemOf(stack)+0xd8,name,sizeof(name))||strcmp(Bare(name),bare))return;if(!*first)*first=stack;total+=quantity;};
+ uint64_t supplies{},inventory{};if(Read(context.actor+F_ACTOR(0x5e0),&supplies)&&supplies&&Read(supplies+0xb8,&inventory)&&inventory){const uint64_t get=Virtual(context,inventory,0x38),size=Virtual(context,inventory,0xa0);
+  if(get&&size){const int slots=reinterpret_cast<int(*)(uint64_t)>(size)(inventory);for(int i=0;i<slots&&i<128;++i)tally(reinterpret_cast<uint64_t(*)(uint64_t,int)>(get)(inventory,i));}}
+ uintptr_t registry{},storage{},equipment{};uint32_t entity{};uint64_t hand{};if(ActorEntity(context.actor,&registry,&entity)&&Storage(registry,0xb06141a9u,&storage)&&InStorage(storage,entity,0x10,&equipment)&&Read(equipment,&hand)&&hand){
+  const uint64_t get=Virtual(context,hand,0x38),size=Virtual(context,hand,0xa0);if(get&&size&&reinterpret_cast<int(*)(uint64_t)>(size)(hand)>1)tally(reinterpret_cast<uint64_t(*)(uint64_t,int)>(get)(hand,1));}
+ return total;
 }
 inline void IconWork(void* ui){
  static const char* files[31]={"","speed_effect","slowness_effect","haste_effect","mining_fatigue_effect","strength_effect","","","jump_boost_effect","nausea_effect","regeneration_effect","resistance_effect","fire_resistance_effect","water_breathing_effect","invisibility_effect","blindness_effect","night_vision_effect","hunger_effect","weakness_effect","poison_effect","wither_effect","health_boost_effect","absorption_effect","","levitation_effect","poison_effect","conduit_power_effect","slow_falling_effect","bad_omen_effect","village_hero_effect","darkness_effect"};

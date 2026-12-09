@@ -11326,7 +11326,7 @@ window.NICKEL_CATALOG = {
     {
      "id": "mode",
      "name": "Mode",
-     "description": "Show armor horizontally or vertically",
+     "description": "Show armor in a row, in a column, or in slots next to the hotbar",
      "kind": "enum",
      "minimum": 0,
      "maximum": 1,
@@ -11335,7 +11335,8 @@ window.NICKEL_CATALOG = {
      "text": "Horizontal",
      "options": [
       "Horizontal",
-      "Vertical"
+      "Vertical",
+      "Hotbar"
      ],
      "unit": "",
      "dependsOn": -1,
@@ -11354,9 +11355,9 @@ window.NICKEL_CATALOG = {
      "text": "",
      "options": [],
      "unit": "",
-     "dependsOn": -1,
-     "dependsEqual": true,
-     "dependsValue": 0
+     "dependsOn": 0,
+     "dependsEqual": false,
+     "dependsValue": 2
     },
     {
      "id": "show_durability",
@@ -11437,6 +11438,22 @@ window.NICKEL_CATALOG = {
      "dependsOn": 5,
      "dependsEqual": true,
      "dependsValue": 1
+    },
+    {
+     "id": "totem_count",
+     "name": "Totem Count",
+     "description": "Show the totems you carry above the hotbar",
+     "kind": "bool",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 1,
+     "number": 1,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": 0,
+     "dependsEqual": true,
+     "dependsValue": 2
     }
    ]
   },

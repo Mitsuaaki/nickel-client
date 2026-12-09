@@ -14,7 +14,11 @@
   "Keeps mining the blocks you started, even when you look away": "Sigue minando los bloques que empezaste, aunque mires a otro lado",
   "How many blocks to mine at once": "Cuántos bloques minar a la vez",
   "Stop mining a block further than this": "Deja de minar un bloque más lejano que esto",
-  "Also enlarge end crystals, wind charges and fireballs": "También agranda los cristales del End, las cargas de viento y las bolas de fuego"
+  "Also enlarge end crystals, wind charges and fireballs": "También agranda los cristales del End, las cargas de viento y las bolas de fuego",
+  "Show armor in a row, in a column, or in slots next to the hotbar": "Muestra la armadura en fila, en columna o en casillas junto a la barra rápida",
+  "Hotbar": "Barra rápida",
+  "Totem Count": "Contador de tótems",
+  "Show the totems you carry above the hotbar": "Muestra los tótems que llevas encima de la barra rápida"
  },
  "fr": {
   "theme": "thème",
@@ -30,7 +34,11 @@
   "Keeps mining the blocks you started, even when you look away": "Continue de miner les blocs commencés, même si vous regardez ailleurs",
   "How many blocks to mine at once": "Nombre de blocs minés en même temps",
   "Stop mining a block further than this": "Arrête de miner un bloc plus éloigné que ça",
-  "Also enlarge end crystals, wind charges and fireballs": "Agrandit aussi les cristaux de l'End, les charges de vent et les boules de feu"
+  "Also enlarge end crystals, wind charges and fireballs": "Agrandit aussi les cristaux de l'End, les charges de vent et les boules de feu",
+  "Show armor in a row, in a column, or in slots next to the hotbar": "Affiche l'armure en ligne, en colonne ou dans des cases à côté de la barre d'accès rapide",
+  "Hotbar": "Barre rapide",
+  "Totem Count": "Compteur de totems",
+  "Show the totems you carry above the hotbar": "Affiche les totems que vous portez au-dessus de la barre d'accès rapide"
  },
  "zh": {
   "theme": "主题",
@@ -47,7 +55,11 @@
   "Keeps mining the blocks you started, even when you look away": "即使移开视线也继续挖掘已开始的方块",
   "How many blocks to mine at once": "同时挖掘的方块数量",
   "Stop mining a block further than this": "超过此距离的方块停止挖掘",
-  "Also enlarge end crystals, wind charges and fireballs": "同时放大末影水晶、风弹和火球"
+  "Also enlarge end crystals, wind charges and fireballs": "同时放大末影水晶、风弹和火球",
+  "Show armor in a row, in a column, or in slots next to the hotbar": "将盔甲横向、纵向显示,或显示在快捷栏旁的格子中",
+  "Hotbar": "快捷栏",
+  "Totem Count": "图腾计数",
+  "Show the totems you carry above the hotbar": "在快捷栏上方显示你携带的图腾数量"
  },
  "ja": {
   "theme": "テーマ",
@@ -64,7 +76,11 @@
   "Keeps mining the blocks you started, even when you look away": "視線を外しても掘り始めたブロックを掘り続ける",
   "How many blocks to mine at once": "同時に掘るブロックの数",
   "Stop mining a block further than this": "これより遠いブロックの採掘をやめる",
-  "Also enlarge end crystals, wind charges and fireballs": "エンドクリスタル、ウィンドチャージ、火の玉も大きくする"
+  "Also enlarge end crystals, wind charges and fireballs": "エンドクリスタル、ウィンドチャージ、火の玉も大きくする",
+  "Show armor in a row, in a column, or in slots next to the hotbar": "防具を横並び、縦並び、またはホットバー横のスロットに表示",
+  "Hotbar": "ホットバー",
+  "Totem Count": "トーテム数",
+  "Show the totems you carry above the hotbar": "所持しているトーテムの数をホットバーの上に表示"
  },
  "pt": {
   "theme": "tema",
@@ -81,7 +97,11 @@
   "Keeps mining the blocks you started, even when you look away": "Continua minerando os blocos que você começou, mesmo olhando para outro lado",
   "How many blocks to mine at once": "Quantos blocos minerar ao mesmo tempo",
   "Stop mining a block further than this": "Para de minerar um bloco mais distante que isto",
-  "Also enlarge end crystals, wind charges and fireballs": "Também aumenta os cristais do End, as cargas de vento e as bolas de fogo"
+  "Also enlarge end crystals, wind charges and fireballs": "Também aumenta os cristais do End, as cargas de vento e as bolas de fogo",
+  "Show armor in a row, in a column, or in slots next to the hotbar": "Mostra a armadura em linha, em coluna ou em espaços ao lado da barra rápida",
+  "Hotbar": "Barra rápida",
+  "Totem Count": "Contador de totens",
+  "Show the totems you carry above the hotbar": "Mostra os totens que você carrega acima da barra rápida"
  },
  "it": {
   "theme": "tema",
@@ -98,7 +118,11 @@
   "Keeps mining the blocks you started, even when you look away": "Continua a scavare i blocchi iniziati, anche se guardi altrove",
   "How many blocks to mine at once": "Quanti blocchi scavare contemporaneamente",
   "Stop mining a block further than this": "Smette di scavare un blocco più lontano di così",
-  "Also enlarge end crystals, wind charges and fireballs": "Ingrandisce anche i cristalli dell'End, le cariche di vento e le palle di fuoco"
+  "Also enlarge end crystals, wind charges and fireballs": "Ingrandisce anche i cristalli dell'End, le cariche di vento e le palle di fuoco",
+  "Show armor in a row, in a column, or in slots next to the hotbar": "Mostra l'armatura in riga, in colonna o in slot accanto alla barra rapida",
+  "Hotbar": "Barra rapida",
+  "Totem Count": "Contatore totem",
+  "Show the totems you carry above the hotbar": "Mostra i totem che porti sopra la barra rapida"
  },
  "de": {
   "theme": "Design",
@@ -115,7 +139,11 @@
   "Keeps mining the blocks you started, even when you look away": "Baut angefangene Blöcke weiter ab, auch wenn du wegschaust",
   "How many blocks to mine at once": "Wie viele Blöcke gleichzeitig abgebaut werden",
   "Stop mining a block further than this": "Bricht den Abbau eines weiter entfernten Blocks ab",
-  "Also enlarge end crystals, wind charges and fireballs": "Vergrößert auch Endkristalle, Windkugeln und Feuerbälle"
+  "Also enlarge end crystals, wind charges and fireballs": "Vergrößert auch Endkristalle, Windkugeln und Feuerbälle",
+  "Show armor in a row, in a column, or in slots next to the hotbar": "Zeigt die Rüstung in einer Reihe, in einer Spalte oder in Slots neben der Schnellleiste",
+  "Hotbar": "Schnellleiste",
+  "Totem Count": "Totem-Zähler",
+  "Show the totems you carry above the hotbar": "Zeigt über der Schnellleiste, wie viele Totems du trägst"
  },
  "pl": {
   "theme": "motyw",
@@ -132,7 +160,11 @@
   "Keeps mining the blocks you started, even when you look away": "Dalej kopie zaczęte bloki, nawet gdy patrzysz gdzie indziej",
   "How many blocks to mine at once": "Ile bloków kopać jednocześnie",
   "Stop mining a block further than this": "Przestaje kopać blok położony dalej niż to",
-  "Also enlarge end crystals, wind charges and fireballs": "Powiększa też kryształy Endu, ładunki wiatru i kule ognia"
+  "Also enlarge end crystals, wind charges and fireballs": "Powiększa też kryształy Endu, ładunki wiatru i kule ognia",
+  "Show armor in a row, in a column, or in slots next to the hotbar": "Pokazuje zbroję w rzędzie, w kolumnie lub w slotach obok paska szybkiego wyboru",
+  "Hotbar": "Pasek szybkiego wyboru",
+  "Totem Count": "Licznik totemów",
+  "Show the totems you carry above the hotbar": "Pokazuje noszone totemy nad paskiem szybkiego wyboru"
  },
  "ru": {
   "theme": "тема",
@@ -149,7 +181,11 @@
   "Keeps mining the blocks you started, even when you look away": "Продолжает ломать начатые блоки, даже если вы отвернулись",
   "How many blocks to mine at once": "Сколько блоков ломать одновременно",
   "Stop mining a block further than this": "Перестаёт ломать блок дальше этого расстояния",
-  "Also enlarge end crystals, wind charges and fireballs": "Также увеличивает кристаллы Края, заряды ветра и огненные шары"
+  "Also enlarge end crystals, wind charges and fireballs": "Также увеличивает кристаллы Края, заряды ветра и огненные шары",
+  "Show armor in a row, in a column, or in slots next to the hotbar": "Показывает броню в ряд, в столбец или в слотах рядом с панелью быстрого доступа",
+  "Hotbar": "Панель быстрого доступа",
+  "Totem Count": "Счётчик тотемов",
+  "Show the totems you carry above the hotbar": "Показывает над панелью быстрого доступа, сколько у вас тотемов"
  },
  "tr": {
   "theme": "tema",
@@ -166,7 +202,11 @@
   "Keeps mining the blocks you started, even when you look away": "Başka yere baksanız bile başladığınız blokları kazmaya devam eder",
   "How many blocks to mine at once": "Aynı anda kaç blok kazılacağı",
   "Stop mining a block further than this": "Bundan daha uzaktaki bloğu kazmayı bırakır",
-  "Also enlarge end crystals, wind charges and fireballs": "End kristallerini, rüzgar yüklerini ve ateş toplarını da büyütür"
+  "Also enlarge end crystals, wind charges and fireballs": "End kristallerini, rüzgar yüklerini ve ateş toplarını da büyütür",
+  "Show armor in a row, in a column, or in slots next to the hotbar": "Zırhı satır, sütun veya hızlı erişim çubuğunun yanındaki yuvalarda gösterir",
+  "Hotbar": "Hızlı erişim çubuğu",
+  "Totem Count": "Totem sayacı",
+  "Show the totems you carry above the hotbar": "Taşıdığın totemleri hızlı erişim çubuğunun üstünde gösterir"
  },
  "ar": {
   "theme": "السمة",
@@ -183,6 +223,10 @@
   "Keeps mining the blocks you started, even when you look away": "يواصل تعدين الكتل التي بدأتها حتى لو نظرت بعيدًا",
   "How many blocks to mine at once": "عدد الكتل التي تُعدَّن في وقت واحد",
   "Stop mining a block further than this": "يتوقف عن تعدين كتلة أبعد من هذا",
-  "Also enlarge end crystals, wind charges and fireballs": "يكبّر أيضًا بلورات النهاية وشحنات الرياح وكرات النار"
+  "Also enlarge end crystals, wind charges and fireballs": "يكبّر أيضًا بلورات النهاية وشحنات الرياح وكرات النار",
+  "Show armor in a row, in a column, or in slots next to the hotbar": "يعرض الدرع في صف أو في عمود أو في خانات بجانب شريط الأدوات",
+  "Hotbar": "شريط الأدوات",
+  "Totem Count": "عدّاد الطواطم",
+  "Show the totems you carry above the hotbar": "يعرض الطواطم التي تحملها فوق شريط الأدوات"
  }
 }

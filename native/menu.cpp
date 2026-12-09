@@ -863,8 +863,8 @@ static void Port70Sweep(){
  static const bool allowed=GetEnvironmentVariableA("NICKEL_DEV_MODULES",nullptr,0)!=0;if(!allowed)return;
  static int index=-1;static double next=0;static Module* current=nullptr;const double now=ImGui::GetTime();if(now<next)return;next=now+(index<0?1.0:2.0);
  if(index<0){const std::wstring set=NickelDataFolder()+L"\\port70-set";   // "id" switches a module on, "-id" off (in memory)
-  if(GetFileAttributesW(set.c_str())!=INVALID_FILE_ATTRIBUTES){{std::ifstream in(set);std::string word;while(in>>word){const size_t eq=word.find('='),dot=word.find('.');   // "id.setting=number" writes a setting
-    if(eq!=std::string::npos&&dot<eq){if(Module* m=ModuleById(word.substr(0,dot).c_str()))for(auto& s:m->settings)if(s.id==word.substr(dot+1,eq-dot-1)){s.number=atof(word.c_str()+eq+1);if(WriteLog)WriteLog(("Set: "+word).c_str());}continue;}
+  if(GetFileAttributesW(set.c_str())!=INVALID_FILE_ATTRIBUTES){{std::ifstream in(set);std::string word;while(in>>word){const size_t eq=word.find('='),dot=word.find('.');   // "id.setting=number" (or "=Option" for a list) writes a setting
+    if(eq!=std::string::npos&&dot<eq){if(Module* m=ModuleById(word.substr(0,dot).c_str()))for(auto& s:m->settings)if(s.id==word.substr(dot+1,eq-dot-1)){if(s.kind=="enum")s.text=word.substr(eq+1);else s.number=atof(word.c_str()+eq+1);if(WriteLog)WriteLog(("Set: "+word).c_str());}continue;}
     if(word=="packs!"){game::PackSwitcher().request=1;if(WriteLog)WriteLog("Set: packs!");continue;}   // Pack Switcher: reload from the active packs file, as the pack window's Apply does
     const bool on=word[0]!='-';if(Module* m=ModuleById(word.c_str()+(on?0:1))){m->enabled=on;if(WriteLog)WriteLog(("Set: "+word).c_str());}}}DeleteFileW(set.c_str());}}
  if(index<0){const std::wstring flag=NickelDataFolder()+L"\\port70-sweep";if(GetFileAttributesW(flag.c_str())==INVALID_FILE_ATTRIBUTES)return;DeleteFileW(flag.c_str());index=0;if(WriteLog)WriteLog("Sweep: start");}
@@ -1148,8 +1148,21 @@ void DrawHud(ImTextureID logo){
   if(armorHud&&armorHud->enabled){
    const int hooked=game::InstallScreenHook(WriteLog);static bool told=false;if(shared.fault&&!told){told=true;if(WriteLog)WriteLog("Armor HUD: a fault was caught in the game render path; icons are disabled until the game restarts");}
    static long seen=0;if(!seen&&shared.frames&&WriteLog){seen=shared.frames;WriteLog("Armor HUD: first hud_screen frame handled");}
-   auto mode=Find(*armorHud,"mode");const bool vertical=mode&&mode->text=="Vertical",shadow=Flag(*armorHud,"text_shadow",true);
+   auto mode=Find(*armorHud,"mode");const bool vertical=mode&&mode->text=="Vertical",hotbar=mode&&mode->text=="Hotbar",shadow=Flag(*armorHud,"text_shadow",true);
    AcquireSRWLockShared(&shared.lock);result=shared.result;ReleaseSRWLockShared(&shared.lock);if(hooked!=1||shared.fault)result=game::ArmorResult{};
+   // Hotbar mode: the game draws the slots and the icons left of its own hotbar (game_render.hpp), so there is nothing to
+   // place; this adds what goes over the icons: the vanilla durability bar (13 x 2 black, what is left over its top row,
+   // green to red) and the totem count.
+   if(hotbar){game::InstallControlHook(WriteLog);const bool bars=Flag(*armorHud,"show_durability",true),totems=Flag(*armorHud,"totem_count",true);const float u=result.unit;   // the control hook tells where the hotbar is
+    static int waited=0;static bool said=false;if(!said&&u>0&&WriteLog&&(game::hotbarSeen.y>0||++waited>120)){said=true;char line[160]{};   // racy read of the render thread's floats: a log line only; y is 0 on the first frame, before the game lays the control out
+     snprintf(line,sizeof(line),"Armor HUD: hotbar %s at %.1f, %.1f, %.1f x %.1f UI units, %.2f px per unit",game::hotbarSeen.y>0?"seen":"not seen (classic place assumed)",game::hotbarSeen.x,game::hotbarSeen.y,game::hotbarSeen.w,game::hotbarSeen.h,u);WriteLog(line);}
+    if(!hudEditing&&u>0){
+     if(bars)for(int i=0;i<result.count;++i)if(result.wear[i]>=0){const float left=1-result.wear[i];const ImVec2 at(std::round(result.slotX[i]+2*u),std::round(result.slotY[i]+13*u));
+       d->AddRectFilled(at,ImVec2(at.x+13*u,at.y+2*u),IM_COL32(0,0,0,255));d->AddRectFilled(at,ImVec2(at.x+std::round(13*left)*u,at.y+u),(ImU32)ImColor::HSV(left/3,1,1));}
+     if(totems&&result.totems>=0){char text[12];snprintf(text,sizeof(text),"%d",result.totems);const float size=9*u,w=hudWidth(regular,size,text);const ImVec2 at(result.totemX+17*u-w,result.totemY+8*u);
+      if(shadow)hudText(regular,size,ImVec2(at.x+u,at.y+u),text,IM_COL32(0,0,0,160));hudText(regular,size,at,text,result.totems?IM_COL32(85,255,85,255):IM_COL32(255,85,85,255));}}
+    request={!hudEditing,false,false,bars,true,totems,0,0,1};}
+   else{
    auto& place=Place("armor_hud",10,stack);const float k=place.scale;const int n=result.count;float widest=0;for(int i=0;i<n;++i)widest=std::max(widest,hudWidth(regular,12,result.text[i]));
    const float along=n?n*20+2*(n-1.f):20,cell=widest>0?22.f:20.f,width=!n?30:vertical?widest+cell+10:along+10,height=!n?30:vertical?along+10:cell+(widest>0?12:0)+10;
    place.lo=ImVec2(place.x,place.y);place.hi=ImVec2(place.x+width*k,place.y+height*k);
@@ -1159,7 +1172,7 @@ void DrawHud(ImTextureID logo){
     const ImVec2 at=vertical?ImVec2(place.x+27*k,place.y+5*k+i*22*k+(20*k-12*k)/2):ImVec2(place.x+5*k+i*22*k+(20*k-w)/2,place.y+27*k);
     if(shadow)hudText(regular,12*k,ImVec2(at.x+offset,at.y+offset),result.text[i],ImGui::ColorConvertFloat4ToU32(ImVec4(0,0,0,ink.w*.6275f)));hudText(regular,12*k,at,result.text[i],ImGui::ColorConvertFloat4ToU32(ink));}
    if(n||hudEditing){stack+=height*k+8;drawn.push_back("armor_hud");}
-   request={!hudEditing&&place.x>-10000,vertical,Flag(*armorHud,"show_held_item",true),Flag(*armorHud,"show_durability",true),place.x,place.y,k};
+   request={!hudEditing&&place.x>-10000,vertical,Flag(*armorHud,"show_held_item",true),Flag(*armorHud,"show_durability",true),false,false,place.x,place.y,k};}
   }
   AcquireSRWLockExclusive(&shared.lock);shared.request=request;ReleaseSRWLockExclusive(&shared.lock);}
  // ---- Item Counter: same layout as Armor HUD (20 px icons every 22, padding 5, size 12 count below or to the right,
