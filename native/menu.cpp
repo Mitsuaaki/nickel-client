@@ -1389,15 +1389,18 @@ void DrawHud(ImTextureID logo){
     if(ws&&ws->enabled){ws->enabled=false;Save(*ws);}was=false;}}
   if(useTick){game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;}
   // Scaffold (game_actions.hpp): level tick + action queue; disabling it or an invalid player cancels pending sequences.
-  {static Module* sc=ModuleById("scaffold");static bool was=false;auto& s=game::Scaffold();const bool on=sc&&sc->enabled;{std::lock_guard<std::mutex> lock(s.guard);s.enabled=on;
+  {static Module* sc=ModuleById("scaffold");static Module* cl=ModuleById("clutch");static int was=0;auto& s=game::Scaffold();const bool on=sc&&sc->enabled,clutch=cl&&cl->enabled;const int state=on?2:clutch?1:0;{std::lock_guard<std::mutex> lock(s.guard);s.enabled=on;s.clutch=clutch;   // Clutch: Scaffold's placement, only while falling off (game_actions.hpp)
+    if(clutch){auto x=Find(*cl,"fall_distance");s.clutchDrop=x?(int)x->number:3;s.clutchGhost=Flag(*cl,"ghost_place",true);}
     if(on){auto n=[&](const char* id,int d){auto x=Find(*sc,id);return x?(int)x->number:d;};s.extend=n("extend",1);s.placements=n("placements",1);s.range=n("range",1);s.delay=n("delay",0);s.switchDelay=n("switch_delay",50);
      s.lockY=Flag(*sc,"lock_y",false);s.ghost=Flag(*sc,"ghost_place",true);}}
-   if(!on&&was){game::ActionCancelRequest(game::kScaffold);s.hasY=false;s.placed=false;s.hasPlaced=false;s.active=false;}was=on;
-   if(on){game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;if(game::InstallScreenHook(WriteLog)==1){game::screenUtility=game::ActionGameUpdate;game::actionReceive=game::ActionReceive;}}}
+   if(state!=was&&was){game::ActionCancelRequest(game::kScaffold);s.hasY=false;s.placed=false;s.hasPlaced=false;s.active=false;}was=state;
+   if(state){game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;if(game::InstallScreenHook(WriteLog)==1){game::screenUtility=game::ActionGameUpdate;game::actionReceive=game::ActionReceive;}}}
   // Replenish (game_inventory.hpp): runs from the screen render and the inventory scheduler.
   {static Module* rp=ModuleById("replenish");const bool on=rp&&rp->enabled;game::Replenish().enabled=on;
    if(on&&game::InstallScreenHook(WriteLog)==1){game::inventoryScreen=game::InventoryFrame;game::inventoryReceive=game::InventoryReceive;}}
   // Nuker (game_actions.hpp): level-tick subscriber.
+  {static Module* ma=ModuleById("mine_aura");auto& a=game::MineAura();const bool on=ma&&ma->enabled;{std::lock_guard<std::mutex> lock(a.guard);a.enabled=on;if(on){auto x=Find(*ma,"max_blocks");a.maxBlocks=x?(int)x->number:3;auto r=Find(*ma,"range");a.range=r?(float)r->number:5.f;}}
+   if(on){game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;}}
   {static Module* nuk=ModuleById("nuker");auto& nk=game::Nuker();const bool on=nuk&&nuk->enabled;{std::lock_guard<std::mutex> lock(nk.guard);nk.enabled=on;
     if(on){auto n=[&](const char* id,int d){auto x=Find(*nuk,id);return x?(int)(int32_t)(int64_t)x->number:d;};nk.radius=n("radius",3);nk.perTick=n("breaks_per_tick",8);nk.height=n("height",1);nk.yRadius=n("y_radius",nk.radius);
      nk.noSwing=Flag(*nuk,"no_swing",false);nk.white=Flag(*nuk,"block_whitelist",false);nk.black=Flag(*nuk,"block_blacklist",false);nk.horizontal=Flag(*nuk,"horizontal_only",false);nk.yLimit=Flag(*nuk,"y_limit",false);{auto md=Find(*nuk,"mode");nk.onBreak=md&&md->text=="On Break";}
@@ -2081,7 +2084,14 @@ void DrawHud(ImTextureID logo){
      if(!edgeCount||hi.x<0||hi.y<0||lo.x>W||lo.y>H)continue;
      const ImU32 color=tint(esp,entity);const float thickness=num(*esp,"thickness",1.5f);auto style=Find(*esp,"style");std::string mode=style?style->text:"3D";mode.erase(std::remove(mode.begin(),mode.end(),' '),mode.end());
      if(Flag(*esp,"bounding_box",true)){
-      if(mode=="3D"){for(int edge=0;edge<edgeCount;++edge)d->AddLine(edgeFrom[edge],edgeTo[edge],color,thickness);}
+      // Skeleton: a standing stick figure in the hitbox, turned with the entity (player model proportions: legs to 3/8 of the height,
+      // body to 3/4, then the head). No limb animation: the game's bones are not read. An entity that is not upright keeps the 3 D box.
+      const bool figure=mode=="Skeleton"&&(entity.player||entity.maximum[1]-entity.minimum[1]>=1.5f*(entity.maximum[0]-entity.minimum[0]));
+      if(mode=="3D"||(mode=="Skeleton"&&!figure)){for(int edge=0;edge<edgeCount;++edge)d->AddLine(edgeFrom[edge],edgeTo[edge],color,thickness);}
+      else if(figure){const float h=entity.maximum[1]-entity.minimum[1],w=entity.maximum[0]-entity.minimum[0],cx=(entity.minimum[0]+entity.maximum[0])*.5f,cz=(entity.minimum[2]+entity.maximum[2])*.5f,turn=entity.yaw*0.017453292f,rx=std::cos(turn),rz=std::sin(turn);
+       static const float bones[8][4]={{0,.375f,0,.75f},{0,.75f,0,1},{-.58f,.75f,.58f,.75f},{-.58f,.75f,-.58f,.375f},{.58f,.75f,.58f,.375f},{-.19f,.375f,.19f,.375f},{-.19f,.375f,-.19f,0},{.19f,.375f,.19f,0}};   // side (hitbox widths), height (hitbox heights), twice
+       for(auto& bone:bones){const float from3[3]={cx+rx*bone[0]*w,entity.minimum[1]+bone[1]*h,cz+rz*bone[0]*w},to3[3]={cx+rx*bone[2]*w,entity.minimum[1]+bone[3]*h,cz+rz*bone[2]*w};
+        nickel::visual::Point from{},to{};if(nickel::visual::project_segment(m,origin,from3,to3,W,H,&from,&to))d->AddLine(ImVec2(from.x,from.y),ImVec2(to.x,to.y),color,thickness);}}
       else if(mode=="Corners"){const float x=(hi.x-lo.x)*.25f,y=(hi.y-lo.y)*.25f;for(int corner=0;corner<4;++corner){const ImVec2 a(corner&1?hi.x:lo.x,corner&2?hi.y:lo.y);d->AddLine(a,ImVec2(a.x+(corner&1?-x:x),a.y),color,thickness);d->AddLine(a,ImVec2(a.x,a.y+(corner&2?-y:y)),color,thickness);}}
       else{if(mode=="Glass"){ImVec4 fill=ImGui::ColorConvertU32ToFloat4(color);fill.w*=std::clamp(num(*esp,"fill_opacity",0),0.f,1.f);d->AddRectFilled(lo,hi,ImGui::ColorConvertFloat4ToU32(fill));}d->AddRect(lo,hi,color,0,0,thickness);}
      }

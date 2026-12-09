@@ -9,7 +9,7 @@ M={
 # Movement
 'velocity':'wind','auto_sprint':'chevrons-right','speed':'gauge','flight':'plane','no_fall':'arrow-down-to-dot','no_slow_down':'snail','step':'trending-up',
 'bunny_hop':'rabbit','auto_jump_reset':'rotate-ccw','auto_crouch_reset':'chevron-down','zip_line':'move-horizontal','inventory_move':'backpack','spider':'bug','jesus':'waves','high_jump':'arrow-big-up','air_jump':'cloud',
-'glide':'feather','safe_walk':'shield-check','no_jump_delay':'timer-off','fast_stop':'hand','phase':'ghost','auto_mlg':'droplets','look_tp':'scan-eye',
+'glide':'feather','safe_walk':'shield-check','no_jump_delay':'timer-off','fast_stop':'hand','phase':'ghost','auto_mlg':'droplets','clutch':'square-plus','look_tp':'scan-eye',
 'jetpack':'rocket','parkour':'person-standing','path_finder':'route','knockback_desync':'unplug','anti_immobile':'lock-open','null_movement':'ban',
 'boat_fly':'sailboat','elytra_fly':'bird','long_jump':'move-horizontal','pearl_chaser':'circle-dot','reverse_step':'arrow-down-to-line','strafe':'move',
 # Player
@@ -25,7 +25,7 @@ M={
 'third_person_nametags':'user-round','notifications':'bell','click_gui':'mouse-pointer-2','debug_overlay':'bug','optimizations':'cpu','base_finder':'house',
 'item_esp':'package-search','item_physics':'orbit','jump_circles':'circle','sound_esp':'volume-2','subtitles':'captions',
 # Utility
-'scaffold':'construction','timer':'timer','blink':'zap-off','disabler':'power-off','nuker':'bomb','fake_lag':'wifi-off','auto_disconnect':'log-out',
+'scaffold':'construction','timer':'timer','blink':'zap-off','disabler':'power-off','nuker':'bomb','mine_aura':'drill','fake_lag':'wifi-off','auto_disconnect':'log-out',
 'spammer':'megaphone','nick_hider':'venetian-mask','stream_hide':'monitor-off','discord_presence':'@discord','pack_switcher':'paintbrush','insta_break':'pickaxe','throw_pot':'flask-round',
 'pearl_catch':'circle-dot-dashed','wind_charge':'tornado','spear_dash':'move-up-right','replenish':'refresh-ccw','auto_block_reset':'square-plus','derp':'loader',
 'spoofer':'fingerprint','edition_faker':'smartphone','visual_range':'radar','skin_stealer':'image-down','world_seed':'hash','auto_sign':'signpost','no_packet':'package-x',

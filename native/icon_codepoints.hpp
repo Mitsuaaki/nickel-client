@@ -76,6 +76,7 @@ inline constexpr ModuleIcon kModuleIcons[] = {
   {"fast_stop", 0xE1D7},   // hand
   {"phase", 0xE20E},   // ghost
   {"auto_mlg", 0xE0B5},   // droplets
+  {"clutch", 0xE173},   // square-plus
   {"look_tp", 0xE536},   // scan-eye
   {"jetpack", 0xE286},   // rocket
   {"parkour", 0xE21E},   // person-standing
@@ -158,6 +159,7 @@ inline constexpr ModuleIcon kModuleIcons[] = {
   {"blink", 0xE1B5},   // zap-off
   {"disabler", 0xE209},   // power-off
   {"nuker", 0xE2FF},   // bomb
+  {"mine_aura", 0xE58D},   // drill
   {"fake_lag", 0xE1AF},   // wifi-off
   {"auto_disconnect", 0xE10E},   // log-out
   {"spammer", 0xE235},   // megaphone

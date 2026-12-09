@@ -1716,7 +1716,16 @@
   "Hide in Third Person",
   "Hide the crosshair in third person",
   "Scale with GUI",
-  "Scale the crosshair with the GUI scale"
+  "Scale the crosshair with the GUI scale",
+  "Clutch",
+  "Mine Aura",
+  "Skeleton",
+  "Places a block under you when you are knocked off an edge",
+  "Fall Distance",
+  "How many empty blocks below you it takes to act",
+  "Keeps mining the blocks you started, even when you look away",
+  "How many blocks to mine at once",
+  "Stop mining a block further than this"
  ],
  "menu": [
   "Rotations: rotation manager attached (GameUpdate, LevelTick, screen, camera, PlayerAuthInput)",

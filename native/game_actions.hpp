@@ -422,6 +422,31 @@ inline void NukerWork(){auto& n=Nuker();NukerShared s;{std::lock_guard<std::mute
  n.nuking=false;
  *(float*)(gm+0x24)=savedA;*(float*)(gm+0x20)=savedB;if(s.noSwing){*(int32_t*)(c.actor+F_ACTOR(0x430))=swingA;*(uint8_t*)(c.actor+F_ACTOR(0x45d))=swingB;}}
 inline void NukerTick(){if(Nuker().fault)return;__try{NukerWork();}__except(EXCEPTION_EXECUTE_HANDLER){Nuker().fault=true;if(actionLog)actionLog("Nuker: fault caught, module stopped until restart");}}
+// ---- Mine Aura (level tick; Nickel module): keeps mining the blocks you started mining after you look away, several at once.
+// - While the game mines a block (actor+0xb4a == 1, as Nuker reads it), its position and face (gamemode+0x10, +0x1c) join the
+//   list (Max Blocks, oldest dropped) with the game's progress (+0x24) and its gain over the last tick (+0x24 - +0x20).
+// - A listed block the game is not mining any more gains that rate every tick; at 1 it is destroyed with the call Nuker makes
+//   (gamemode vtable +0x10, progress forced to 1 around it), one block per tick. A block that is gone, not breakable (legacy
+//   flag +0x29 & 0x10), further than Range or never seen progressing is dropped.
+struct MineAuraShared{std::mutex guard;bool enabled=false;int maxBlocks=3;float range=5;struct Job{int32_t p[3];uint8_t face;float progress,rate;};std::vector<Job> jobs;std::atomic<bool> fault{false};};   // jobs: level tick only
+inline MineAuraShared& MineAura(){static auto* m=new MineAuraShared;return *m;}
+inline void MineAuraWork(){auto& m=MineAura();int cap;float range;{std::lock_guard<std::mutex> lock(m.guard);if(!m.enabled){m.jobs.clear();return;}cap=m.maxBlocks;range=m.range;}
+ Context c{};if(!Local(&c)){m.jobs.clear();return;}uint64_t gm{},state{};if(!Read(c.actor+F_ACTOR(0xac8),&gm)||!gm)return;const uint64_t region=ActorRegion(c);if(!region||!Read(c.actor+F_ACTOR(0x240),&state)||!state)return;
+ float pos[3]{};for(int i=0;i<3;++i)if(!Read(state+i*4,&pos[i]))return;
+ uint8_t breaking{};Read(c.actor+F_ACTOR(0xb4a),&breaking);int32_t current[3]{};uint8_t face{};float now{},before{};
+ const bool mining=breaking==1&&Read(gm+0x10,&current[0])&&Read(gm+0x14,&current[1])&&Read(gm+0x18,&current[2])&&Read(gm+0x1c,&face)&&Read(gm+0x20,&before)&&Read(gm+0x24,&now)&&std::isfinite(now)&&std::isfinite(before);
+ if(mining){auto it=std::find_if(m.jobs.begin(),m.jobs.end(),[&](const MineAuraShared::Job& j){return !memcmp(j.p,current,12);});
+  if(it==m.jobs.end()){if(cap>0&&(int)m.jobs.size()>=cap)m.jobs.erase(m.jobs.begin(),m.jobs.begin()+((int)m.jobs.size()-cap+1));m.jobs.push_back({{current[0],current[1],current[2]},face,0,0});it=m.jobs.end()-1;}
+  it->face=face;it->progress=now;if(now>before)it->rate=now-before;}
+ bool destroyed=false;
+ for(size_t i=0;i<m.jobs.size();){auto& j=m.jobs[i];if(mining&&!memcmp(j.p,current,12)){++i;continue;}
+  uint8_t a{},b{};const float dx=pos[0]-(j.p[0]+0.5f),dy=pos[1]-(j.p[1]+0.5f),dz=pos[2]-(j.p[2]+0.5f);
+  if(!(j.rate>0)||dx*dx+dy*dy+dz*dz>range*range||!BlockFlags(RegionBlock(c,region,j.p),&a,&b)||!(b&0x10)){m.jobs.erase(m.jobs.begin()+i);continue;}
+  j.progress+=j.rate;if(j.progress<1.f||destroyed){++i;continue;}
+  const uint64_t destroy=Virtual0(c,gm,0x10);if(!destroy)return;const float savedA=*(float*)(gm+0x24),savedB=*(float*)(gm+0x20);*(float*)(gm+0x20)=1.f;*(float*)(gm+0x24)=1.f;
+  Nuker().nuking=true;int32_t at[3]={j.p[0],j.p[1],j.p[2]};reinterpret_cast<void(*)(uint64_t,int32_t*,uint8_t)>(destroy)(gm,at,j.face);Nuker().nuking=false;   // nuking: not a break of the player's for Nuker On Break
+  *(float*)(gm+0x24)=savedA;*(float*)(gm+0x20)=savedB;destroyed=true;m.jobs.erase(m.jobs.begin()+i);}}
+inline void MineAuraTick(){if(MineAura().fault)return;__try{MineAuraWork();}__except(EXCEPTION_EXECUTE_HANDLER){MineAura().fault=true;if(actionLog)actionLog("Mine Aura: fault caught, module stopped until restart");}}
 
 
 // ---- Scaffold (level tick, GameUpdate and disable). State: locked Y, last placement, "placed" flag,
@@ -434,16 +459,20 @@ inline void NukerTick(){if(Nuker().fault)return;__try{NukerWork();}__except(EXCE
 // - Sequence: total timeout = cells x delay + 2000 ms; per cell: block (>= 1), Switch Delay (without Ghost
 // Place), reach check, placement without rotation; then "placed" and switch back. Ghost Place = silent
 // switch.
-struct ScaffoldShared{std::mutex guard;bool enabled=false,lockY=false,ghost=true;int extend=1,placements=1,range=1,delay=0,switchDelay=50;
+// Clutch (Nickel module): with Scaffold off, the same placement runs only while you fall (not on ground, vertical
+// velocity below -0.1) with no solid block in the Fall Distance blocks under your feet: Extend 1, one placement, Range 2.
+struct ScaffoldShared{std::mutex guard;bool enabled=false,lockY=false,ghost=true,clutch=false,clutchGhost=true;int extend=1,placements=1,range=1,delay=0,switchDelay=50,clutchDrop=3;
  int32_t y=0;bool hasY=false;int64_t placedAt=0;bool hasPlaced=false,placed=false;std::atomic<bool> active{false},fault{false};};
 inline ScaffoldShared& Scaffold(){static auto* s=new ScaffoldShared;return *s;}
 inline ActionStep StepScaffoldCheck(AbrPlace cell,float reach){return [cell,reach](ActionCtx& x){const float r=std::min(AbrReach(*x.c,x.actor),reach);AbrPlace p{};return AbrFind(*x.c,x.actor,cell.pos,r,&p)?1:2;};}
-inline void ScaffoldWork(){auto& s=Scaffold();ScaffoldShared cfg;{std::lock_guard<std::mutex> lock(s.guard);if(!s.enabled)return;cfg.lockY=s.lockY;cfg.ghost=s.ghost;cfg.extend=s.extend;cfg.placements=s.placements;cfg.range=s.range;cfg.delay=s.delay;cfg.switchDelay=s.switchDelay;}
+inline void ScaffoldWork(){auto& s=Scaffold();ScaffoldShared cfg;{std::lock_guard<std::mutex> lock(s.guard);if(!s.enabled&&!s.clutch)return;cfg.lockY=s.lockY;cfg.ghost=s.ghost;cfg.extend=s.extend;cfg.placements=s.placements;cfg.range=s.range;cfg.delay=s.delay;cfg.switchDelay=s.switchDelay;
+  cfg.clutch=!s.enabled;cfg.clutchDrop=s.clutchDrop;if(cfg.clutch){cfg.lockY=false;cfg.ghost=s.clutchGhost;cfg.extend=1;cfg.placements=1;cfg.range=2;cfg.delay=0;}}
  Context c{};if(!Local(&c))return;uint64_t st{};float pos[6]{},lift=0;if(!Read(c.actor+F_ACTOR(0x240),&st)||!st)return;for(int i=0;i<6;++i)Read(st+0x18*(i/3)+(i%3)*4,&pos[i]);
  uintptr_t off{};if(Element(c.registry,c.entity,"OffsetsComponent",0x44,&off))Read(off,&lift);const int feetY=(int)floorf(pos[1]-lift);
  if(!cfg.lockY||!s.hasY||ActionOnGround(c.actor)||feetY<=s.y){s.y=feetY-1;s.hasY=true;}
  if(s.active)return;if(s.placed&&!s.hasPlaced)return;if(s.placed&&ActionMs(s.placedAt)<=(double)cfg.delay)return;
  const float reach=AbrReach(c,c.actor);const uint64_t region=ActorRegion(c);if(!region)return;
+ if(cfg.clutch){if(ActionOnGround(c.actor)||pos[4]>=-0.1f)return;for(int k=1;k<=cfg.clutchDrop;++k){const int32_t below[3]={(int32_t)floorf(pos[0]),feetY-k,(int32_t)floorf(pos[2])};if(!BlockReplaceable(RegionBlock(c,region,below)))return;}}   // something to land on (or an unloaded column): not a fall to save
  float pitch{},yaw{};RotRead(c.actor,&pitch,&yaw);const float speed=sqrtf(pos[3]*pos[3]+pos[5]*pos[5]);const float yr=yaw*0.017453292f;
  const float dirx=speed>0.01f?pos[3]/speed:-sinf(yr),dirz=speed>0.01f?pos[5]/speed:cosf(yr);
  std::vector<AbrPlace> chosen;auto taken=[&](const int32_t* p){for(auto& q:chosen)if(!memcmp(q.pos,p,12))return true;return false;};

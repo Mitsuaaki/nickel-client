@@ -6,7 +6,14 @@
   "PUBLIC": "PÚBLICO",
   "modules": "módulos",
   "module": "módulo",
-  "enabled": "activos"
+  "enabled": "activos",
+  "Skeleton": "Esqueleto",
+  "Places a block under you when you are knocked off an edge": "Coloca un bloque debajo de ti cuando te tiran de un borde",
+  "Fall Distance": "Distancia de caída",
+  "How many empty blocks below you it takes to act": "Cuántos bloques vacíos debe haber debajo de ti para actuar",
+  "Keeps mining the blocks you started, even when you look away": "Sigue minando los bloques que empezaste, aunque mires a otro lado",
+  "How many blocks to mine at once": "Cuántos bloques minar a la vez",
+  "Stop mining a block further than this": "Deja de minar un bloque más lejano que esto"
  },
  "fr": {
   "theme": "thème",
@@ -14,7 +21,14 @@
   "LANGUAGE": "LANGUE",
   "modules": "modules",
   "module": "module",
-  "enabled": "activés"
+  "enabled": "activés",
+  "Skeleton": "Squelette",
+  "Places a block under you when you are knocked off an edge": "Pose un bloc sous vous quand vous êtes projeté hors d'un bord",
+  "Fall Distance": "Distance de chute",
+  "How many empty blocks below you it takes to act": "Nombre de blocs vides sous vous avant d'agir",
+  "Keeps mining the blocks you started, even when you look away": "Continue de miner les blocs commencés, même si vous regardez ailleurs",
+  "How many blocks to mine at once": "Nombre de blocs minés en même temps",
+  "Stop mining a block further than this": "Arrête de miner un bloc plus éloigné que ça"
  },
  "zh": {
   "theme": "主题",
@@ -23,7 +37,14 @@
   "PUBLIC": "公共",
   "modules": "个模块",
   "module": "个模块",
-  "enabled": "已启用"
+  "enabled": "已启用",
+  "Skeleton": "骨架",
+  "Places a block under you when you are knocked off an edge": "被击落边缘时在脚下放置方块",
+  "Fall Distance": "坠落距离",
+  "How many empty blocks below you it takes to act": "脚下有多少格空方块时触发",
+  "Keeps mining the blocks you started, even when you look away": "即使移开视线也继续挖掘已开始的方块",
+  "How many blocks to mine at once": "同时挖掘的方块数量",
+  "Stop mining a block further than this": "超过此距离的方块停止挖掘"
  },
  "ja": {
   "theme": "テーマ",
@@ -32,7 +53,14 @@
   "PUBLIC": "公開",
   "modules": "モジュール",
   "module": "モジュール",
-  "enabled": "有効"
+  "enabled": "有効",
+  "Skeleton": "スケルトン",
+  "Places a block under you when you are knocked off an edge": "足場から落とされたとき足元にブロックを置く",
+  "Fall Distance": "落下距離",
+  "How many empty blocks below you it takes to act": "足元の空きブロック数がこの値以上で作動",
+  "Keeps mining the blocks you started, even when you look away": "視線を外しても掘り始めたブロックを掘り続ける",
+  "How many blocks to mine at once": "同時に掘るブロックの数",
+  "Stop mining a block further than this": "これより遠いブロックの採掘をやめる"
  },
  "pt": {
   "theme": "tema",
@@ -41,7 +69,14 @@
   "PUBLIC": "PÚBLICO",
   "modules": "módulos",
   "module": "módulo",
-  "enabled": "ativos"
+  "enabled": "ativos",
+  "Skeleton": "Esqueleto",
+  "Places a block under you when you are knocked off an edge": "Coloca um bloco debaixo de você quando é derrubado de uma borda",
+  "Fall Distance": "Distância de queda",
+  "How many empty blocks below you it takes to act": "Quantos blocos vazios abaixo de você são necessários para agir",
+  "Keeps mining the blocks you started, even when you look away": "Continua minerando os blocos que você começou, mesmo olhando para outro lado",
+  "How many blocks to mine at once": "Quantos blocos minerar ao mesmo tempo",
+  "Stop mining a block further than this": "Para de minerar um bloco mais distante que isto"
  },
  "it": {
   "theme": "tema",
@@ -50,7 +85,14 @@
   "PUBLIC": "PUBBLICO",
   "modules": "moduli",
   "module": "modulo",
-  "enabled": "attivi"
+  "enabled": "attivi",
+  "Skeleton": "Scheletro",
+  "Places a block under you when you are knocked off an edge": "Piazza un blocco sotto di te quando vieni spinto oltre un bordo",
+  "Fall Distance": "Distanza di caduta",
+  "How many empty blocks below you it takes to act": "Quanti blocchi vuoti sotto di te servono per agire",
+  "Keeps mining the blocks you started, even when you look away": "Continua a scavare i blocchi iniziati, anche se guardi altrove",
+  "How many blocks to mine at once": "Quanti blocchi scavare contemporaneamente",
+  "Stop mining a block further than this": "Smette di scavare un blocco più lontano di così"
  },
  "de": {
   "theme": "Design",
@@ -59,7 +101,14 @@
   "PUBLIC": "ÖFFENTLICH",
   "modules": "Module",
   "module": "Modul",
-  "enabled": "aktiv"
+  "enabled": "aktiv",
+  "Skeleton": "Skelett",
+  "Places a block under you when you are knocked off an edge": "Setzt einen Block unter dich, wenn du von einer Kante gestoßen wirst",
+  "Fall Distance": "Fallhöhe",
+  "How many empty blocks below you it takes to act": "Wie viele leere Blöcke unter dir nötig sind, damit es eingreift",
+  "Keeps mining the blocks you started, even when you look away": "Baut angefangene Blöcke weiter ab, auch wenn du wegschaust",
+  "How many blocks to mine at once": "Wie viele Blöcke gleichzeitig abgebaut werden",
+  "Stop mining a block further than this": "Bricht den Abbau eines weiter entfernten Blocks ab"
  },
  "pl": {
   "theme": "motyw",
@@ -68,7 +117,14 @@
   "PUBLIC": "PUBLICZNE",
   "modules": "moduły",
   "module": "moduł",
-  "enabled": "włączone"
+  "enabled": "włączone",
+  "Skeleton": "Szkielet",
+  "Places a block under you when you are knocked off an edge": "Stawia blok pod tobą, gdy zostaniesz zepchnięty z krawędzi",
+  "Fall Distance": "Wysokość upadku",
+  "How many empty blocks below you it takes to act": "Ile pustych bloków pod tobą jest potrzebnych do działania",
+  "Keeps mining the blocks you started, even when you look away": "Dalej kopie zaczęte bloki, nawet gdy patrzysz gdzie indziej",
+  "How many blocks to mine at once": "Ile bloków kopać jednocześnie",
+  "Stop mining a block further than this": "Przestaje kopać blok położony dalej niż to"
  },
  "ru": {
   "theme": "тема",
@@ -77,7 +133,14 @@
   "PUBLIC": "ОБЩЕЕ",
   "modules": "модулей",
   "module": "модуль",
-  "enabled": "включено"
+  "enabled": "включено",
+  "Skeleton": "Скелет",
+  "Places a block under you when you are knocked off an edge": "Ставит блок под вами, когда вас сбрасывают с края",
+  "Fall Distance": "Высота падения",
+  "How many empty blocks below you it takes to act": "Сколько пустых блоков под вами нужно для срабатывания",
+  "Keeps mining the blocks you started, even when you look away": "Продолжает ломать начатые блоки, даже если вы отвернулись",
+  "How many blocks to mine at once": "Сколько блоков ломать одновременно",
+  "Stop mining a block further than this": "Перестаёт ломать блок дальше этого расстояния"
  },
  "tr": {
   "theme": "tema",
@@ -86,7 +149,14 @@
   "PUBLIC": "GENEL",
   "modules": "modül",
   "module": "modül",
-  "enabled": "etkin"
+  "enabled": "etkin",
+  "Skeleton": "İskelet",
+  "Places a block under you when you are knocked off an edge": "Bir kenardan düşürüldüğünüzde altınıza blok koyar",
+  "Fall Distance": "Düşme mesafesi",
+  "How many empty blocks below you it takes to act": "Harekete geçmesi için altınızda kaç boş blok olmalı",
+  "Keeps mining the blocks you started, even when you look away": "Başka yere baksanız bile başladığınız blokları kazmaya devam eder",
+  "How many blocks to mine at once": "Aynı anda kaç blok kazılacağı",
+  "Stop mining a block further than this": "Bundan daha uzaktaki bloğu kazmayı bırakır"
  },
  "ar": {
   "theme": "السمة",
@@ -95,6 +165,13 @@
   "PUBLIC": "عام",
   "modules": "وحدات",
   "module": "وحدة",
-  "enabled": "مفعّلة"
+  "enabled": "مفعّلة",
+  "Skeleton": "هيكل عظمي",
+  "Places a block under you when you are knocked off an edge": "يضع كتلة تحتك عندما تُدفع عن الحافة",
+  "Fall Distance": "مسافة السقوط",
+  "How many empty blocks below you it takes to act": "عدد الكتل الفارغة تحتك اللازم للتفعيل",
+  "Keeps mining the blocks you started, even when you look away": "يواصل تعدين الكتل التي بدأتها حتى لو نظرت بعيدًا",
+  "How many blocks to mine at once": "عدد الكتل التي تُعدَّن في وقت واحد",
+  "Stop mining a block further than this": "يتوقف عن تعدين كتلة أبعد من هذا"
  }
 }

@@ -3706,6 +3706,46 @@ window.NICKEL_CATALOG = {
    ]
   },
   {
+   "id": "clutch",
+   "name": "Clutch",
+   "description": "Places a block under you when you are knocked off an edge",
+   "category": "Movement",
+   "settings": [
+    {
+     "id": "fall_distance",
+     "name": "Fall Distance",
+     "description": "How many empty blocks below you it takes to act",
+     "kind": "number",
+     "minimum": 2,
+     "maximum": 10,
+     "step": 1,
+     "number": 3,
+     "text": "",
+     "options": [],
+     "unit": " blocks",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    },
+    {
+     "id": "ghost_place",
+     "name": "Ghost Place",
+     "description": "Place blocks without visibly switching your hotbar slot",
+     "kind": "bool",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 1,
+     "number": 1,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    }
+   ]
+  },
+  {
    "id": "look_tp",
    "name": "Look TP",
    "description": "Teleports above the targeted block",
@@ -5863,7 +5903,8 @@ window.NICKEL_CATALOG = {
       "3 D",
       "2 D",
       "Corners",
-      "Glass"
+      "Glass",
+      "Skeleton"
      ],
      "unit": "",
      "dependsOn": -1,
@@ -9726,6 +9767,46 @@ window.NICKEL_CATALOG = {
      "maximum": 1,
      "step": 0.01,
      "number": 0,
+     "text": "",
+     "options": [],
+     "unit": " blocks",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    }
+   ]
+  },
+  {
+   "id": "mine_aura",
+   "name": "Mine Aura",
+   "description": "Keeps mining the blocks you started, even when you look away",
+   "category": "Utility",
+   "settings": [
+    {
+     "id": "max_blocks",
+     "name": "Max Blocks",
+     "description": "How many blocks to mine at once",
+     "kind": "number",
+     "minimum": 1,
+     "maximum": 5,
+     "step": 1,
+     "number": 3,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    },
+    {
+     "id": "range",
+     "name": "Range",
+     "description": "Stop mining a block further than this",
+     "kind": "number",
+     "minimum": 2,
+     "maximum": 7,
+     "step": 0.5,
+     "number": 5,
      "text": "",
      "options": [],
      "unit": " blocks",
