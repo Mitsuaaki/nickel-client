@@ -9,6 +9,19 @@ Nickel's change history comes from its commits and, once published, its releases
 Write a short imperative commit or PR title describing the resulting behavior; release notes are written from that
 record. Do not add a handwritten entry here for each change.
 
+## 2.5.0-beta
+
+### Added
+
+- Clutch (Movement): places blocks under you when you are thrown over the void, so you land instead of falling.
+- Mine Aura (Utility): the blocks you started mining keep breaking when you look away, up to five at once.
+- World Seed (Utility): shows the seed of the world you are in, in the chat or in a window, and can copy it.
+- ESP: a Skeleton style, a stick figure that turns with the player.
+
+### Fixes
+
+- Schematics: the Import button now lists .litematic and .nbt files, next to .schem and .mcstructure.
+
 ## 2.1.0-beta
 
 ### Fixes
