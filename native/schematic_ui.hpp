@@ -11,10 +11,10 @@ void DrawSchematics(ImVec2 origin,float s,float opacity){
  auto& sh=game::Schematics();if(ImGui::GetTime()-sh.filesAt>1.0||sh.filesAt==0){sh.filesAt=ImGui::GetTime();auto files=game::ScListFiles();std::lock_guard<std::recursive_mutex> l(sh.guard);sh.files=std::move(files);schematicLower.clear();schematicLower.reserve(sh.files.size());for(auto& f:sh.files)schematicLower.push_back(game::ScLower(f.name));}
  const float areaW=right-left;float listTop=top+42*U;
  UiInput("##schematic-search","Search schematics",schematicSearch,sizeof(schematicSearch),P(left,top),areaW-152*U,32*U,34*U,s,opacity);
- // Import: a .schem or .mcstructure file copied into the schematics folder.
+ // Import: a file of any format ScListFiles shows, copied into the schematics folder.
  if(UiButton(d,"schematic-import","Import",P(right-72*U-8*U-64*U,top),64*U,32*U,0,true,opacity,s))
-  filedialog::Ask(gameWindowForKeys,false,filedialog::Filter({L"Schematic (*.schem;*.mcstructure)",L"*.schem;*.mcstructure"}),L"Import a schematic",L"",L"",[](const std::wstring& path){
-   const std::wstring ext=filedialog::Extension(path);if(ext!=L".schem"&&ext!=L".mcstructure"){game::ScSay("Only .schem and .mcstructure files can be imported.");return;}
+  filedialog::Ask(gameWindowForKeys,false,filedialog::Filter({L"Schematic (*.litematic;*.schem;*.mcstructure;*.nbt)",L"*.litematic;*.schem;*.mcstructure;*.nbt"}),L"Import a schematic",L"",L"",[](const std::wstring& path){
+   const std::wstring ext=filedialog::Extension(path);if(ext!=L".litematic"&&ext!=L".schem"&&ext!=L".mcstructure"&&ext!=L".nbt"){game::ScSay("Only .litematic, .schem, .mcstructure and .nbt files can be imported.");return;}
    const std::wstring dir=game::ScFolder();if(dir.empty()){game::ScSay("Couldn't open the schematics folder.");return;}std::error_code ec;std::filesystem::create_directories(dir,ec);
    const std::wstring target=filedialog::FreeName(dir,filedialog::Stem(path),ext);
    if(CopyFileW(path.c_str(),target.c_str(),TRUE)){const std::string t="Imported "+Utf8(filedialog::Stem(target))+".";game::ScSay(t);if(notices.size()<16)notices.push_back({8,"Schematics",t});}else game::ScSay("The schematic could not be imported.");});
