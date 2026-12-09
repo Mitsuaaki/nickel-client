@@ -9,6 +9,26 @@ Nickel's change history comes from its commits and, once published, its releases
 Write a short imperative commit or PR title describing the resulting behavior; release notes are written from that
 record. Do not add a handwritten entry here for each change.
 
+## 2.6.0-beta
+
+### Added
+
+- Path Finder: sprint jumps on straight runs, about a quarter faster than sprinting.
+- Hitbox: a Projectiles option that also enlarges end crystals, wind charges, fireballs, wither skulls and shulker
+  bullets.
+
+### Changes
+
+- Path Finder walks first: it breaks or places blocks only when walking does not get there, so a wall, a hedge or a
+  window across the way is walked around instead of dug through (Goto, Wander, Follow, Chop, Build, and Mine while it
+  looks for blocks).
+- Path Finder finds its first path faster while you stand still.
+- Every chat message of Nickel starts with an arrow and is written in orange.
+
+### Fixes
+
+- Path Finder waits while you are dead instead of failing its goal on the death screen.
+
 ## 2.5.0-beta
 
 ### Added
