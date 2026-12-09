@@ -1725,7 +1725,8 @@
   "How many empty blocks below you it takes to act",
   "Keeps mining the blocks you started, even when you look away",
   "How many blocks to mine at once",
-  "Stop mining a block further than this"
+  "Stop mining a block further than this",
+  "Also enlarge end crystals, wind charges and fireballs"
  ],
  "menu": [
   "Rotations: rotation manager attached (GameUpdate, LevelTick, screen, camera, PlayerAuthInput)",

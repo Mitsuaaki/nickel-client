@@ -746,12 +746,8 @@ Module* ModuleById(const char* id){for(auto& item:modules)if(item.id==id)return 
 // entities keep the previous pack): "Soon" too, unless the file dev-pack-switcher sits next to the settings file.
 bool PackSwitcherHeld(){static int held=-1;if(held<0){if(configPath.empty())return true;const size_t slash=configPath.find_last_of(L"\\/");
   held=GetFileAttributesW((configPath.substr(0,slash==std::wstring::npos?0:slash+1)+L"dev-pack-switcher").c_str())==INVALID_FILE_ATTRIBUTES?1:0;}return held==1;}
-// Minecraft 1.26.70 is a recompiled build (another layout, game_build.hpp). Pack Switcher is the one module whose game
-// code is not ported there (game_pack_switcher.hpp, still behind port70_gate.hpp): "Soon" in that version.
-bool HeldFor70(const std::string& id){return game::V70(0,1)&&id=="pack_switcher";}
-bool SoonModule(const std::string& id){return id=="disabler"||id=="spoofer"||id=="edition_faker"||(id=="pack_switcher"&&PackSwitcherHeld())||HeldFor70(id);}
+bool SoonModule(const std::string& id){return id=="disabler"||id=="spoofer"||id=="edition_faker"||(id=="pack_switcher"&&PackSwitcherHeld());}
 void KeepSoonModulesOff(){if(PackSwitcherHeld())if(Module* m=ModuleById("pack_switcher"))if(m->enabled){m->enabled=false;Save(*m);}
- if(game::V70(0,1))for(auto& m:modules)if(m.enabled&&HeldFor70(m.id))m.enabled=false;
  for(const char* id:{"disabler","spoofer","edition_faker"})if(Module* m=ModuleById(id))if(m->enabled){m->enabled=false;Save(*m);}}
 bool Flag(const Module& item,const char* id,bool fallback){auto setting=Find(item,id);return setting&&setting->kind=="bool"?setting->number!=0:fallback;}
 // Teams rules from the Teams module, rebuilt only when a setting changed (they were rebuilt by 5 modules every frame)
@@ -869,6 +865,7 @@ static void Port70Sweep(){
  if(index<0){const std::wstring set=NickelDataFolder()+L"\\port70-set";   // "id" switches a module on, "-id" off (in memory)
   if(GetFileAttributesW(set.c_str())!=INVALID_FILE_ATTRIBUTES){{std::ifstream in(set);std::string word;while(in>>word){const size_t eq=word.find('='),dot=word.find('.');   // "id.setting=number" writes a setting
     if(eq!=std::string::npos&&dot<eq){if(Module* m=ModuleById(word.substr(0,dot).c_str()))for(auto& s:m->settings)if(s.id==word.substr(dot+1,eq-dot-1)){s.number=atof(word.c_str()+eq+1);if(WriteLog)WriteLog(("Set: "+word).c_str());}continue;}
+    if(word=="packs!"){game::PackSwitcher().request=1;if(WriteLog)WriteLog("Set: packs!");continue;}   // Pack Switcher: reload from the active packs file, as the pack window's Apply does
     const bool on=word[0]!='-';if(Module* m=ModuleById(word.c_str()+(on?0:1))){m->enabled=on;if(WriteLog)WriteLog(("Set: "+word).c_str());}}}DeleteFileW(set.c_str());}}
  if(index<0){const std::wstring flag=NickelDataFolder()+L"\\port70-sweep";if(GetFileAttributesW(flag.c_str())==INVALID_FILE_ATTRIBUTES)return;DeleteFileW(flag.c_str());index=0;if(WriteLog)WriteLog("Sweep: start");}
  if(current){current->enabled=false;current=nullptr;}
@@ -1951,7 +1948,7 @@ void DrawHud(ImTextureID logo){
    const bool pierce=pr&&pr->enabled;game::Piercing().playersOnly=pr?Flag(*pr,"players_only",true):true;game::Piercing().enabled=pierce;
    {std::lock_guard<std::mutex> lock(s.guard);auto& k=s.cfg;k.enabled=on;
     if(on){auto num=[&](const char* id,float d){auto st=Find(*hb,id);return st?(float)st->number:d;};
-     k.width=num("width",.4f);k.height=num("height",.4f);k.playersOnly=Flag(*hb,"players_only",true);k.render=Flag(*hb,"render",false);
+     k.width=num("width",.4f);k.height=num("height",.4f);k.playersOnly=Flag(*hb,"players_only",true);k.projectiles=Flag(*hb,"projectiles",false);k.render=Flag(*hb,"render",false);
      auto color=Find(*hb,"color");const ImVec4 c=color&&color->kind=="color"&&color->text.size()==9?ParseColor(color->text):ImVec4(1,1,1,1);k.color[0]=c.x;k.color[1]=c.y;k.color[2]=c.z;k.color[3]=c.w;}}
    // The enlarged boxes are still drawn when the pick hook was refused (the game function does not look as expected:
    // another client changed it, or the game file is modified), so say once per activation that hits will not use them.

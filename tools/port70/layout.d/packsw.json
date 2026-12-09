@@ -1,0 +1,22 @@
+{
+ "classes": {
+  "Client": {
+   "note": "per-client item reload: reference 0x95a5d0 (getters +0xae8 / +0xaf0 / +0xac8) is inlined in 1.26.70's client loop 0xd8f5e0 (+0x9c8 / +0x9d0 / +0x9a8, same callees in the same order)",
+   "points": [],
+   "slots": [
+    [
+     "0xae8",
+     "0x9c8"
+    ],
+    [
+     "0xaf0",
+     "0x9d0"
+    ],
+    [
+     "0xac8",
+     "0x9a8"
+    ]
+   ]
+  }
+ }
+}

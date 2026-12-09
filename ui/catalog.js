@@ -912,6 +912,22 @@ window.NICKEL_CATALOG = {
      "dependsValue": 0
     },
     {
+     "id": "projectiles",
+     "name": "Projectiles",
+     "description": "Also enlarge end crystals, wind charges and fireballs",
+     "kind": "bool",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 1,
+     "number": 0,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    },
+    {
      "id": "render",
      "name": "Render",
      "description": "Show the bigger hitboxes",

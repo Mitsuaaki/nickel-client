@@ -13,7 +13,8 @@
   "How many empty blocks below you it takes to act": "Cuántos bloques vacíos debe haber debajo de ti para actuar",
   "Keeps mining the blocks you started, even when you look away": "Sigue minando los bloques que empezaste, aunque mires a otro lado",
   "How many blocks to mine at once": "Cuántos bloques minar a la vez",
-  "Stop mining a block further than this": "Deja de minar un bloque más lejano que esto"
+  "Stop mining a block further than this": "Deja de minar un bloque más lejano que esto",
+  "Also enlarge end crystals, wind charges and fireballs": "También agranda los cristales del End, las cargas de viento y las bolas de fuego"
  },
  "fr": {
   "theme": "thème",
@@ -28,7 +29,8 @@
   "How many empty blocks below you it takes to act": "Nombre de blocs vides sous vous avant d'agir",
   "Keeps mining the blocks you started, even when you look away": "Continue de miner les blocs commencés, même si vous regardez ailleurs",
   "How many blocks to mine at once": "Nombre de blocs minés en même temps",
-  "Stop mining a block further than this": "Arrête de miner un bloc plus éloigné que ça"
+  "Stop mining a block further than this": "Arrête de miner un bloc plus éloigné que ça",
+  "Also enlarge end crystals, wind charges and fireballs": "Agrandit aussi les cristaux de l'End, les charges de vent et les boules de feu"
  },
  "zh": {
   "theme": "主题",
@@ -44,7 +46,8 @@
   "How many empty blocks below you it takes to act": "脚下有多少格空方块时触发",
   "Keeps mining the blocks you started, even when you look away": "即使移开视线也继续挖掘已开始的方块",
   "How many blocks to mine at once": "同时挖掘的方块数量",
-  "Stop mining a block further than this": "超过此距离的方块停止挖掘"
+  "Stop mining a block further than this": "超过此距离的方块停止挖掘",
+  "Also enlarge end crystals, wind charges and fireballs": "同时放大末影水晶、风弹和火球"
  },
  "ja": {
   "theme": "テーマ",
@@ -60,7 +63,8 @@
   "How many empty blocks below you it takes to act": "足元の空きブロック数がこの値以上で作動",
   "Keeps mining the blocks you started, even when you look away": "視線を外しても掘り始めたブロックを掘り続ける",
   "How many blocks to mine at once": "同時に掘るブロックの数",
-  "Stop mining a block further than this": "これより遠いブロックの採掘をやめる"
+  "Stop mining a block further than this": "これより遠いブロックの採掘をやめる",
+  "Also enlarge end crystals, wind charges and fireballs": "エンドクリスタル、ウィンドチャージ、火の玉も大きくする"
  },
  "pt": {
   "theme": "tema",
@@ -76,7 +80,8 @@
   "How many empty blocks below you it takes to act": "Quantos blocos vazios abaixo de você são necessários para agir",
   "Keeps mining the blocks you started, even when you look away": "Continua minerando os blocos que você começou, mesmo olhando para outro lado",
   "How many blocks to mine at once": "Quantos blocos minerar ao mesmo tempo",
-  "Stop mining a block further than this": "Para de minerar um bloco mais distante que isto"
+  "Stop mining a block further than this": "Para de minerar um bloco mais distante que isto",
+  "Also enlarge end crystals, wind charges and fireballs": "Também aumenta os cristais do End, as cargas de vento e as bolas de fogo"
  },
  "it": {
   "theme": "tema",
@@ -92,7 +97,8 @@
   "How many empty blocks below you it takes to act": "Quanti blocchi vuoti sotto di te servono per agire",
   "Keeps mining the blocks you started, even when you look away": "Continua a scavare i blocchi iniziati, anche se guardi altrove",
   "How many blocks to mine at once": "Quanti blocchi scavare contemporaneamente",
-  "Stop mining a block further than this": "Smette di scavare un blocco più lontano di così"
+  "Stop mining a block further than this": "Smette di scavare un blocco più lontano di così",
+  "Also enlarge end crystals, wind charges and fireballs": "Ingrandisce anche i cristalli dell'End, le cariche di vento e le palle di fuoco"
  },
  "de": {
   "theme": "Design",
@@ -108,7 +114,8 @@
   "How many empty blocks below you it takes to act": "Wie viele leere Blöcke unter dir nötig sind, damit es eingreift",
   "Keeps mining the blocks you started, even when you look away": "Baut angefangene Blöcke weiter ab, auch wenn du wegschaust",
   "How many blocks to mine at once": "Wie viele Blöcke gleichzeitig abgebaut werden",
-  "Stop mining a block further than this": "Bricht den Abbau eines weiter entfernten Blocks ab"
+  "Stop mining a block further than this": "Bricht den Abbau eines weiter entfernten Blocks ab",
+  "Also enlarge end crystals, wind charges and fireballs": "Vergrößert auch Endkristalle, Windkugeln und Feuerbälle"
  },
  "pl": {
   "theme": "motyw",
@@ -124,7 +131,8 @@
   "How many empty blocks below you it takes to act": "Ile pustych bloków pod tobą jest potrzebnych do działania",
   "Keeps mining the blocks you started, even when you look away": "Dalej kopie zaczęte bloki, nawet gdy patrzysz gdzie indziej",
   "How many blocks to mine at once": "Ile bloków kopać jednocześnie",
-  "Stop mining a block further than this": "Przestaje kopać blok położony dalej niż to"
+  "Stop mining a block further than this": "Przestaje kopać blok położony dalej niż to",
+  "Also enlarge end crystals, wind charges and fireballs": "Powiększa też kryształy Endu, ładunki wiatru i kule ognia"
  },
  "ru": {
   "theme": "тема",
@@ -140,7 +148,8 @@
   "How many empty blocks below you it takes to act": "Сколько пустых блоков под вами нужно для срабатывания",
   "Keeps mining the blocks you started, even when you look away": "Продолжает ломать начатые блоки, даже если вы отвернулись",
   "How many blocks to mine at once": "Сколько блоков ломать одновременно",
-  "Stop mining a block further than this": "Перестаёт ломать блок дальше этого расстояния"
+  "Stop mining a block further than this": "Перестаёт ломать блок дальше этого расстояния",
+  "Also enlarge end crystals, wind charges and fireballs": "Также увеличивает кристаллы Края, заряды ветра и огненные шары"
  },
  "tr": {
   "theme": "tema",
@@ -156,7 +165,8 @@
   "How many empty blocks below you it takes to act": "Harekete geçmesi için altınızda kaç boş blok olmalı",
   "Keeps mining the blocks you started, even when you look away": "Başka yere baksanız bile başladığınız blokları kazmaya devam eder",
   "How many blocks to mine at once": "Aynı anda kaç blok kazılacağı",
-  "Stop mining a block further than this": "Bundan daha uzaktaki bloğu kazmayı bırakır"
+  "Stop mining a block further than this": "Bundan daha uzaktaki bloğu kazmayı bırakır",
+  "Also enlarge end crystals, wind charges and fireballs": "End kristallerini, rüzgar yüklerini ve ateş toplarını da büyütür"
  },
  "ar": {
   "theme": "السمة",
@@ -172,6 +182,7 @@
   "How many empty blocks below you it takes to act": "عدد الكتل الفارغة تحتك اللازم للتفعيل",
   "Keeps mining the blocks you started, even when you look away": "يواصل تعدين الكتل التي بدأتها حتى لو نظرت بعيدًا",
   "How many blocks to mine at once": "عدد الكتل التي تُعدَّن في وقت واحد",
-  "Stop mining a block further than this": "يتوقف عن تعدين كتلة أبعد من هذا"
+  "Stop mining a block further than this": "يتوقف عن تعدين كتلة أبعد من هذا",
+  "Also enlarge end crystals, wind charges and fireballs": "يكبّر أيضًا بلورات النهاية وشحنات الرياح وكرات النار"
  }
 }

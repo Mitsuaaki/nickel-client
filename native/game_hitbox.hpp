@@ -22,11 +22,19 @@
 #include <vector>
 
 namespace game {
-struct HitboxConfig{bool enabled=false;float width=0.4f,height=0.4f;bool playersOnly=true,render=false;float color[4]={1,1,1,1};};
+struct HitboxConfig{bool enabled=false;float width=0.4f,height=0.4f;bool playersOnly=true,render=false,projectiles=false;float color[4]={1,1,1,1};};
 struct HitboxShared{std::mutex guard;HitboxConfig cfg;volatile long fault=0;void(*log)(const char*)=nullptr;std::atomic<int> picks{0},applied{0};};   // picks / applied: diagnostic counters
 inline HitboxShared& Hitbox(){static auto* s=new HitboxShared;return *s;}
 inline HitboxConfig HitboxSnapshot(){auto& s=Hitbox();std::lock_guard<std::mutex> lock(s.guard);return s.cfg;}
 
+// Projectiles setting: the actors a player hits that are not alive, so the common filter refuses them. Low byte of
+// ActorTypeComponent (the legacy actor id): end crystal 0x47, shulker bullet 0x4c, dragon fireball 0x4f, fireball 0x55,
+// wither skulls 0x59 / 0x5b, small fireball 0x5e, wind charges 0x8d / 0x8f. Arrows, pearls, snowballs and potions are
+// left out: the game does not let you hit them, and one flying past would take the hit meant for the player behind.
+inline bool HitboxProjectile(uintptr_t actor){uintptr_t registry{},element{};uint32_t entity{};int32_t type{};
+ if(!ActorEntity(actor,&registry,&entity)||!Element(registry,entity,"ActorTypeComponent",4,&element)||!Read(element,&type)||(type&0x100))return false;
+ switch(type&0xff){case 0x47:case 0x4c:case 0x4f:case 0x55:case 0x59:case 0x5b:case 0x5e:case 0x8d:case 0x8f:return true;default:return false;}}
+inline bool HitboxAccepts(const Context& c,uintptr_t actor,const HitboxConfig& k){return CombatTargetValid(c,actor,k.playersOnly,true,true,true)||(k.projectiles&&HitboxProjectile(actor));}
 // Ray / box slab test over the segment start -> end; writes the entry fraction and returns true on a hit.
 inline bool HitboxRay(const float* box,const float* start,const float* end,float* t){
  const float eps=9.999999974752427e-07f;float tnear,tfar;
@@ -69,7 +77,7 @@ inline void HitboxPickWork(uintptr_t hit,const float* start,const float* end){
  const float grow[3]={k.width*0.5f,k.height*0.5f,k.width*0.5f};
  auto grown=[&](const float* b,float* e){e[0]=b[0]-grow[0];e[1]=b[1]-grow[1];e[2]=b[2]-grow[2];e[3]=b[3]+grow[0];e[4]=b[4]+grow[1];e[5]=b[5]+grow[2];};
  uintptr_t best=0;float bestT=FLT_MAX;
- HitboxEachActor(c,[&](uintptr_t actor){if(!CombatTargetValid(c,actor,k.playersOnly,true,true,true))return;uint64_t bb{};float b[6],e[6],t{};if(!Read(actor+F_ACTOR(0x248),&bb)||!bb||!Floats(bb,b,6))return;
+ HitboxEachActor(c,[&](uintptr_t actor){if(!HitboxAccepts(c,actor,k))return;uint64_t bb{};float b[6],e[6],t{};if(!Read(actor+F_ACTOR(0x248),&bb)||!bb||!Floats(bb,b,6))return;
   grown(b,e);const float value=HitboxRay(e,start,end,&t)?t:FLT_MAX;if(value<bestT){bestT=value;best=actor;}});
  if(!best)return;
  uint64_t bb{};float b[6],e[6],t=0;if(!Read(best+F_ACTOR(0x248),&bb)||!bb||!Floats(bb,b,6))return;grown(b,e);HitboxRay(e,start,end,&t);
@@ -153,7 +161,7 @@ inline int InstallHitboxHook(void(*log)(const char*)){static int state=0;if(stat
 inline void HitboxLinesWork(const float* camera,std::vector<WorldLine>* out){
  const HitboxConfig k=HitboxSnapshot();if(!k.enabled||!k.render)return;Context c{};if(!Local(&c))return;
  const float grow[3]={k.width*0.5f,k.height*0.5f,k.width*0.5f},thickness=1.5f;
- HitboxEachActor(c,[&](uintptr_t actor){if(!CombatTargetValid(c,actor,k.playersOnly,true,true,true))return;
+ HitboxEachActor(c,[&](uintptr_t actor){if(!HitboxAccepts(c,actor,k))return;
   uintptr_t registry{},element{};uint32_t entity{};uint64_t bb{};float pos[3],b[6],lift=0;if(!ActorEntity(actor,&registry,&entity)||!Element(registry,entity,"RenderPositionComponent",12,&element)||!Floats(element,pos,3))return;
   if(Element(registry,entity,"OffsetsComponent",0x44,&element))Floats(element,&lift,1);if(!Read(actor+F_ACTOR(0x248),&bb)||!bb||!Floats(bb,b,6))return;
   const float halfX=(b[3]-b[0])*0.5f,halfZ=(b[5]-b[2])*0.5f,y=pos[1]-lift;

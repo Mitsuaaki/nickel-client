@@ -16,6 +16,8 @@
 //   case the refusal stands. Nothing changes for the game's own recomposes.
 // - While the manager stays dirty (manager+0x179) the recompose is retried, for 600 updates.
 // - Any fault stops the module until restart.
+// - 1.26.70: MinecraftGame part +0x88 -> +0x90, platform +0x180 -> +0x188 and its slot +0x8a8 -> +0x8c0, manager flags
+//   +0x178.. -> +0x188.., pack record 0x128 -> 0x120 bytes, repository queue +0x190 -> +0x188 (reports/port-1.26.70/packsw.md).
 #pragma once
 #include "game_read.hpp"
 #include "game_render.hpp"
@@ -24,7 +26,6 @@
 #include <atomic>
 #include <mutex>
 #include <string>
-#include "port70_gate.hpp"
 
 namespace game {
 // status: 0 nothing yet / reload pending, 1 reloaded, 3 the game keeps own packs out here, 4 fault, 5 game function not found
@@ -64,7 +65,7 @@ inline int InstallPackHook(void(*log)(const char*)){auto& s=PackSwitcher();if(s.
 //   vtable back. Outside a world the game's complete reload runs as before.
 struct PackStepCall{void* unused;uintptr_t game;};
 inline bool PackQuietCompose(const Context& c,uintptr_t game,uint64_t manager,bool viaFile){auto& s=PackSwitcher();const uint32_t reload=Rva(0x837e60),compose=Rva(0x17cbf00);if(!reload||!compose)return false;
- auto* quiet=reinterpret_cast<volatile uint8_t*>(manager+0x178);*quiet=1;s.forcing=true;
+ auto* quiet=reinterpret_cast<volatile uint8_t*>(manager+V70(0x178,0x188));*quiet=1;s.forcing=true;
  if(viaFile)reinterpret_cast<void(*)(uintptr_t,bool)>(c.base+reload)(game,false);else reinterpret_cast<void(*)(uint64_t)>(c.base+compose)(manager);
  s.forcing=false;*quiet=0;return true;}
 // Colormaps (grass and leaf tints, baked when chunks are meshed): the game's own task 0x95f720, which takes nothing but
@@ -76,12 +77,18 @@ inline void PackColormapsRaw(const Context& c){const uint32_t colormaps=Rva(0x95
 // reloader, per client: 0x95a5d0): the first-person hand keeps one render object per held item (ItemInHandRenderer,
 // a map emptied by the game's 0x53323b0), the item renderer keeps its textures and the client a cache of item meshes.
 inline bool PackHeldRaw(const Context& c,uintptr_t client){static const uint8_t bytes[16]={0x56,0x48,0x83,0xec,0x20,0x48,0x89,0xd6,0x48,0x8b,0x02,0x48,0x8b,0x80,0xe8,0x0a};
+ if(V70(0,1)){   // 1.26.70 has no per-client function: its loop over the clients (0xd8f5e0) holds the same three calls, made here
+  const uint32_t hand=Rva(0x53323b0),items=Rva(0x6e6da30),meshes=Rva(0x68b03f0);if(!hand||!items||!meshes||!client)return false;
+  const uint64_t getHand=Virtual(c,client,VT_CLIENT(0xae8)),getItems=Virtual(c,client,VT_CLIENT(0xaf0)),getMeshes=Virtual(c,client,VT_CLIENT(0xac8));uint64_t object{};if(!getHand||!getItems||!getMeshes)return false;
+  if(CallGetter(getHand,client,&object)&&object)reinterpret_cast<void(*)(uint64_t)>(c.base+hand)(object);object=0;
+  if(CallGetter(getItems,client,&object)&&object)reinterpret_cast<void(*)(uint64_t)>(c.base+items)(object);object=0;
+  if(CallGetter(getMeshes,client,&object)&&object)reinterpret_cast<void(*)(uint64_t)>(c.base+meshes)(object);return true;}
  const uint32_t each=Rva(0x95a5d0);if(!each||!client||!HookTargetIs(c.base+each,bytes,16))return false;reinterpret_cast<void(*)(void*,uintptr_t)>(c.base+each)(nullptr,client);return true;}
 // The item renderer keeps the textures it fetched once (unordered_map at +0x1b0, filled only while empty, 0x6e6da30);
 // the game empties it (0x6e6fb10) only when it rebuilds the client's renderers. Emptied here, then the game's per-client
 // hot reload (0x95a5d0) fetches them again and drops the held item's render objects and the item mesh cache.
 inline bool PackItemTexturesRaw(const Context& c,uintptr_t client){static const uint8_t bytes[16]={0x41,0x56,0x56,0x57,0x53,0x48,0x83,0xec,0x28,0x48,0x8b,0x41,0x10,0x48,0x85,0xc0};
- const uint32_t clear=Rva(0x6e6fb10);const uint64_t get=client?Virtual(c,client,0xaf0):0;uint64_t renderer{};
+ const uint32_t clear=Rva(0x6e6fb10);const uint64_t get=client?Virtual(c,client,VT_CLIENT(0xaf0)):0;uint64_t renderer{};
  if(!clear||!get||!HookTargetIs(c.base+clear,bytes,16)||!CallGetter(get,client,&renderer)||!renderer)return false;
  reinterpret_cast<void(*)(uint64_t)>(c.base+clear)(renderer+0x1b0);return true;}
 // The game's own hot reload of its atlases (0x92aa20, {nullptr, game}): builds the terrain and item atlases again from
@@ -104,7 +111,7 @@ inline bool PackGeneratedTexturesRaw(const Context& c,uintptr_t game){static con
  reinterpret_cast<PackTaskResult*(*)(PackTaskResult*,PackStepCall*)>(c.base+rva)(&done,&call);return true;}
 inline bool PackSkyRaw(const Context& c){static const uint8_t code[16]={0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0x48,0x81,0xec,0xa8};
  const uint32_t rva=Rva(0x5363a00);const uintptr_t levelRenderer=lastLevelRenderer;uint64_t player{},dimension{};
- if(!rva||!levelRenderer||!CodeIs(c.base+rva,code,16)||!Read(levelRenderer+0x480,&player)||!player||!Read(player+0x988,&dimension)||!dimension)return false;
+ if(!rva||!levelRenderer||!CodeIs(c.base+rva,code,16)||!Read(levelRenderer+F_LEVELRENDERER(0x480),&player)||!player||!Read(player+F_LEVELRENDERERPLAYER(0x988),&dimension)||!dimension)return false;
  reinterpret_cast<void(*)(uint64_t,uint64_t)>(c.base+rva)(player,dimension);return true;}
 struct PackSuspendStep{uint32_t reference;uint8_t code[16];};
 inline const PackSuspendStep kPackSuspendSteps[]={   // onAppSuspended's order
@@ -124,16 +131,16 @@ inline void PackPlatformRestore(){auto& s=PackSwitcher();if(!s.platform)return;
 inline bool PackGraphicsRestartRaw(const Context& c,uintptr_t game){auto& s=PackSwitcher();
  static const uint8_t resumeCode[16]={0x55,0x41,0x57,0x41,0x56,0x56,0x57,0x53,0x48,0x81,0xec,0x08,0x05,0x00,0x00,0x48};static const uint8_t yesCode[3]={0xb0,0x01,0xc3};
  const uint32_t resume=Rva(0x8917d0),yes=Rva(0xea8b520);uint32_t state{};
- if(!resume||!yes||!CodeIs(c.base+resume,resumeCode,16)||!CodeIs(c.base+yes,yesCode,3)||Virtual(c,game+0x88,0x28)!=c.base+resume)return false;
+ if(!resume||!yes||!CodeIs(c.base+resume,resumeCode,16)||!CodeIs(c.base+yes,yesCode,3)||Virtual(c,game+V70(0x88,0x90),0x28)!=c.base+resume)return false;
  if(!Read(game+0x2dc,&state)||state!=kPackResumed)return false;   // already suspended or resuming: the game is busy
- uint64_t platform{},table{};if(!Read(game+0x180,&platform)||!platform||!Read(platform,&table)||table<c.base||table>=c.base+c.size)return false;
+ uint64_t platform{},table{};if(!Read(game+V70(0x180,0x188),&platform)||!platform||!Read(platform,&table)||table<c.base||table>=c.base+c.size)return false;
  if(!ReadBytes(table-8,reinterpret_cast<uint8_t*>(packPlatformTable),(int)sizeof packPlatformTable))return false;
  for(const auto& step:kPackSuspendSteps){const uint32_t rva=Rva(step.reference);if(!rva||!CodeIs(c.base+rva,step.code,16))return false;}
  PackColormapsRaw(c);
  PackStepCall call{nullptr,game};for(const auto& step:kPackSuspendSteps)reinterpret_cast<bool(*)(PackStepCall*)>(c.base+Rva(step.reference))(&call);
- packPlatformTable[1+0x8a8/8]=c.base+yes;s.platform=platform;s.platformTable=table;
+ packPlatformTable[1+V70(0x8a8,0x8c0)/8]=c.base+yes;s.platform=platform;s.platformTable=table;
  *reinterpret_cast<volatile uint64_t*>(platform)=(uint64_t)&packPlatformTable[1];
- reinterpret_cast<void(*)(uintptr_t)>(c.base+resume)(game+0x88);
+ reinterpret_cast<void(*)(uintptr_t)>(c.base+resume)(game+V70(0x88,0x90));
  s.stage=1;s.stepSince=GetTickCount64();return true;}
 // 1 reloaded (the game's own reload), 2 graphics restarted inside a world, 3 the game keeps own packs out, 5 function
 // missing, 6 recomposed inside a world but the graphics not restarted
@@ -142,11 +149,11 @@ inline int PackReloadRaw(const Context& c,uintptr_t game){
  if(reinterpret_cast<bool(*)(uintptr_t)>(keepsOut)(game))return 3;
  auto& s=PackSwitcher();Context world{};
  if(Local(&world)){if(!PackQuietCompose(c,game,manager,true))return 5;
-  uint8_t dirty{};if(Read(manager+0x179,&dirty)&&dirty==1)PackQuietCompose(c,game,manager,false);return PackGraphicsRestartRaw(c,game)?2:6;}
+  uint8_t dirty{};if(Read(manager+V70(0x179,0x189),&dirty)&&dirty==1)PackQuietCompose(c,game,manager,false);return PackGraphicsRestartRaw(c,game)?2:6;}
  s.forcing=true;reinterpret_cast<void(*)(uintptr_t,bool)>(c.base+reload)(game,false);s.forcing=false;return 1;}
 inline void PackSettleRaw(const Context& c,uintptr_t game){auto& s=PackSwitcher();const uint64_t manager=PackManager(c,game);const uint32_t compose=Rva(0x17cbf00);uint8_t dirty{},included{};
- if(!manager||!compose)return;if(Read(manager+0x17a,&included))s.included=included?1:0;
- if(Read(manager+0x179,&dirty)&&dirty==1){s.forcing=true;reinterpret_cast<void(*)(uint64_t)>(c.base+compose)(manager);s.forcing=false;}}
+ if(!manager||!compose)return;if(Read(manager+V70(0x17a,0x18a),&included))s.included=included?1:0;
+ if(Read(manager+V70(0x179,0x189),&dirty)&&dirty==1){s.forcing=true;reinterpret_cast<void(*)(uint64_t)>(c.base+compose)(manager);s.forcing=false;}}
 
 // The game's list of known packs (ResourcePackRepository, game vt[0x250]): its vector's buffer is replaced by every refresh.
 inline uint64_t PackRepoBuffer(uint64_t repo){uint64_t packs{},first{};return Read(repo+0x38,&packs)&&packs&&Read(packs,&first)?first:0;}
@@ -156,12 +163,12 @@ inline uint64_t PackRepoBuffer(uint64_t repo){uint64_t packs{},first{};return Re
 // that very function and the repository says it is initialized (queue state +0x60).
 inline bool PackRescanRaw(const Context& c,uintptr_t game){auto& s=PackSwitcher();const uint64_t get=Virtual(c,game,0x250);uint64_t repo{};if(!get||!CallGetter(get,game,&repo)||!repo)return false;
  const uint64_t reload=Virtual(c,repo,0x128);const uint32_t expected=Rva(0x17d8900);if(!reload||!expected||reload!=c.base+expected)return false;
- uint64_t queue{},state{};uint8_t ready{};if(!Read(repo+0x190,&queue)||!queue||!Read(queue,&state)||!state||!Read(state+0x60,&ready)||ready!=1)return false;
+ uint64_t queue{},state{};uint8_t ready{};if(!Read(repo+V70(0x190,0x188),&queue)||!queue||!Read(queue,&state)||!state||!Read(state+0x60,&ready)||ready!=1)return false;
  s.repo=repo;s.packsBefore=PackRepoBuffer(repo);reinterpret_cast<void(*)(uint64_t)>(reload)(repo);return true;}
 // One log line with the manager's state: packs in each of its four stacks (the second is the global one) and in the composed one, its flags (no notification, dirty, global included).
 inline void PackDiag(const Context& c,uintptr_t game,const char* when){auto& s=PackSwitcher();if(!s.log)return;const uint64_t manager=PackManager(c,game);if(!manager)return;
- auto count=[&](uint32_t offset){uint64_t stack{},first{},last{};return Read(manager+offset,&stack)&&stack&&Read(stack+8,&first)&&Read(stack+0x10,&last)&&last>=first?(int)((last-first)/0x128):-1;};
- uint8_t flags[3]{};ReadBytes(manager+0x178,flags,3);const uint64_t keepsOut=Virtual(c,game,0x700);uint64_t out{};const bool asked=keepsOut&&CallGetter(keepsOut,game,&out);
+ auto count=[&](uint32_t offset){uint64_t stack{},first{},last{};return Read(manager+offset,&stack)&&stack&&Read(stack+8,&first)&&Read(stack+0x10,&last)&&last>=first?(int)((last-first)/V70(0x128,0x120)):-1;};
+ uint8_t flags[3]{};ReadBytes(manager+V70(0x178,0x188),flags,3);const uint64_t keepsOut=Virtual(c,game,0x700);uint64_t out{};const bool asked=keepsOut&&CallGetter(keepsOut,game,&out);
  char line[240];snprintf(line,sizeof(line),"Pack Switcher: %s: packs per stack %d / %d (global) / %d / %d, composed %d; flags %d %d %d; keeps own packs out %d; forced %d",when,count(0x130),count(0x138),count(0x140),count(0x148),count(0x58),flags[0],flags[1],flags[2],asked?(int)(out&1):-1,(int)s.forced);s.log(line);}
 inline void PackSwitcherWork(uintptr_t game){auto& s=PackSwitcher();if(!s.enabled||!game)return;Context c{};if(!Supported(&c.base,&c.size))return;
  if(!s.pathTried){char text[1024]{};const uint32_t function=Rva(0x17ce790);const bool ok=function&&PackPathRaw(c.base+function,text,sizeof(text));
@@ -172,7 +179,7 @@ inline void PackSwitcherWork(uintptr_t game){auto& s=PackSwitcher();if(!s.enable
  if(s.rescan.load()){Context world{};if(Local(&world)){s.scanned=1;}else{s.rescan=0;const bool ok=PackRescanRaw(c,game);s.scanned=ok?2:3;if(ok)s.request=1;   // the game empties its stack of own packs when it reads the folders again: it is rebuilt from the active packs file right away
   if(s.log){char line[160];uint64_t packs{},first{},last{};const bool counted=ok&&Read(s.repo+0x38,&packs)&&packs&&Read(packs,&first)&&Read(packs+8,&last);
    snprintf(line,sizeof(line),ok?"Pack Switcher: the game read the player's pack folders again (%d packs known, list %s)":"Pack Switcher: this game build cannot be asked to read its pack folders again",counted?(int)((last-first)/0x20):-1,first!=s.packsBefore?"renewed":"unchanged");s.log(line);}}}
- if(!s.stage&&s.request.exchange(0)){PackDiag(c,game,"before");const int result=PackReloadRaw(c,game);PackDiag(c,game,"after");s.settle=result==1?600:0;if(result==1)PackSettleRaw(c,game);else if(result==2||result==6){uint8_t included{};if(Read(PackManager(c,game)+0x17a,&included))s.included=included?1:0;}s.quiet=result==2||result==6;s.status=result==2?1:result;
+ if(!s.stage&&s.request.exchange(0)){PackDiag(c,game,"before");const int result=PackReloadRaw(c,game);PackDiag(c,game,"after");s.settle=result==1?600:0;if(result==1)PackSettleRaw(c,game);else if(result==2||result==6){uint8_t included{};if(Read(PackManager(c,game)+V70(0x17a,0x18a),&included))s.included=included?1:0;}s.quiet=result==2||result==6;s.status=result==2?1:result;
   if(s.log)s.log(result==1?"Pack Switcher: packs reloaded from the active packs file":result==2?"Pack Switcher: inside a world, stack recomposed quietly; the game suspends and resumes its graphics":result==3?"Pack Switcher: the game keeps own packs out here, nothing changed":result==6?"Pack Switcher: inside a world, stack recomposed but the graphics could not be restarted (busy or unexpected game code); packs follow when the world is left":"Pack Switcher: reload function not found in this game build");}
  else if(s.stage){uint32_t state{};const bool read=Read(game+0x2dc,&state),late=GetTickCount64()-s.stepSince>kPackResumeLimitMs;
   // stage 1: the resume is queued, the game's first step (onResumeBegin) sets the state away from resumed; stage 2: until it is back
@@ -195,4 +202,3 @@ inline void PackSwitcherGameUpdate(void* game){auto& s=PackSwitcher();if(s.fault
   if(s.log){HMODULE module{};char name[MAX_PATH]{};char line[400];GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,(LPCSTR)where,&module);if(module)GetModuleFileNameA(module,name,MAX_PATH);
    const char* file=strrchr(name,'\\');snprintf(line,sizeof(line),"Pack Switcher: fault caught at %s+0x%llx (stage %d), module stopped until restart",file?file+1:"?",(unsigned long long)(where-(uintptr_t)module),s.stage);s.log(line);}}}
 }
-#include "port70_gate_end.hpp"
