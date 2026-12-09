@@ -1,5 +1,5 @@
 {
- "comment": "group packsw (native/game_pack_switcher.hpp). Proofs: reports/port-1.26.70/packsw.md.",
+ "comment": "group packsw (native/game_pack_switcher.hpp). Proofs: reports/port-1.26.70/packsw.md. 0xea8b520 ('mov al,1; ret' put in the platform's vtable copy) is NOT paired with its own 1.26.70 copy 0x100ca28c: that one is absent from the image's control flow guard table, so the game's guarded call through it stops the process (seen). 0x21e410 is the 1.26.70 'mov al,1; ret' that is in the table.",
  "code": {
   "0x17ce790": "0x19e62c0",
   "0x837e60": "0x119af40",
@@ -18,11 +18,14 @@
   "0x94cb00": "0x12a55d0",
   "0x94cd30": "0x12a5810",
   "0x8917d0": "0x11f73f0",
-  "0xea8b520": "0x100ca28c",
+  "0xea8b520": "0x21e410",
   "0x17d8900": "0x19ef2c0",
   "0x53323b0": "0x5cb9a50",
   "0x6e6da30": "0x5eeaa20",
-  "0x68b03f0": "0x60347a0"
+  "0x68b03f0": "0x60347a0",
+  "0x18d7620": "0x31b5630",
+  "0x18d7980": "0x31b5990",
+  "0x956910": "0x12add20"
  },
  "data": {}
 }

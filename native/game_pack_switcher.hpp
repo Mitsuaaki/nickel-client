@@ -91,6 +91,24 @@ inline bool PackItemTexturesRaw(const Context& c,uintptr_t client){static const 
  const uint32_t clear=Rva(0x6e6fb10);const uint64_t get=client?Virtual(c,client,VT_CLIENT(0xaf0)):0;uint64_t renderer{};
  if(!clear||!get||!HookTargetIs(c.base+clear,bytes,16)||!CallGetter(get,client,&renderer)||!renderer)return false;
  reinterpret_cast<void(*)(uint64_t)>(c.base+clear)(renderer+0x1b0);return true;}
+// The item renderer and the held item's render objects reach the item registry through a thread-local weak pointer
+// that the game sets for the length of its own work: a guard (0x18d7620, undone by 0x18d7980) fed by the weak pointer
+// its object at game+0x38 gives (vtable +0x18, written to the second argument). Outside such a guard the item renderer
+// stops the game on purpose (seen: 0x6e6db9d, and its 1.26.65 and 1.26.70 places), so the item steps run inside one.
+struct PackRegistryScope{uint8_t guard[0x18];uint64_t weak[2];bool entered;};
+inline bool PackRegistryEnter(const Context& c,uintptr_t game,PackRegistryScope* scope){static const uint8_t enter[16]={0x41,0x57,0x41,0x56,0x56,0x57,0x53,0x48,0x83,0xec,0x20,0x48,0x89,0xd6,0x80,0x39};
+ static const uint8_t leave[16]={0x56,0x57,0x53,0x48,0x83,0xec,0x20,0x80,0x39,0x01,0x0f,0x85,0x5d,0x01,0x00,0x00};*scope={};const uint32_t in=Rva(0x18d7620),out=Rva(0x18d7980);const uint64_t get=Virtual(c,game+0x38,0x18);
+ if(!in||!out||!get||!CodeIs(c.base+in,enter,16)||!CodeIs(c.base+out,leave,16))return false;
+ reinterpret_cast<void*(*)(uintptr_t,uint64_t*)>(get)(game+0x38,scope->weak);if(!scope->weak[1])return false;
+ reinterpret_cast<void(*)(uint8_t*,uint64_t*)>(c.base+in)(scope->guard,scope->weak);scope->entered=true;return true;}
+// What the game itself does for one client when its packs change: the body of its "for each client" (0x956820), which
+// takes {vtable, game} and the client. It empties the held item, the item renderer, the block meshes and the client's
+// own caches; the game fills them again as it draws.
+inline bool PackClientRaw(const Context& c,uintptr_t game,uintptr_t client){static const uint8_t bytes[24]={0x55,0x56,0x57,0x48,0x83,0xec,0x40,0x48,0x8d,0x6c,0x24,0x40,0x48,0xc7,0x45,0xf8,0xfe,0xff,0xff,0xff,0x48,0x89,0xd6,0x48};
+ const uint32_t rva=Rva(0x956910);if(!rva||!client||!CodeIs(c.base+rva,bytes,24))return false;uint64_t closure[2]={0,game};reinterpret_cast<void(*)(uint64_t*,uintptr_t)>(c.base+rva)(closure,client);return true;}
+// The guard takes its weak pointer by value and releases it itself (end of 0x18d7620): releasing it here too
+// underflowed the weak count and stopped the game at the third switch.
+inline void PackRegistryLeave(const Context& c,PackRegistryScope* scope){if(scope->entered)reinterpret_cast<void(*)(uint8_t*)>(c.base+Rva(0x18d7980))(scope->guard);scope->entered=false;}
 // The game's own hot reload of its atlases (0x92aa20, {nullptr, game}): builds the terrain and item atlases again from
 // the current stack and re-meshes the chunks. The resume above only uploads the atlases it already had (built from the
 // old stack, with the old layout), so it runs after the resume, then the game's own wait for the atlas loads (0x88df10).
@@ -101,8 +119,7 @@ inline int PackAtlasWaitRaw(const Context& c,uintptr_t game){static const uint8_
 inline constexpr uint64_t kPackAtlasLimitMs=10000;
 // What the game makes once, at its start, and the resume does not make again (all on the game thread):
 // - its generated item and environment textures, the startup task 0x95c230 ({vtable, game}, 16-byte result): watch,
-//   compass, lodestone and recovery compass atlases and the clouds. Without them the item renderer finds its watch
-//   atlas gone and stops the game on purpose (0x6e6da30), and the clouds keep the old pack's size;
+//   compass, lodestone and recovery compass atlases and the clouds, which otherwise keep the old pack's size;
 // - the sky of the world, chosen when the world renderer is made: LevelRendererPlayer (LevelRenderer+0x480) asks the
 //   stack for "<dimension>_cubemap/cubemap_N" (0x5363a00, with its dimension at +0x988), as on a dimension change.
 //   Without it a removed sky pack leaves the missing-texture sky and an added one is not drawn.
@@ -130,7 +147,7 @@ inline void PackPlatformRestore(){auto& s=PackSwitcher();if(!s.platform)return;
 // true: the game's resume is queued (stage 1 until its first step runs, stage 2 until it reports resumed)
 inline bool PackGraphicsRestartRaw(const Context& c,uintptr_t game){auto& s=PackSwitcher();
  static const uint8_t resumeCode[16]={0x55,0x41,0x57,0x41,0x56,0x56,0x57,0x53,0x48,0x81,0xec,0x08,0x05,0x00,0x00,0x48};static const uint8_t yesCode[3]={0xb0,0x01,0xc3};
- const uint32_t resume=Rva(0x8917d0),yes=Rva(0xea8b520);uint32_t state{};
+ const uint32_t resume=Rva(0x8917d0),yes=Rva(0xea8b520);uint32_t state{};   // yes: must be a function the game may call through its control flow guard (1.26.70: see map.d/packsw.json)
  if(!resume||!yes||!CodeIs(c.base+resume,resumeCode,16)||!CodeIs(c.base+yes,yesCode,3)||Virtual(c,game+V70(0x88,0x90),0x28)!=c.base+resume)return false;
  if(!Read(game+0x2dc,&state)||state!=kPackResumed)return false;   // already suspended or resuming: the game is busy
  uint64_t platform{},table{};if(!Read(game+V70(0x180,0x188),&platform)||!platform||!Read(platform,&table)||table<c.base||table>=c.base+c.size)return false;
@@ -193,8 +210,9 @@ inline void PackSwitcherWork(uintptr_t game){auto& s=PackSwitcher();if(!s.enable
    PackColormapsRaw(c);const bool generated=PackGeneratedTexturesRaw(c,game);PackAtlasesRaw(c,game);const bool sky=PackSkyRaw(c);
    if(s.log&&(!generated||!sky)){char line[120];snprintf(line,sizeof(line),"Pack Switcher: generated textures %s, sky %s",generated?"made again":"skipped",sky?"chosen again":"skipped");s.log(line);}
    s.stage=3;s.stepSince=GetTickCount64();return;}
-  Context world{};const bool items=Local(&world)&&PackItemTexturesRaw(c,world.client),held=items&&PackHeldRaw(c,world.client);
-  if(s.log)s.log(held?"Pack Switcher: the game resumed its graphics (textures, atlases, fonts, particles, animations, actors, lighting, held items)":"Pack Switcher: the game resumed its graphics, held items not cleared (no world or function not found)");}
+  Context world{};PackRegistryScope scope{};const bool scoped=PackRegistryEnter(c,game,&scope);
+  const bool items=scoped&&Local(&world)&&PackClientRaw(c,game,world.client),held=items;PackRegistryLeave(c,&scope);
+  if(s.log)s.log(held?"Pack Switcher: the game resumed its graphics (textures, atlases, fonts, particles, animations, actors, lighting, held items)":"Pack Switcher: the game resumed its graphics, held items not cleared (no world, no item registry or function not found)");}
  else if(s.settle>0){--s.settle;PackSettleRaw(c,game);if(s.settle==480)PackDiag(c,game,"120 updates later");}}
 inline int PackFaultFilter(EXCEPTION_POINTERS* info,uintptr_t* where){*where=info&&info->ExceptionRecord?(uintptr_t)info->ExceptionRecord->ExceptionAddress:0;return EXCEPTION_EXECUTE_HANDLER;}
 inline void PackSwitcherGameUpdate(void* game){auto& s=PackSwitcher();if(s.fault)return;uintptr_t where=0;
