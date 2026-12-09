@@ -25,8 +25,9 @@
 // coefficient scores farther than 5 blocks from the start (near the goal: the best estimate when it is a block closer than
 // the start); the path then ends "incomplete" and a new search starts from its end. A block goal adds the least cost of
 // breaking into its cell and head cell to every other estimate. A search that expands every reachable cell without
-// touching an unloaded chunk or the Cache Radius proves the goal unreachable. The search runs in 4 ms slices on the tick
-// thread up to Search Time.
+// touching an unloaded chunk or the Cache Radius proves the goal unreachable. The search runs in slices on the tick
+// thread (4 ms while a path is walked, 10 ms while standing) up to Search Time. Walk first: every goal but Tunnel and Mine
+// targets is first searched without breaking or placing (40 % of Search Time); see PfWalkFirst.
 // Execution (per tick): steps already reached (the next four are checked) are dropped; a finished complete path is
 // "arrived". A step first breaks its listed cells (face chosen by view direction and free neighbours, aim within 12 deg,
 // start / continue destroy through the game mode, 600 tick limit, best hotbar tool; Save Tools keeps tools with more than
@@ -443,7 +444,7 @@ struct PfController{
  std::vector<PfStuck> stuck;std::vector<PfView::Region> mobRegions;std::vector<PfP> spawners;std::unordered_map<uint64_t,uint8_t> spawnerBlocks;
  PfGotoState gotoS;PfWanderState wander;PfFollowState follow;PfMineState mine;PfTunnelState tunnel;PfBuildState build;bool userPaused=false;
  bool eating=false,eatTimer=false;int64_t eatNs=0;bool eatCool=true;int64_t eatCoolNs=0;
- bool retry=false;int64_t retryNs=0;bool contPending=false,contSearch=false;int64_t contNs=0;   // retry 1000 ms after nothing found; next segment 1500 ms after a partial one
+ bool retry=false;int64_t retryNs=0;bool contPending=false,contSearch=false;int64_t contNs=0;bool walkPass=false,walkFail=false;uint64_t walkFailId=0;PfP walkFailAt;   // retry 1000 ms after nothing found; next segment 1500 ms after a partial one
  int64_t junkNs=0;bool junkTimer=false;   // retry of a search that found nothing, 1000 ms later
  bool deathKnown=false,wasDead=false;PfP death;
  // Progress watchdog: ticks spent steering without reaching a new cell or getting closer to the goal, consecutive
@@ -747,7 +748,7 @@ inline std::string PfCellText(const PfP& p){return std::to_string(p.x)+" "+std::
 // ---- search start and results
 inline void PfReleaseInputs(PfShared& sh){sh.active=false;sh.jump=false;sh.sneak=false;sh.holdJump=false;sh.lastJump=false;}
 inline void PfReset(PfController& k,const PfSelf* s){PfExecClear(k.exec,s);k.exec.placed.clear();k.proc=kPfNone;k.state=0;k.hasGoal=false;k.goalId=0;k.search.reset();k.replanSearch=false;k.path.clear();k.hasPath=false;k.pathComplete=false;
- k.arrived=false;k.noPath=false;k.status.clear();k.procBreak=k.procPlace=true;k.eating=false;PfProgressReset(k);k.visited.clear();auto& sh=PathFinder();PfReleaseInputs(sh);RotRelease(kRotPathFinder);std::lock_guard<std::mutex> l(sh.guard);sh.pathPoints.clear();sh.thinkPoints.clear();sh.hasGoal=false;}
+ k.arrived=false;k.noPath=false;k.walkPass=k.walkFail=false;k.status.clear();k.procBreak=k.procPlace=true;k.eating=false;PfProgressReset(k);k.visited.clear();auto& sh=PathFinder();PfReleaseInputs(sh);RotRelease(kRotPathFinder);std::lock_guard<std::mutex> l(sh.guard);sh.pathPoints.clear();sh.thinkPoints.clear();sh.hasGoal=false;}
 inline void PfBuildOpt(PfController& k,const PfSelf& s,const PfConfig& cfg,PfOpt& o){o=PfOpt();o.sprint=cfg.allowSprint;o.parkour=cfg.allowParkour;o.brk=cfg.allowBreak&&k.procBreak;o.place=cfg.allowPlace&&k.procPlace;o.maxFall=std::max(1,cfg.maxFall);
  o.blocks=PfThrowawayCount(s,cfg.throwaway);int slot{},dim=0;ReadDimension(&dim);o.bucketFall=cfg.bucketClutch&&PfHotbarName(s,"water_bucket",&slot)&&dim!=1?cfg.maxClutchFall:0;}
 // Least cost of entering a block goal: the break cost of its cell and of the head cell above when they hold blocks (a closed
@@ -773,9 +774,24 @@ inline std::string PfSnapGoal(PfController& k,const PfSelf& s,const PfConfig& cf
  if(PfPass2(v,p)&&!PfStand(v,PfAdd(p,0,-1,0))&&!PfSwim(v,p)&&!PfClimb(v,p))
   for(int d=1;d<=3;++d){const PfP q=PfAdd(p,0,-d,0);if(!PfFree(v,q))break;if(PfStand(v,PfAdd(q,0,-1,0))||PfSwim(v,q)||PfClimb(v,q)){g.p=q;return PfCellText(p)+" is in the air, going to the ground below at "+PfCellText(q);}}
  return {};}
-inline void PfStartSearch(PfController& k,const PfSelf& s,const PfConfig& cfg,bool replan,const PfP* from=nullptr){
- PfWorldBegin(k.world,s.c,cfg,s.cell.x,s.cell.z);auto S=std::make_unique<PfSearch>();S->view.w=&k.world;PfBuildOpt(k,s,cfg,S->view.o);k.lastOpt=S->view.o;
- S->goal=k.goal;S->goal.extra=PfGoalEntry(S->view,S->goal);S->start=from?*from:PfStartCell(k,s);k.contSearch=from!=nullptr;if(!from)k.contPending=false;S->grounded=!from&&(s.onGround||s.inWater||s.climb);S->greed=std::max(1.0,(double)cfg.searchGreed);S->maxMs=std::max(250,cfg.searchTime);S->cap=S->view.o.blocks;S->view.regions=k.mobRegions;
+// Walk first: a goal is searched without breaking or placing before the full search, so the world is only changed when
+// walking alone (doors, jumps, swimming and falls included) does not get there. The walk pass is kept when it reaches the
+// goal at no more than 3 times the straight way plus 200 ticks (a longer detour is left to the full search, which weighs it
+// against digging), or when its partial path ends at least 8 blocks closer; otherwise the same search runs again with
+// everything the settings allow, and the walk pass is skipped within 24 blocks of where it failed (for that goal when
+// travelling; for any goal in Mine, Chop and Build, whose goal changes with every block). It is also skipped while a step
+// of the path is marked stuck. Tunnel and Mine dig by nature and search once, except Mine looking for blocks (a random
+// column goal), which walks first too. The walk pass gets 40 % of Search Time.
+inline constexpr double kPfWalkShare=0.4,kPfWalkGain=8.0*kPfSprint;
+inline bool PfWalkOpt(PfOpt& o){if(!o.brk&&!(o.place&&o.blocks>0))return false;o.brk=false;o.place=false;o.blocks=0;return true;}
+inline bool PfWalkAccept(PfSearch& S){if(S.status==1)return S.nodes[S.endNode].g<=3.0*S.goal.h(S.start)+200.0&&PfBuildPath(S,S.endNode);if(S.status!=0||!PfPartial(S)||S.moves.empty())return false;
+ return S.goal.h(S.moves.back().to)<=S.goal.h(S.start)-kPfWalkGain;}
+inline bool PfWalkFirst(const PfController& k,const PfP& start){if(k.proc==kPfTunnel||(k.proc==kPfMine&&k.goal.kind!=2))return false;for(auto& x:k.stuck)if(k.tick-x.at<=1200)return false;
+ const bool work=k.proc==kPfMine||k.proc==kPfChop||k.proc==kPfBuild;return !(k.walkFail&&(work||k.walkFailId==k.goalId)&&std::abs(start.x-k.walkFailAt.x)+std::abs(start.y-k.walkFailAt.y)+std::abs(start.z-k.walkFailAt.z)<=24);}
+inline void PfStartSearch(PfController& k,const PfSelf& s,const PfConfig& cfg,bool replan,const PfP* from=nullptr,bool second=false){
+ if(!second)PfWorldBegin(k.world,s.c,cfg,s.cell.x,s.cell.z);auto S=std::make_unique<PfSearch>();S->view.w=&k.world;PfBuildOpt(k,s,cfg,S->view.o);k.lastOpt=S->view.o;   // lastOpt: everything allowed, a walk path is valid under it too
+ S->start=from?*from:PfStartCell(k,s);k.walkPass=!second&&PfWalkFirst(k,S->start)&&PfWalkOpt(S->view.o);
+ S->goal=k.goal;S->goal.extra=PfGoalEntry(S->view,S->goal);k.contSearch=from!=nullptr;if(!from)k.contPending=false;S->grounded=!from&&(s.onGround||s.inWater||s.climb);S->greed=std::max(1.0,(double)cfg.searchGreed);S->maxMs=std::max(250,cfg.searchTime)*(k.walkPass?kPfWalkShare:1.0);S->cap=S->view.o.blocks;S->view.regions=k.mobRegions;
  for(auto& x:k.stuck)if(k.tick-x.at<=1200)S->view.regions.push_back({x.p,0,20.0});
  PfSearchBegin(*S);k.search=std::move(S);k.replanSearch=replan;if(!replan){k.path.clear();k.hasPath=false;k.pathComplete=false;}}
 // New search from the current position, at least 500 ms after the previous one (the path is followed meanwhile).
@@ -800,7 +816,10 @@ inline void PfWatch(PfController& k,const PfSelf& s,const PfConfig& cfg,const Pf
 // route (nodes are keyed by position only, so a cheaper route with more placed blocks can hide one within the budget).
 inline bool PfProven(const PfSearch& S,const PfWorld& w,bool continued){return S.status==2&&!w.edge&&!continued&&S.grounded&&S.nodes.size()>1&&(S.cap==0||!S.view.o.place);}
 // Search result: a full or partial path replaces the current one; no path at all tells the process (no path notification).
-inline void PfFinishSearch(PfController& k,const PfSelf& s,bool){
+inline void PfFinishSearch(PfController& k,const PfSelf& s,const PfConfig& cfg,bool){
+ if(k.walkPass){k.walkPass=false;PfSearch& W=*k.search;
+  if(!PfWalkAccept(W)){k.walkFail=true;k.walkFailId=k.goalId;k.walkFailAt=W.start;const PfP from=W.start;const bool cont=k.contSearch,replan=k.replanSearch;
+   PfStartSearch(k,s,cfg,replan,cont?&from:nullptr,true);return;}}
  PfSearch& S=*k.search;bool ok=false,complete=false;
  const bool proven=PfProven(S,k.world,k.contSearch);
  if(S.status==1){ok=PfBuildPath(S,S.endNode);complete=ok;}else if(!proven&&PfPartial(S))ok=true;
@@ -826,9 +845,10 @@ inline void PfFinishSearch(PfController& k,const PfSelf& s,bool){
    :"no route found within the search time, the closest reachable cell is "+PfCellText(closest);
   k.failReason=why;if(proven)k.unreachable=true;}
  k.search.reset();k.replanSearch=false;(void)s;}
-inline void PfSearchTick(PfController& k,const PfSelf& s){
- PfSearch& S=*k.search;const int64_t t0=PfNow();while(S.status==0&&ActionMs(t0)<4.0&&ActionMs(S.began)<S.maxMs)PfSearchStep(S,32);
- if(S.status!=0)PfFinishSearch(k,s,false);else if(ActionMs(S.began)>=S.maxMs)PfFinishSearch(k,s,true);}
+// Slice per tick: 4 ms while a path is being walked, 10 ms while the player stands waiting for one.
+inline void PfSearchTick(PfController& k,const PfSelf& s,const PfConfig& cfg){
+ PfSearch& S=*k.search;const double slice=k.hasPath&&!k.path.empty()?4.0:10.0;const int64_t t0=PfNow();while(S.status==0&&ActionMs(t0)<slice&&ActionMs(S.began)<S.maxMs)PfSearchStep(S,32);
+ if(S.status!=0)PfFinishSearch(k,s,cfg,false);else if(ActionMs(S.began)>=S.maxMs)PfFinishSearch(k,s,cfg,true);}
 // Validity (every 10 ticks): from the second step on, each step's move must still be generated from its start cell with a finite cost.
 inline bool PfPathValid(PfController& k){if(k.path.size()<2)return true;k.world.cells.clear();PfView v;v.w=&k.world;v.o=k.lastOpt;std::vector<PfMove> moves;
  for(size_t i=1;i<k.path.size();++i){const PfStep& st=k.path[i];moves.clear();PfMoves(v,st.from,moves);bool found=false;
@@ -1277,7 +1297,7 @@ inline void PfTickWork(){
  PfAvoidUpdate(k,s,cfg);
  bool paused=k.userPaused;if(sh.keyPause.load()){if(ActionMs(sh.keyNs.load())>1500.0)sh.keyPause=false;else paused=true;}
  if(paused){PfExecClear(k.exec,&s);k.state=4;PfPublish(k,s,cfg);PfRotate(cfg,out);return;}
- if(k.search)PfSearchTick(k,s);
+ if(k.search)PfSearchTick(k,s,cfg);
  k.exec.minDurability=cfg.saveTools?10:0;
  if(k.exec.toolWorn){k.exec.toolWorn=false;PfReset(k,&s);PfMessage("Stopped so your tool does not break.");PfPublish(k,s,cfg);PfRotate(cfg,out);return;}
  if(PfAutoEat(k,s,cfg)){PfIdle(k.exec,s,out);k.state=3;PfPublish(k,s,cfg);PfRotate(cfg,out);return;}

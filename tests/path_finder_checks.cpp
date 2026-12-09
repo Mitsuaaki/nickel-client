@@ -4,7 +4,8 @@
 //   lower bound of the real entry cost;
 // - a goal behind a long wall is found through the detour, never reported as proven unreachable;
 // - a sealed goal is proven unreachable (every reachable cell expanded without touching the edge of the known world);
-// - PfGoalProblem refuses goals in unbreakable blocks and in the air, and accepts a goal inside a breakable block.
+// - PfGoalProblem refuses goals in unbreakable blocks and in the air, and accepts a goal inside a breakable block;
+// - walk first: the pass without breaking goes around a wall the full search digs through, and is refused when shut in.
 #include "game_movement_e.hpp"
 #include <cstdio>
 
@@ -77,7 +78,7 @@ int main(){
     //    means "arrived", so a finished continuation search must never leave the path empty or unjoined but complete
   TestWorld world;
   auto finish=[&](PfController& k,bool cont){k.world=world.w;k.search=std::make_unique<PfSearch>(Run(world,Block({6,0,0}),{3,0,0},true));
-   k.contSearch=cont;PfFinishSearch(k,PfSelf{},false);};
+   k.contSearch=cont;PfFinishSearch(k,PfSelf{},PfConfig{},false);};
   PfStep before;before.from={0,0,0};before.to={3,0,0};
   {PfController k;k.hasPath=true;k.path={before};k.contSearch=true;finish(k,true);
    check(k.path.size()>1&&k.path.front().from==PfP{0,0,0}&&k.path.back().to==PfP{6,0,0}&&k.pathComplete,
@@ -92,5 +93,21 @@ int main(){
    check(k.contPending,"the next segment is searched again");}
   {PfController k;k.hasPath=true;k.path={before};finish(k,false);   // a new search (not a continuation) replaces the path
    check(!k.path.empty()&&k.path.front().from==PfP{3,0,0}&&k.pathComplete,"a new search replaces the path");}}
+
+ {  // 6. walk first: a wall across the way is walked around, and broken only when there is no way on foot
+  TestWorld world;for(int z=-12;z<=12;++z)for(int y=0;y<=2;++y)world.Set({5,y,z},Stone(0.5f));
+  PfOpt walk;walk.brk=true;walk.place=false;
+  check(PfWalkOpt(walk)&&!walk.brk&&!walk.place,"the walk pass turns breaking and placing off");
+  PfOpt none;none.brk=false;none.place=false;check(!PfWalkOpt(none),"with nothing to turn off there is no walk pass");
+  PfSearch direct=Run(world,Block({10,0,0}),{0,0,0},true);int broken=0;if(direct.status==1){PfBuildPath(direct,direct.endNode);for(auto& st:direct.moves)broken+=st.nbrk;}
+  check(direct.status==1&&broken>0,"the full search alone digs through the wall (cheaper than the detour)");
+  PfSearch first=Run(world,Block({10,0,0}),{0,0,0},false);const bool kept=PfWalkAccept(first);broken=0;for(auto& st:first.moves)broken+=st.nbrk;
+  check(kept&&broken==0&&!first.moves.empty()&&first.moves.back().to==PfP{10,0,0},"the walk pass goes around it without breaking anything");
+  TestWorld longWall;for(int z=-kHalf;z<kHalf;++z)for(int y=0;y<=2;++y)longWall.Set({5,y,z},Stone(0.5f));   // the only gap is 40 blocks away
+  PfSearch detour=Run(longWall,Block({6,0,0}),{0,0,0},false);
+  check(detour.status==1&&!PfWalkAccept(detour),"a detour of more than 3 times the straight way plus 200 ticks is left to the full search");
+  TestWorld box;for(int x=-2;x<=2;++x)for(int z=-2;z<=2;++z)for(int y=0;y<=3;++y)if(std::abs(x)==2||std::abs(z)==2||y==3)box.Set({x,y,z},Stone(0.5f));
+  PfSearch shut=Run(box,Block({10,0,0}),{0,0,0},false);
+  check(!PfWalkAccept(shut),"shut in, the walk pass is refused and the full search takes over");}
 
  std::printf("%s\n",failed?"path finder checks FAILED":"path finder checks passed");return failed?1:0;}
