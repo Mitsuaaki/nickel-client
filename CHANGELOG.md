@@ -9,6 +9,14 @@ Nickel's change history comes from its commits and, once published, its releases
 Write a short imperative commit or PR title describing the resulting behavior; release notes are written from that
 record. Do not add a handwritten entry here for each change.
 
+## 2.6.1-beta
+
+### Added
+
+- Armor HUD: a Hotbar mode that shows your armor and your off-hand item in slots next to the hotbar, with the game's
+  durability bar, in the style of Java clients.
+- Armor HUD: Totem Count, the totems you carry shown above the hotbar (Hotbar mode).
+
 ## 2.6.0-beta
 
 ### Added
