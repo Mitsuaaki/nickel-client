@@ -24,8 +24,6 @@ inline constexpr Step kBlockLegacy[]={{0x8,0x98,0},{0xe0,0x100,8},{0x130,0x163,1
 inline constexpr Slot kBlockLegacySlots[]={{1,1}};
 inline constexpr Step kLevelRenderer[]={{0x1d0,0x418,0},{0x480,0x480,8}};
 inline constexpr Slot kLevelRendererSlots[]={{1,1}};
-inline constexpr Step kI18n[]={{1,0,0}};
-inline constexpr Slot kI18nSlots[]={{0x80,0x50}};
 inline constexpr Step kBlock[]={{0x68,0x68,0},{0xf0,0x114,8}};
 inline constexpr Slot kBlockSlots[]={{1,1}};
 inline constexpr Step kLevelChunk[]={{0x1c8,0x1d0,96}};
@@ -66,8 +64,6 @@ inline constexpr Slot kBedBlockActorSlots[]={{1,1}};
 #define VT_BLOCKLEGACY(offset) game::V70(offset,std::integral_constant<uint32_t,game::layout::MovedSlot(game::layout::kBlockLegacySlots,game::CountOf(game::layout::kBlockLegacySlots),offset)>::value)
 #define F_LEVELRENDERER(offset) game::V70(offset,std::integral_constant<uint32_t,game::layout::Moved(game::layout::kLevelRenderer,game::CountOf(game::layout::kLevelRenderer),offset)>::value)
 #define VT_LEVELRENDERER(offset) game::V70(offset,std::integral_constant<uint32_t,game::layout::MovedSlot(game::layout::kLevelRendererSlots,game::CountOf(game::layout::kLevelRendererSlots),offset)>::value)
-#define F_I18N(offset) game::V70(offset,std::integral_constant<uint32_t,game::layout::Moved(game::layout::kI18n,game::CountOf(game::layout::kI18n),offset)>::value)
-#define VT_I18N(offset) game::V70(offset,std::integral_constant<uint32_t,game::layout::MovedSlot(game::layout::kI18nSlots,game::CountOf(game::layout::kI18nSlots),offset)>::value)
 #define F_BLOCK(offset) game::V70(offset,std::integral_constant<uint32_t,game::layout::Moved(game::layout::kBlock,game::CountOf(game::layout::kBlock),offset)>::value)
 #define VT_BLOCK(offset) game::V70(offset,std::integral_constant<uint32_t,game::layout::MovedSlot(game::layout::kBlockSlots,game::CountOf(game::layout::kBlockSlots),offset)>::value)
 #define F_LEVELCHUNK(offset) game::V70(offset,std::integral_constant<uint32_t,game::layout::Moved(game::layout::kLevelChunk,game::CountOf(game::layout::kLevelChunk),offset)>::value)

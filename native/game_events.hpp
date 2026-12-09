@@ -9,7 +9,7 @@
 // match the expected prologue. Reach is measured in the attack hook; the "local player attack" test compares mode+8
 // with the local actor.
 // 1.26.70 (reports/port-1.26.70/core.md): actor fields through F_ACTOR, attribute ids +1 (health 7, absorption 0xe,
-// attack damage 0xd, hunger 2), item vtable -8, I18n translate slot 0x50, block name at legacy+0xf0; the three packets
+// attack damage 0xd, hunger 2), item vtable -8, I18n translate slot 0x80 (unchanged), block name at legacy+0xf0; the three packets
 // keep their layout (same factory code). CompoundTag reads (enchantments) are off there.
 #pragma once
 #include "game_read.hpp"
@@ -180,7 +180,8 @@ inline bool PlayerContainer(const Context& context,uint64_t* container){
 }
 // Name of a non-player entity: key = actor->vtable[0xf0](actor, &string);
 // name = i18n->vtable[0x80](i18n, &string, &key, &empty shared_ptr), i18n = object at game RVA 0x128d1290
-// (1.26.70: slot 0x50, same function).
+// (1.26.70: the same slot 0x80, the game's own callers use it, 0x8c8b66; the function at 0x50 fills a 64-byte map and
+// overran the string given here).
 // Two game calls. The returned strings belong to the game's allocator and are never freed (a few dozen bytes); the result
 // is cached per entity TYPE (actor vtable), so there is one call per type.
 inline void EntityNameCall(uint64_t key,uint64_t i18n,uint64_t translate,uint64_t actor,char* out,size_t capacity){
@@ -194,7 +195,7 @@ inline std::string EntityId(const Context& context,uint64_t actor){char raw[96]{
 inline void EntityName(const Context& context,uint64_t actor,char* out,size_t capacity){
  struct Known{uint64_t table;char name[64];};static Known known[32]{};static int next=0;out[0]=0;uint64_t table{};if(!Read(actor,&table)||!table)return;
  for(auto& entry:known)if(entry.table==table){strncpy_s(out,capacity,entry.name,_TRUNCATE);return;}
- const uint64_t key=Virtual0(context,actor,0xf0),i18n=context.base+Rva(0x128d1290),translate=Virtual0(context,i18n,VT_I18N(0x80));Known& slot=known[next++%32];slot.table=table;slot.name[0]=0;
+ const uint64_t key=Virtual0(context,actor,0xf0),i18n=context.base+Rva(0x128d1290),translate=Virtual0(context,i18n,0x80);Known& slot=known[next++%32];slot.table=table;slot.name[0]=0;
  if(key&&translate)EntityNameCall(key,i18n,translate,actor,slot.name,sizeof(slot.name));strncpy_s(out,capacity,slot.name,_TRUNCATE);
 }
 inline bool FillTarget(const Context& context,uintptr_t actor,Target* target){

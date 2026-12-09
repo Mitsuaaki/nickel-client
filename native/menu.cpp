@@ -1228,7 +1228,7 @@ void DrawHud(ImTextureID logo){
     // Groups are separated by an empty line (not drawn): header, performance, then the left-hand groups (position, world,
     // player, network); on the right, display then target.
     std::vector<std::string> group;auto flush=[&](std::vector<std::string>& column){if(group.empty())return;if(!column.empty())column.push_back("");for(auto& text:group)column.push_back(text);group.clear();};
-    int enabledCount=0;for(auto& item:modules)if(item.enabled)++enabledCount;add(left,"Nickel %s","2.0");add(left,"Minecraft %s","1.26.62.01");add(left,"Modules: %d / %d enabled",enabledCount,(int)modules.size());
+    int enabledCount=0;for(auto& item:modules)if(item.enabled)++enabledCount;add(left,"Nickel %s",nickel::pub::kRunningNickel);add(left,"%s",game::currentBuild>=0?game::CurrentProfile().name:"Minecraft");add(left,"Modules: %d / %d enabled",enabledCount,(int)modules.size());
     if(Flag(*debug,"performance",true)&&frames>0){add(group,"FPS: %.0f (avg %.2f ms, max %.2f ms)",frames*1000/std::max(total,.001f),total/frames,worst);add(group,"Renderer: %s",backendName?backendName:"Unknown");flush(left);}frames=0;worst=0;total=0;
     std::vector<std::string> info;auto close=[&]{if(group.empty())return;if(!info.empty())info.push_back("");for(auto& text:group)info.push_back(text);group.clear();};
     game::Player me{};float yaw=0;const bool live=game::ReadPlayer(&me);game::DebugInfo extra{};const bool known=live&&game::ReadDebug(&extra,Flag(*debug,"target",true));

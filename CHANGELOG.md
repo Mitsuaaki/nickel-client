@@ -9,6 +9,14 @@ Nickel's change history comes from its commits and, once published, its releases
 Write a short imperative commit or PR title describing the resulting behavior; release notes are written from that
 record. Do not add a handwritten entry here for each change.
 
+## 2.1.0-beta
+
+### Fixes
+
+- Minecraft 1.26.70: the game no longer crashes when Nickel reads the name of a mob (aiming at a mob or fighting one
+  with Target HUD, Debug Overlay or Kill Aura on, Nametags on mobs, scripts).
+- Debug Overlay shows the running Nickel and Minecraft versions.
+
 ## 2.0.0-beta
 
 ### Added
