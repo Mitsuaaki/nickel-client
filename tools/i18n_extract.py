@@ -23,7 +23,7 @@ import sync_catalog  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "i18n" / "source.json"
 UI_FILES = ["native/menu.cpp", "native/menu_*.hpp", "native/public_ui.hpp", "native/script_ui.hpp",
-            "native/public_page.hpp", "native/theme.hpp"]
+            "native/public_page.hpp", "native/theme.hpp", "native/world_seed_rules.hpp"]
 
 
 EXTRA = ["theme", "change", "modules", "module", "enabled"]      # shown texts the filter below takes for identifiers

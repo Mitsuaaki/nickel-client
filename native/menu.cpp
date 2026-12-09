@@ -128,7 +128,7 @@ bool GameMenuScreenShown();
 // Menu geometry, adjustable with the mouse: drag the title to move, drag an edge to resize that side,
 // drag a corner to change the overall scale, double-click the title to reset.
 float menuW=1012,menuH=578,menuWantW=1012,menuWantH=578,menuScale=1,menuX=-1,menuY=-1,dragW=0,dragH=0,dragScale=1,dragX=0,dragY=0;int dragMode=0;ImVec2 dragStart;std::map<std::string,float> animation;std::map<std::string,std::string> keybinds;std::map<std::string,int> keycodes;struct Notice{int kind;std::string title,body;};std::vector<Notice> notices;   // pending notifications (5 = module toggled by key, 7 = configs)
-bool mapOpen=false,worldCameraWanted=false;bool waypointsOpen=false;bool packsOpen=false,packsReload=false;HWND gameWindowForKeys=nullptr;const char* particleOptions[15]={"All Particles","Critical Hit","Sharpness","Totem","Potion Effects","Smoke","Flames","Explosions","Water Splashes","Bubbles","Portals","Hearts","Enchanting Table","Block Breaking","Redstone"};   // full-screen MiniMap view (World Map Key)
+bool mapOpen=false,worldCameraWanted=false;bool waypointsOpen=false;bool packsOpen=false,packsReload=false;bool seedOpen=false,seedOwnsMenu=false;nickel::seed::Result seedShown;HWND gameWindowForKeys=nullptr;const char* particleOptions[15]={"All Particles","Critical Hit","Sharpness","Totem","Potion Effects","Smoke","Flames","Explosions","Water Splashes","Bubbles","Portals","Hearts","Enchanting Table","Block Breaking","Redstone"};   // full-screen MiniMap view (World Map Key)
 #include "script_engine_api.hpp"   // the Luau engine, as the menu and the hooks see it (defined in script_engine.hpp)
 ScriptHost& MenuScriptHostInstance();   // what the engine may use of the menu (menu_script_host.hpp)
 Setting* listeningSetting=nullptr;Module* listeningModule=nullptr;const std::vector<std::string>& RegistryNames(bool blocks);   // key setting waiting for input (stored as "Name|code")
@@ -446,6 +446,7 @@ int keystrokeListening=-1;ImVec2 keystrokeRects[7][2];bool keystrokeDrawn[7]{};
 std::array<int,7> KeystrokeCustom(const Module& keys){std::array<int,7> out{};const Setting* st=nullptr;for(auto& one:keys.settings)if(one.id=="custom_keys")st=&one;if(!st)return out;size_t from=0;for(int i=0;i<7&&from<=st->text.size();++i){size_t to=st->text.find(',',from);if(to==std::string::npos)to=st->text.size();out[i]=atoi(st->text.substr(from,to-from).c_str());from=to+1;}return out;}
 void KeystrokeBind(int index,int code){Module* keys=nullptr;for(auto& m:modules)if(m.id=="keystrokes")keys=&m;if(!keys||index<0||index>6)return;auto custom=KeystrokeCustom(*keys);custom[index]=code;
  for(auto& st:keys->settings)if(st.id=="custom_keys"){std::string text;for(int i=0;i<7;++i){if(i)text+=",";text+=std::to_string(custom[i]);}st.text=text;Save(*keys,&st);}}
+void CloseSeedWindow();   // menu_seed.hpp
 void HandleKey(unsigned vk,long long lparam){
  // Menu key being recorded (Settings > Keybinds): modifiers count with their side; Escape cancels, Backspace / Delete
  // go back to Right Shift.
@@ -458,6 +459,7 @@ void HandleKey(unsigned vk,long long lparam){
  if(keystrokeListening>=0){const int index=keystrokeListening;keystrokeListening=-1;if(vk==VK_ESCAPE)return;KeystrokeBind(index,vk==VK_BACK||vk==VK_DELETE?0:(int)vk);return;}
  if(vk==VK_SHIFT||vk==VK_RSHIFT||vk==VK_LSHIFT||vk==VK_CONTROL||vk==VK_MENU||vk==VK_LWIN||vk==VK_RWIN)return;
  if(opened&&packsOpen){for(auto& item:modules)if(item.id=="pack_switcher"&&(vk==VK_ESCAPE||SettingKey(item,"manager_key")==(int)vk)&&gameWindowForKeys){ToggleMenu(gameWindowForKeys);break;}return;}   // pack window: Escape or its key closes it
+ if(opened&&seedOpen){auto bound=keycodes.find("world_seed");if(vk==VK_ESCAPE||(bound!=keycodes.end()&&bound->second==(int)vk))CloseSeedWindow();return;}   // World Seed window
  if(opened&&waypointsOpen)return;   // Waypoints manager: text input goes through ImGui
  if(opened&&mapOpen){for(auto& item:modules)if(item.id=="minimap"&&SettingKey(item,"world_map_key")==(int)vk&&gameWindowForKeys)ToggleMenu(gameWindowForKeys);return;}   // the same key closes the map
  if(opened){
@@ -481,6 +483,8 @@ void HandleKey(unsigned vk,long long lparam){
  for(auto& item:modules)if(item.id=="minimap"&&item.enabled&&gameWindowForKeys&&SettingKey(item,"world_map_key")==(int)vk){mapOpen=true;ToggleMenu(gameWindowForKeys);return;}
  for(auto& item:modules)if(item.id=="waypoints"&&item.enabled&&gameWindowForKeys&&SettingKey(item,"manager_key")==(int)vk){waypointsOpen=true;ToggleMenu(gameWindowForKeys);return;}   // Waypoints Manager Key; World Map Key opens a full-screen map with input captured like the menu
  for(auto& item:modules)if(item.id=="pack_switcher"&&item.enabled&&gameWindowForKeys&&SettingKey(item,"manager_key")==(int)vk){packsOpen=true;packsReload=true;ToggleMenu(gameWindowForKeys);return;}   // Pack Switcher Manager Key
+ for(auto& item:modules)if(item.id=="world_seed"&&!item.enabled&&gameWindowForKeys){auto bound=keycodes.find(item.id);bool dialog=false;for(auto& st:item.settings)if(st.id=="show_in")dialog=st.text=="Dialog";   // World Seed in Dialog mode: its key opens the seed window
+  if(dialog&&bound!=keycodes.end()&&bound->second==(int)vk){item.enabled=true;Save(item);seedOpen=true;seedOwnsMenu=true;ToggleMenu(gameWindowForKeys);if(!opened){seedOpen=false;seedOwnsMenu=false;}return;}}
  // "Panic key": turns off every module at once.
  if(menuKeys[0].code==(int)vk){for(auto& item:modules)if(item.enabled){item.enabled=false;Save(item);}return;}
  for(auto& bound:configKeys)if(bound.second==(int)vk){LoadConfig(std::string(bound.first));return;}   // config keys take precedence over module keys
@@ -496,7 +500,7 @@ void ToggleMenu(HWND hwnd){
  opened=!opened;game::menuPause=opened.load();
  if(opened){menuOpenedAt=GetTickCount64();for(int i=0;i<game::kScreenSlots;++i){const ULONGLONG at=game::otherScreenAt[i].load();menuOpenScreens[i]=at&&menuOpenedAt-at<250?game::otherScreenHash[i].load():0;}game::Context c{};menuOpenedInWorld=game::Local(&c);menuOpenedPlaying=Playing();}
  if(opened){GetClipCursor(&previousClip);ClipCursor(nullptr);cursorBalance=0;for(int i=0;i<16;++i){++cursorBalance;if(ShowCursor(TRUE)>=0)break;}SetCursor(LoadCursor(nullptr,IDC_ARROW));}
- else{while(cursorBalance>0){ShowCursor(FALSE);--cursorBalance;}if(!menuClosingForScreen&&GetForegroundWindow()==GetAncestor(hwnd,GA_ROOT))ClipCursor(&previousClip);listening=-1;hudEditing=false;mapOpen=false;waypointsOpen=false;packsOpen=false;dragMode=0;if(!interfaceOptions[2].value){search[0]=0;if(!OwnProbe())selected=-1;}}   // "Remember menu state": keep the search text and the open module
+ else{while(cursorBalance>0){ShowCursor(FALSE);--cursorBalance;}if(!menuClosingForScreen&&GetForegroundWindow()==GetAncestor(hwnd,GA_ROOT))ClipCursor(&previousClip);listening=-1;hudEditing=false;mapOpen=false;waypointsOpen=false;packsOpen=false;seedOpen=false;seedOwnsMenu=false;dragMode=0;if(!interfaceOptions[2].value){search[0]=0;if(!OwnProbe())selected=-1;}}   // "Remember menu state": keep the search text and the open module
 }
 void CloseMenu(HWND hwnd){if(opened)ToggleMenu(hwnd);}
 // The menu closes itself when the game opens another screen while it is up (chat, pause, inventory, disconnect, death
@@ -1370,6 +1374,19 @@ void DrawHud(ImTextureID logo){
   // Skin Stealer: saves once on activation, on the game thread, then turns itself off.
   {static Module* steal=ModuleById("skin_stealer");static bool was=false;auto& ss=game::SkinStealer();const bool on=steal&&steal->enabled;
    if(on&&!was){ss.done=false;ss.request=true;}was=on;if(on)useTick=true;if(ss.done.exchange(false)&&steal&&steal->enabled){steal->enabled=false;Save(*steal);was=false;}}
+  // World Seed (game_seed.hpp): read once on the game thread, then the module turns itself off. Chat mode writes it in
+  // chat and copies it; Dialog mode shows it in the seed window (menu_seed.hpp) when the menu is open, else in a notification.
+  {static Module* ws=ModuleById("world_seed");static bool was=false;static ULONGLONG askedAt=0;auto& s=game::WorldSeed();const bool on=ws&&ws->enabled;game::seedLog=WriteLog;
+   if(on&&!was){auto show=Find(*ws,"show_in");const bool chat=!show||show->text!="Dialog";s.chat=chat;s.copy=chat&&Flag(*ws,"copy_to_clipboard",true);s.done=false;s.request=true;askedAt=GetTickCount64();
+    if(!chat){seedShown=nickel::seed::Result{};if(opened)seedOpen=true;}}
+   was=on;if(on)useTick=true;
+   nickel::seed::Result r{};bool ended=false;
+   if(s.done.exchange(false)){r=s.result;ended=true;}
+   else if(on&&GetTickCount64()-askedAt>1000){game::Context c{};if(!game::Local(&c)&&s.request.exchange(false)){r.status=nickel::seed::Status::NoWorld;ended=true;}}   // no level tick runs outside a world
+   if(ended){const bool shown=nickel::seed::Shown(r);const std::string seed=nickel::seed::SeedText(r.raw);
+    if(s.chat){if(shown&&s.copy)ImGui::SetClipboardText(seed.c_str());if((r.status==nickel::seed::Status::NoWorld||r.status==nickel::seed::Status::Failed)&&notices.size()<16)notices.push_back({5,"World Seed",nickel::seed::Explain(r)});}   // no chat to write in
+    else{seedShown=r;if(!seedOpen&&notices.size()<16)notices.push_back({5,"World Seed",shown?lang::Tr("Seed")+std::string(" ")+seed:std::string(nickel::seed::Explain(r))});}
+    if(ws&&ws->enabled){ws->enabled=false;Save(*ws);}was=false;}}
   if(useTick){game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;}
   // Scaffold (game_actions.hpp): level tick + action queue; disabling it or an invalid player cancels pending sequences.
   {static Module* sc=ModuleById("scaffold");static bool was=false;auto& s=game::Scaffold();const bool on=sc&&sc->enabled;{std::lock_guard<std::mutex> lock(s.guard);s.enabled=on;
@@ -3007,6 +3024,7 @@ unsigned SyntheticButtons(unsigned buttons){std::lock_guard<std::mutex> lock(syn
 std::atomic<bool> vsyncDisabled{false};std::atomic<bool> streamHide{false};ImTextureID (*RequestBlur)(ImDrawList*)=nullptr;ImTextureID (*RequestMotionBlur)(ImDrawList*,const float*,float,int,float)=nullptr;void (*WriteLog)(const char*)=nullptr;const char* backendName=nullptr;ImTextureID (*UpdateImage)(int,const unsigned char*,int,int)=nullptr;ImTextureID (*GetImage)(int)=nullptr;
 #include "menu_waypoints.hpp"
 #include "menu_packs.hpp"
+#include "menu_seed.hpp"
 // Called by the renderer before NewFrame: bakes the queued sizes once the requests have settled for 0.15 s
 // (a HUD element being resized asks for a new size every frame). Returns true when the font texture must be recreated.
 // The language changed: every font is loaded again with the glyphs of the new language (same sizes as before).
@@ -3033,6 +3051,7 @@ void DrawMenu(float opacity,ImTextureID logo){
  DrawHud(logo);
  if(waypointsOpen){DrawWaypointManager(opacity);return;}
  if(packsOpen){DrawPackManager(opacity);return;}
+ if(seedOpen){DrawSeedWindow(opacity);return;}
  if(opacity<=0||hudEditing||mapOpen)return;auto& io=ImGui::GetIO();
  // Scale, size and place for this window (menu_fit.hpp): the menu, and its side panel shrink
  // together in a small window (text never below 0.7), and are drawn as before from 1920 x 1080 up. The player's own

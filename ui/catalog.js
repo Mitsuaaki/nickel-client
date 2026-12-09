@@ -10711,6 +10711,49 @@ window.NICKEL_CATALOG = {
    "settings": []
   },
   {
+   "id": "world_seed",
+   "name": "World Seed",
+   "description": "Shows the seed of the world you are in once, then turns itself off",
+   "category": "Utility",
+   "settings": [
+    {
+     "id": "show_in",
+     "name": "Show In",
+     "description": "Where the seed is shown",
+     "kind": "enum",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 0.01,
+     "number": 0,
+     "text": "Chat",
+     "options": [
+      "Chat",
+      "Dialog"
+     ],
+     "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    },
+    {
+     "id": "copy_to_clipboard",
+     "name": "Copy to Clipboard",
+     "description": "Also copy the seed so you can paste it",
+     "kind": "bool",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 1,
+     "number": 1,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": 0,
+     "dependsEqual": true,
+     "dependsValue": 0
+    }
+   ]
+  },
+  {
    "id": "auto_sign",
    "name": "Auto Sign",
    "description": "Writes text on signs you place",
