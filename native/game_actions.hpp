@@ -459,8 +459,10 @@ inline void MineAuraTick(){if(MineAura().fault)return;__try{MineAuraWork();}__ex
 // - Sequence: total timeout = cells x delay + 2000 ms; per cell: block (>= 1), Switch Delay (without Ghost
 // Place), reach check, placement without rotation; then "placed" and switch back. Ghost Place = silent
 // switch.
-// Clutch (Nickel module): with Scaffold off, the same placement runs only while you fall (not on ground, vertical
-// velocity below -0.1) with no solid block in the Fall Distance blocks under your feet: Extend 1, one placement, Range 2.
+// Clutch (Nickel module): with Scaffold off, the same placement runs only while you are in the air with no solid block in
+// the Fall Distance blocks under your feet: Extend 1, one placement, Range 2. Rising counts too: a hit throws you up, and
+// that is the only moment the block under you can still lean on the edge you left (seen in game: once the feet are below
+// the top of a floor one block thick, nothing is left to place against).
 struct ScaffoldShared{std::mutex guard;bool enabled=false,lockY=false,ghost=true,clutch=false,clutchGhost=true;int extend=1,placements=1,range=1,delay=0,switchDelay=50,clutchDrop=3;
  int32_t y=0;bool hasY=false;int64_t placedAt=0;bool hasPlaced=false,placed=false;std::atomic<bool> active{false},fault{false};};
 inline ScaffoldShared& Scaffold(){static auto* s=new ScaffoldShared;return *s;}
@@ -472,7 +474,8 @@ inline void ScaffoldWork(){auto& s=Scaffold();ScaffoldShared cfg;{std::lock_guar
  if(!cfg.lockY||!s.hasY||ActionOnGround(c.actor)||feetY<=s.y){s.y=feetY-1;s.hasY=true;}
  if(s.active)return;if(s.placed&&!s.hasPlaced)return;if(s.placed&&ActionMs(s.placedAt)<=(double)cfg.delay)return;
  const float reach=AbrReach(c,c.actor);const uint64_t region=ActorRegion(c);if(!region)return;
- if(cfg.clutch){if(ActionOnGround(c.actor)||pos[4]>=-0.1f)return;for(int k=1;k<=cfg.clutchDrop;++k){const int32_t below[3]={(int32_t)floorf(pos[0]),feetY-k,(int32_t)floorf(pos[2])};if(!BlockReplaceable(RegionBlock(c,region,below)))return;}}   // something to land on (or an unloaded column): not a fall to save
+ if(cfg.clutch){if(ActionOnGround(c.actor))return;const int32_t cx=(int32_t)floorf(pos[0]),cz=(int32_t)floorf(pos[2]);for(int k=1;k<=cfg.clutchDrop;++k){const int32_t below[3]={cx,feetY-k,cz};if(!BlockReplaceable(RegionBlock(c,region,below)))return;}   // something to land on (or an unloaded column): not a fall to save
+  for(int k=1;k<=cfg.clutchDrop;++k){const int32_t cell[3]={cx,feetY-k,cz};AbrPlace lean{};if(AbrFind(c,c.actor,cell,reach,&lean)){s.y=feetY-k;break;}}}   // the highest layer under the feet with a block to lean on (a jump or a hit can carry you more than a block above the edge)
  float pitch{},yaw{};RotRead(c.actor,&pitch,&yaw);const float speed=sqrtf(pos[3]*pos[3]+pos[5]*pos[5]);const float yr=yaw*0.017453292f;
  const float dirx=speed>0.01f?pos[3]/speed:-sinf(yr),dirz=speed>0.01f?pos[5]/speed:cosf(yr);
  std::vector<AbrPlace> chosen;auto taken=[&](const int32_t* p){for(auto& q:chosen)if(!memcmp(q.pos,p,12))return true;return false;};
