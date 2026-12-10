@@ -138,7 +138,21 @@ void Place() {
 
 } // namespace
 
+// A value typed in a slider's pill.
+void TypedValues() {
+    double low = 0, high = 0;
+    Check(TypedValue("12,5", 0, 100, .5, &low, &high) && low == 12.5 && high == 12.5, "typed 12,5: one value, the comma is a decimal point");
+    Check(TypedValue("250", 0, 100, 1, &low, &high) && low == 100, "typed above the range: the maximum");
+    Check(TypedValue("3.3", 1, 19, 1, &low, &high) && low == 3, "typed between two steps: the nearest step");
+    Check(TypedValue("8 - 12", 1, 20, 1, &low, &high) && low == 8 && high == 12, "typed 8 - 12: both ends of a two-value slider");
+    Check(TypedValue("12;8", 1, 20, 1, &low, &high) && low == 8 && high == 12, "typed 12;8: the ends are put in order");
+    Check(TypedValue("-4", -10, 10, 1, &low, &high) && low == -4 && high == -4, "typed -4: a negative value");
+    low = 7;
+    Check(!TypedValue("abc", 0, 100, 1, &low, &high) && low == 7 && !TypedValue("", 0, 100, 1, &low, &high), "typed text or nothing: refused, the value is kept");
+}
+
 int main() {
+    TypedValues();
     FourWindowSizes();
     PlayerSizeAndScaleKept();
     Place();

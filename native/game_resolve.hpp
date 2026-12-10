@@ -12,6 +12,10 @@
 // start, or inside it for a hook placed in the middle of the function, ForeignJump) is still the reference function
 // when the rest of its bytes are the reference's: Nickel then shares it (its own hook goes on top, HookTargetIs in
 // game_read.hpp).
+// A recompiled build (1.26.70: other code, each address ported by hand) has no function identical to the reference
+// build's: a changed copy or a relinked hotfix of it is adapted from that build's own functions
+// (generated_signatures_1_26_70_3.hpp), then its ported addresses, code bytes and data are moved to where the copy
+// has them (OntoBuild).
 #pragma once
 #include <Windows.h>
 #include <algorithm>
@@ -22,7 +26,7 @@
 #include <unordered_map>
 #include <vector>
 #include "game_build.hpp"
-#include "generated_signatures.hpp"
+#include "generated_signatures_1_26_70_3.hpp"
 extern "C" {
 #include "../vendor/minhook/src/hde/hde64.h"
 }
@@ -31,6 +35,11 @@ namespace game {
 // Versions the overlay tries to adapt to when no profile matches: 1.26.60 and every later version. A later update
 // whose functions Nickel uses changed is refused by AdaptBuild (game features off, the changed function named).
 inline bool AdaptableVersion(const uint16_t version[4]){return version[0]==1&&(version[1]>26||(version[1]==26&&version[2]>=60));}
+
+// The functions a build is adapted from: tables of generated_signatures*.hpp.
+struct SignatureSet{const SignatureFunction* functions;unsigned count;const uint32_t(*neighbours)[2*kSignatureContext];const SignatureData* data;unsigned dataCount;const uint8_t* bytes;const uint32_t* text;};
+inline constexpr SignatureSet kSignatures{kSignatureFunctions,CountOf(kSignatureFunctions),kSignatureNeighbours,kSignatureData,CountOf(kSignatureData),kSignatureBytes,kSignatureText};
+inline constexpr SignatureSet kSignatures70{kSignatureFunctions_1_26_70_3,CountOf(kSignatureFunctions_1_26_70_3),kSignatureNeighbours_1_26_70_3,kSignatureData_1_26_70_3,CountOf(kSignatureData_1_26_70_3),kSignatureBytes_1_26_70_3,kSignatureText_1_26_70_3};
 
 struct AdaptedBuild{std::vector<RvaRange> ranges;std::vector<RvaPair> data;std::string error;unsigned functions=0,dataFound=0,hooked=0;};   // hooked: functions holding another program's hook
 
@@ -95,7 +104,7 @@ inline bool HookedSignatureMatches(const uint8_t* code,const uint8_t* ref,const 
  if(runs)*runs=std::move(found);return true;}
 
 // image: the loaded game (module base), headers and sections at their RVAs. Fills ranges and data, or error.
-inline AdaptedBuild AdaptBuild(const uint8_t* image){
+inline AdaptedBuild AdaptBuild(const uint8_t* image,const SignatureSet& set=kSignatures){
  AdaptedBuild out;
  auto fail=[&](std::string why){out.error=std::move(why);out.ranges.clear();out.data.clear();return out;};
  if(!image)return fail("no game image");
@@ -110,11 +119,11 @@ inline AdaptedBuild AdaptBuild(const uint8_t* image){
  if(!exceptions.VirtualAddress||exceptions.Size<12||(uint64_t)exceptions.VirtualAddress+exceptions.Size>imageSize)return fail("no function table");
  const auto* table=(const RUNTIME_FUNCTION*)(image+exceptions.VirtualAddress);const size_t entries=exceptions.Size/sizeof(RUNTIME_FUNCTION);
 
- constexpr unsigned count=(unsigned)(sizeof(kSignatureFunctions)/sizeof(kSignatureFunctions[0]));
+ const unsigned count=set.count;
  std::vector<std::vector<uint8_t>> masks(count);std::unordered_map<uint32_t,std::vector<unsigned>> bySize;
- for(unsigned k=0;k<count;++k){const auto& f=kSignatureFunctions[k];masks[k]=SignatureMask(kSignatureBytes+f.bytes,f.size);if(!f.leaf)bySize[f.size].push_back(k);}
+ for(unsigned k=0;k<count;++k){const auto& f=set.functions[k];masks[k]=SignatureMask(set.bytes+f.bytes,f.size);if(!f.leaf)bySize[f.size].push_back(k);}
  // True when the game code at rva is reference function k, as it is or behind another program's hook.
- auto holds=[&](unsigned k,uint32_t rva,bool whole,std::vector<ReplacedRun>* replaced=nullptr){const uint8_t* ref=kSignatureBytes+kSignatureFunctions[k].bytes;
+ auto holds=[&](unsigned k,uint32_t rva,bool whole,std::vector<ReplacedRun>* replaced=nullptr){const uint8_t* ref=set.bytes+set.functions[k].bytes;
   return SignatureMatches(image+rva,ref,masks[k])||(rva>=textStart+5&&rva+16<=textEnd&&HookedSignatureMatches(image+rva,ref,masks[k],image,imageSize,whole,replaced));};
  // Candidates: the game's functions of the same size whose compared bytes are the reference's (the first two kept,
  // with the count).
@@ -127,41 +136,41 @@ inline AdaptedBuild AdaptBuild(const uint8_t* image){
  auto functionAt=[&](unsigned k,int64_t rva){
   if(rva<textStart||rva>=textEnd)return false;size_t lo=0,hi=entries;
   while(lo<hi){const size_t mid=(lo+hi)/2;if(table[mid].BeginAddress<rva)lo=mid+1;else hi=mid;}
-  return lo<entries&&table[lo].BeginAddress==rva&&table[lo].EndAddress-table[lo].BeginAddress==kSignatureFunctions[k].size&&holds(k,(uint32_t)rva,true);};
+  return lo<entries&&table[lo].BeginAddress==rva&&table[lo].EndAddress-table[lo].BeginAddress==set.functions[k].size&&holds(k,(uint32_t)rva,true);};
  // Position of each function (delta from the reference); one with several identical copies takes the delta of its
  // nearest unique neighbour, before or after it, when that places one of its copies.
  std::vector<int64_t> delta(count,0);std::vector<char> placed(count,0);
- for(unsigned k=0;k<count;++k)if(!kSignatureFunctions[k].leaf&&matches[k]==1){delta[k]=(int64_t)first[k]-kSignatureFunctions[k].ref;placed[k]=1;}
+ for(unsigned k=0;k<count;++k)if(!set.functions[k].leaf&&matches[k]==1){delta[k]=(int64_t)first[k]-set.functions[k].ref;placed[k]=1;}
  // A function with several identical copies: the copy whose .pdata neighbours (8 before, 8 after) have the reference's
  // sizes, when exactly one has them.
  {std::unordered_map<uint32_t,std::vector<unsigned>> common;
-  for(unsigned k=0;k<count;++k)if(!kSignatureFunctions[k].leaf&&matches[k]>1)common[kSignatureFunctions[k].size].push_back(k);
+  for(unsigned k=0;k<count;++k)if(!set.functions[k].leaf&&matches[k]>1)common[set.functions[k].size].push_back(k);
   std::vector<uint32_t> hits(count,0),at(count,0);const size_t side=kSignatureContext;
   if(!common.empty())for(size_t i=side;i+side<entries;++i){const uint32_t begin=table[i].BeginAddress,end=table[i].EndAddress;
    if(end<=begin||begin<textStart||end>textEnd)continue;const auto hit=common.find(end-begin);if(hit==common.end())continue;
-   for(const unsigned k:hit->second){const uint32_t* sizes=kSignatureNeighbours[k];bool same=true;
+   for(const unsigned k:hit->second){const uint32_t* sizes=set.neighbours[k];bool same=true;
     for(size_t j=0;j<side&&same;++j)same=table[i-side+j].EndAddress-table[i-side+j].BeginAddress==sizes[j]&&table[i+1+j].EndAddress-table[i+1+j].BeginAddress==sizes[side+j];
     if(same&&holds(k,begin,true)&&!hits[k]++)at[k]=begin;}}
-  for(unsigned k=0;k<count;++k)if(hits[k]==1){delta[k]=(int64_t)at[k]-kSignatureFunctions[k].ref;placed[k]=1;}}
+  for(unsigned k=0;k<count;++k)if(hits[k]==1){delta[k]=(int64_t)at[k]-set.functions[k].ref;placed[k]=1;}}
  std::vector<char> unique(placed);
  auto neighbour=[&](unsigned k,int step)->const int64_t*{for(int j=(int)k+step;j>=0&&j<(int)count;j+=step)if(unique[j])return &delta[j];return nullptr;};
- for(unsigned k=0;k<count;++k){const auto& f=kSignatureFunctions[k];if(f.leaf||placed[k])continue;
+ for(unsigned k=0;k<count;++k){const auto& f=set.functions[k];if(f.leaf||placed[k])continue;
   if(!matches[k])return fail("game function "+HexRva(f.ref)+" not found (changed or patched)");
   for(const int step:{-1,1}){const int64_t* d=neighbour(k,step);if(d&&functionAt(k,(int64_t)f.ref+*d)){delta[k]=*d;placed[k]=1;break;}}
   if(!placed[k])return fail("game function "+HexRva(f.ref)+" found "+std::to_string(matches[k])+" times, none where its neighbours are");}
- for(unsigned k=0;k<count;++k){const auto& f=kSignatureFunctions[k];if(!f.leaf)continue;
+ for(unsigned k=0;k<count;++k){const auto& f=set.functions[k];if(!f.leaf)continue;
   for(const int step:{-1,1}){const int64_t* d=neighbour(k,step);if(!d)continue;const int64_t at=(int64_t)f.ref+*d;
    if(at>=textStart&&at+f.size<=textEnd&&holds(k,(uint32_t)at,false)){delta[k]=*d;placed[k]=1;break;}}
   if(!placed[k])return fail("game code at "+HexRva(f.ref)+" not found (changed or patched)");}
  out.functions=count;
  // Functions holding another program's hook: the bytes its jumps replaced hold no instruction to read below.
  std::vector<std::vector<ReplacedRun>> replaced(count);
- for(unsigned k=0;k<count;++k){const auto& f=kSignatureFunctions[k];const uint32_t at=(uint32_t)((int64_t)f.ref+delta[k]);
-  if(!SignatureMatches(image+at,kSignatureBytes+f.bytes,masks[k])&&holds(k,at,false,&replaced[k]))++out.hooked;}
+ for(unsigned k=0;k<count;++k){const auto& f=set.functions[k];const uint32_t at=(uint32_t)((int64_t)f.ref+delta[k]);
+  if(!SignatureMatches(image+at,set.bytes+f.bytes,masks[k])&&holds(k,at,false,&replaced[k]))++out.hooked;}
  // Data: the target of each listed RIP-relative instruction, the same for all of them.
- constexpr unsigned dataCount=(unsigned)(sizeof(kSignatureData)/sizeof(kSignatureData[0]));
- for(unsigned i=0;i<dataCount;){const uint32_t ref=kSignatureData[i].ref;int64_t target=-1;bool clash=false;
-  for(;i<dataCount&&kSignatureData[i].ref==ref;++i){const auto& r=kSignatureData[i];const auto& f=kSignatureFunctions[r.function];
+ const unsigned dataCount=set.dataCount;
+ for(unsigned i=0;i<dataCount;){const uint32_t ref=set.data[i].ref;int64_t target=-1;bool clash=false;
+  for(;i<dataCount&&set.data[i].ref==ref;++i){const auto& r=set.data[i];const auto& f=set.functions[r.function];
    const int64_t at=(int64_t)f.ref+delta[r.function]+r.offset;if(at<textStart||at+16>textEnd)continue;
    bool gone=false;for(const auto& run:replaced[r.function])gone=gone||(r.offset>=run.from&&r.offset<run.to);if(gone)continue;
    uint8_t window[32]{};memcpy(window,image+at,16);hde64s hs{};const unsigned len=hde64_disasm(window,&hs);
@@ -173,24 +182,49 @@ inline AdaptedBuild AdaptBuild(const uint8_t* image){
   if(target<=0||target>=imageSize)return fail("game data "+HexRva(ref)+" not found");
   out.data.push_back({ref,(uint32_t)target});++out.dataFound;}
  // Code ranges: consecutive functions with one delta, each range extended to the next one (as tools/port_build.py).
- std::vector<std::pair<uint32_t,int64_t>> order;for(unsigned k=0;k<count;++k)order.push_back({kSignatureFunctions[k].ref,delta[k]});
+ std::vector<std::pair<uint32_t,int64_t>> order;for(unsigned k=0;k<count;++k)order.push_back({set.functions[k].ref,delta[k]});
  std::sort(order.begin(),order.end());
  std::vector<std::pair<uint32_t,int64_t>> runs;for(const auto& o:order)if(runs.empty()||runs.back().second!=o.second)runs.push_back(o);
- const uint32_t refStart=kSignatureText[0],refEnd=kSignatureText[0]+kSignatureText[1];
+ const uint32_t refStart=set.text[0],refEnd=set.text[0]+set.text[1];
  for(size_t r=0;r<runs.size();++r)out.ranges.push_back({r?runs[r].first:refStart,r+1<runs.size()?runs[r+1].first:refEnd,(int32_t)runs[r].second});
  return out;}
 
+// What a version is adapted from: the reference build's functions up to 1.26.69; from 1.26.70 on, the functions of
+// 1.26.70.3 (a recompiled build) and its profile, which holds where each of Nickel's addresses went.
+struct AdaptSource{const SignatureSet* set;const GameBuildProfile* base;};
+inline AdaptSource AdaptFrom(const uint16_t version[4]){
+ if(version[0]==1&&version[1]==26&&version[2]<70)return {&kSignatures,nullptr};
+ for(const auto& b:kGameBuilds)if(b.layout>=1)return {&kSignatures70,&b};
+ return {&kSignatures,nullptr};}
+
+// adapted holds where the functions of the recompiled build base are in a copy of it (in base's addresses): turns it
+// into the translation of Nickel's reference addresses, base's ported addresses and data moved to the copy's, and
+// gives base's code bytes at their addresses in the copy. An address of base the copy does not have is left out
+// (what uses it stays off, as an address that is not ported).
+inline void OntoBuild(const GameBuildProfile& base,AdaptedBuild& adapted,std::vector<CodeBytes>& code){
+ auto moved=[&](uint32_t rva)->uint32_t{size_t lo=0,hi=adapted.ranges.size();
+  while(lo<hi){const size_t mid=(lo+hi)/2;if(adapted.ranges[mid].end<=rva)lo=mid+1;else hi=mid;}
+  return lo<adapted.ranges.size()&&adapted.ranges[lo].start<=rva?(uint32_t)((int64_t)rva+adapted.ranges[lo].delta):0u;};
+ std::vector<RvaRange> ranges;std::vector<RvaPair> data;code.clear();
+ for(unsigned i=0;i<base.rangeCount;++i){const RvaRange& r=base.ranges[i];const uint32_t to=moved((uint32_t)((int64_t)r.start+r.delta));if(to)ranges.push_back({r.start,r.end,(int32_t)((int64_t)to-r.start)});}
+ for(unsigned i=0;i<base.dataCount;++i)for(const RvaPair& found:adapted.data)if(found.from==base.data[i].to){data.push_back({base.data[i].from,found.to});break;}
+ for(unsigned i=0;i<base.codeCount;++i)if(const uint32_t to=moved(base.code[i].rva)){CodeBytes c=base.code[i];c.rva=to;code.push_back(c);}
+ std::sort(code.begin(),code.end(),[](const CodeBytes& a,const CodeBytes& b){return a.rva<b.rva;});   // ExpectedCode searches it by address
+ adapted.ranges=std::move(ranges);adapted.data=std::move(data);}
+
 // Makes the adapted build the current one: adaptedProfile gets its name, code section and the tables of adapted (kept
-// for the life of the process). False, with nothing changed, when AdaptBuild failed.
-inline bool UseAdaptedBuild(const uint8_t* image,const uint16_t version[4],AdaptedBuild&& adapted){
- static AdaptedBuild kept;static char name[64];
+// for the life of the process); with base (AdaptFrom), adapted is first moved onto that recompiled build. False, with
+// nothing changed, when AdaptBuild failed.
+inline bool UseAdaptedBuild(const uint8_t* image,const uint16_t version[4],AdaptedBuild&& adapted,const GameBuildProfile* base=nullptr){
+ static AdaptedBuild kept;static std::vector<CodeBytes> code;static char name[64];
  if(!adapted.error.empty()||!image)return false;
- kept=std::move(adapted);
+ kept=std::move(adapted);if(base)OntoBuild(*base,kept,code);
  snprintf(name,sizeof name,"Minecraft %u.%u.%u.%u (adapted)",version[0],version[1],version[2],version[3]);
  GameBuildProfile p{};p.name=name;p.version[0]=version[0];p.version[1]=version[1];p.version[2]=version[2];
  auto dos=(const IMAGE_DOS_HEADER*)image;auto nt=(const IMAGE_NT_HEADERS64*)(image+dos->e_lfanew);p.entryPoint=nt->OptionalHeader.AddressOfEntryPoint;
  const IMAGE_SECTION_HEADER* sections=IMAGE_FIRST_SECTION(nt);
  for(unsigned i=0;i<nt->FileHeader.NumberOfSections&&i<96;++i)if(!memcmp(sections[i].Name,".text",6)){memcpy(p.sections[0].name,".text",6);p.sections[0].address=sections[i].VirtualAddress;p.sections[0].size=sections[i].Misc.VirtualSize;}
  p.ranges=kept.ranges.data();p.rangeCount=(unsigned)kept.ranges.size();p.data=kept.data.data();p.dataCount=(unsigned)kept.data.size();
+ if(base){p.layout=base->layout;p.code=code.data();p.codeCount=(unsigned)code.size();}
  adaptedProfile=p;currentBuild=kAdaptedBuild;return true;}
 }

@@ -1729,7 +1729,14 @@
   "Also enlarge end crystals, wind charges and fireballs",
   "Hotbar",
   "Totem Count",
-  "Show the totems you carry above the hotbar"
+  "Show the totems you carry above the hotbar",
+  "Eats food from your hotbar when you are hungry or hurt",
+  "On Hunger",
+  "Eat when your hunger is low",
+  "Eat at this hunger or below",
+  "On Health",
+  "Eat when your health is low; golden apples first",
+  "Eat at this health or below"
  ],
  "menu": [
   "Rotations: rotation manager attached (GameUpdate, LevelTick, screen, camera, PlayerAuthInput)",

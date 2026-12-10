@@ -96,6 +96,7 @@ inline constexpr ModuleIcon kModuleIcons[] = {
   {"inventory_manager", 0xE041},   // archive
   {"auto_tool", 0xE1B1},   // wrench
   {"fast_eat", 0xE2F6},   // utensils
+  {"auto_eat", 0xE2F6},   // utensils
   {"fast_use", 0xE22C},   // hand-metal
   {"auto_refill", 0xE145},   // refresh-cw
   {"auto_respawn", 0xE0F2},   // heart

@@ -5,7 +5,9 @@
 // function Nickel uses, a jump out of the game in any of the forms ForeignJump knows, at the start of the function or
 // inside it, is accepted and the function keeps its address, even when every function Nickel uses is hooked; a jump
 // that stays inside the game, or a hooked function whose later bytes changed, refuses the build. The checks that need
-// a game copy are skipped when it is absent (continuous integration has none).
+// a game copy are skipped when it is absent (continuous integration has none). 1.26.70.3, a recompiled build, is adapted
+// from its own functions: its copy must keep every ported address, data address and code byte of its profile, with a
+// byte changed elsewhere too (a launcher's copy), and the reference build's functions are not found in it.
 #include "game_read.hpp"
 #include <chrono>
 #include <cstdio>
@@ -23,8 +25,8 @@ uint8_t* MapImage(const std::wstring& path){
 GameBuildProfile ProfileOf(const AdaptedBuild& a){
  GameBuildProfile p{};p.ranges=a.ranges.data();p.rangeCount=(unsigned)a.ranges.size();p.data=a.data.data();p.dataCount=(unsigned)a.data.size();return p;}
 
-AdaptedBuild Timed(const uint8_t* image,const char* what){
- const auto start=std::chrono::steady_clock::now();AdaptedBuild a=AdaptBuild(image);
+AdaptedBuild Timed(const uint8_t* image,const char* what,const SignatureSet& set=kSignatures){
+ const auto start=std::chrono::steady_clock::now();AdaptedBuild a=AdaptBuild(image,set);
  std::printf("     %s: %lld ms, %u functions, %u data addresses%s%s\n",what,(long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-start).count(),
   a.functions,a.dataFound,a.error.empty()?"":", refused: ",a.error.c_str());
  return a;}
@@ -117,6 +119,27 @@ int main(){
  else std::printf("skip 1.26.63.1: build/ingame/mc-1.26.63 is absent\n");
  if(uint8_t* image=MapImage(root+L"mc-1.26.65/Minecraft.Windows.exe")){SameAsProfile(Timed(image,"1.26.65.1"),2,kPoints_1_26_65_1,kData_1_26_65_1,"1.26.65.1");FreeLibrary((HMODULE)((uintptr_t)image|2));}
  else std::printf("skip 1.26.65.1: build/ingame/mc-1.26.65 is absent\n");
+ Check(!AdaptFrom(v62).base&&AdaptFrom(v62).set==&kSignatures&&!AdaptFrom(v65).base&&AdaptFrom(v70).set==&kSignatures70&&AdaptFrom(v70).base&&AdaptFrom(v70).base->layout==1&&AdaptFrom(v127).set==&kSignatures70,
+  "1.26.60 to 1.26.69 adapt from the reference build, 1.26.70 and later from 1.26.70.3 and its profile");
+ if(uint8_t* image=MapImage(root+L"mc-1.26.70/Minecraft.Windows.exe")){
+  const GameBuildProfile& base=*AdaptFrom(v70).base;
+  auto same=[&](AdaptedBuild a,const std::string& name){std::vector<CodeBytes> code;const bool found=a.error.empty();if(found)OntoBuild(base,a,code);const GameBuildProfile adapted=ProfileOf(a);
+   bool all=found&&code.size()==base.codeCount;unsigned compared=0;
+   for(const auto& p:kPoints_1_26_70_3){if(TranslateRva(adapted,p.from)!=p.to){all=false;std::printf("     point 0x%x: 0x%x, profile 0x%x\n",p.from,TranslateRva(adapted,p.from),p.to);}++compared;}
+   for(const auto& d:kData_1_26_70_3){if(TranslateRva(adapted,d.from)!=d.to){all=false;std::printf("     data 0x%x: 0x%x, profile 0x%x\n",d.from,TranslateRva(adapted,d.from),d.to);}++compared;}
+   for(unsigned i=0;all&&i<base.codeCount;++i)all=code[i].rva==base.code[i].rva&&!memcmp(code[i].bytes,base.code[i].bytes,32);
+   Check(all&&compared>300,name+" ("+std::to_string(compared)+" addresses)");};
+  same(Timed(image,"1.26.70.3 from its own functions",kSignatures70),"1.26.70.3 adapted from its own functions keeps every ported address, data address and code byte of its profile");
+  {const std::string error=Timed(image,"1.26.70.3 from the reference build's functions").error;Check(!error.empty(),"the reference build's functions are not found in 1.26.70 ("+error+")");}
+  auto nt=(const IMAGE_NT_HEADERS64*)(image+((const IMAGE_DOS_HEADER*)image)->e_lfanew);
+  const auto* table=(const RUNTIME_FUNCTION*)(image+nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXCEPTION].VirtualAddress);
+  uint32_t other=0;for(int i=1000;!other;++i){bool used=false;for(const auto& f:kSignatureFunctions_1_26_70_3)used=used||(table[i].BeginAddress<f.ref+f.size&&f.ref<table[i].EndAddress);if(!used)other=table[i].BeginAddress+1;}
+  if(Writable(image+other,1)){const uint8_t keep=image[other];image[other]^=0x5a;
+   Check(!CodeMatches(image,base),"a 1.26.70 copy with a byte changed in a function Nickel does not use is no longer the validated build");
+   same(Timed(image,"1.26.70.3, another function changed",kSignatures70),"that changed copy of 1.26.70 (a launcher's copy) is adapted, nothing moves");image[other]=keep;}
+  else Check(false,"the mapped 1.26.70 copy could not be made writable");
+  FreeLibrary((HMODULE)((uintptr_t)image|2));}
+ else std::printf("skip 1.26.70.3: build/ingame/mc-1.26.70 is absent\n");
  // 1.26.60.5: the function that game_world / game_reach / game_hitbox use changed, so the build is refused.
  if(uint8_t* image=MapImage(root+L"mc-1.26.60/Minecraft.Windows.exe")){const AdaptedBuild a=Timed(image,"1.26.60.5");
   Check(!a.error.empty()&&a.error.find("0x4e09290")!=std::string::npos,"1.26.60.5, whose world function changed, is refused and the function named");FreeLibrary((HMODULE)((uintptr_t)image|2));}

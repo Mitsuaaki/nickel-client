@@ -4948,6 +4948,78 @@ window.NICKEL_CATALOG = {
    ]
   },
   {
+   "id": "auto_eat",
+   "name": "Auto Eat",
+   "description": "Eats food from your hotbar when you are hungry or hurt",
+   "category": "Player",
+   "settings": [
+    {
+     "id": "on_hunger",
+     "name": "On Hunger",
+     "description": "Eat when your hunger is low",
+     "kind": "bool",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 1,
+     "number": 1,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    },
+    {
+     "id": "hunger",
+     "name": "Hunger",
+     "description": "Eat at this hunger or below",
+     "kind": "number",
+     "minimum": 1,
+     "maximum": 19,
+     "step": 1,
+     "number": 14,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": 0,
+     "dependsEqual": true,
+     "dependsValue": 1
+    },
+    {
+     "id": "on_health",
+     "name": "On Health",
+     "description": "Eat when your health is low; golden apples first",
+     "kind": "bool",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 1,
+     "number": 0,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    },
+    {
+     "id": "health",
+     "name": "Health",
+     "description": "Eat at this health or below",
+     "kind": "number",
+     "minimum": 1,
+     "maximum": 19,
+     "step": 1,
+     "number": 10,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": 2,
+     "dependsEqual": true,
+     "dependsValue": 1
+    }
+   ]
+  },
+  {
    "id": "fast_eat",
    "name": "Fast Eat",
    "description": "Consume food at a faster rate",

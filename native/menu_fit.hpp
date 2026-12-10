@@ -20,6 +20,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <string>
 
 namespace nickel::menu {
 
@@ -89,6 +91,39 @@ inline MenuFit FitMenu(const FitInput& in) {
         out.x = std::max(kMargin, std::floor(in.screenW - kMargin - (w + extra) * s));
     }
     return out;
+}
+
+// A value typed in a slider's pill: "12", "12,5" (a comma is a decimal point), and for a two-value slider "4 - 8",
+// "4;8" or "4 8". Each number is put on the setting's step and kept in its range; one number gives low == high.
+// False when the text does not start with a number: the setting keeps its value.
+inline bool TypedValue(std::string text, double minimum, double maximum, double step, double* low, double* high) {
+    std::replace(text.begin(), text.end(), ',', '.');
+    const auto fit = [&](double v) {
+        if (step > 0) {
+            v = minimum + std::round((v - minimum) / step) * step;
+        }
+        return std::clamp(v, minimum, maximum);
+    };
+    char* end = nullptr;
+    const double first = std::strtod(text.c_str(), &end);
+    if (end == text.c_str() || !std::isfinite(first)) {
+        return false;
+    }
+    const char* rest = end;
+    while (*rest == ' ' || *rest == ';') {
+        ++rest;
+    }
+    if (*rest == '-') {
+        ++rest;
+    }
+    char* last = nullptr;
+    double second = std::strtod(rest, &last);
+    if (last == rest || !std::isfinite(second)) {
+        second = first;
+    }
+    *low = fit(std::min(first, second));
+    *high = fit(std::max(first, second));
+    return true;
 }
 
 } // namespace nickel::menu

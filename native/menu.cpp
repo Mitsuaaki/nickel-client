@@ -111,7 +111,7 @@ static void CombatActionFrames(){game::AutoAnchorTick();game::AutoWebTick();game
 // Attack event subscribers: Hit Select can cancel; Auto Mace records the hit
 static bool CombatAttackCancel(uintptr_t local,uintptr_t target){const bool cancel=game::HitSelectCancel(local,target);if(!cancel)game::AutoMaceAttack(target);return cancel;}
 // GameUpdate and screen-render subscribers of the Combat modules
-static void CombatGameUpdates(){game::CombatGameUpdate();game::PlayerCGameUpdate();game::BowAimbotTick();game::MoveCGameUpdate();game::MovementDGameUpdate();}
+static void CombatGameUpdates(){game::CombatGameUpdate();game::AutoEatWork();game::PlayerCGameUpdate();game::BowAimbotTick();game::MoveCGameUpdate();game::MovementDGameUpdate();}
 static void CombatScreens(const char* screen){game::CombatScreen(screen);game::BowAimbotScreen();game::MoveCScreen();}
 // Player inventory modules on the screen render (before the inventory scheduler runs its queue) and their receive subscribers.
 static void PlayerInventoryFrames(){game::InvModulesFrame();game::PlayerBFrame();}
@@ -567,6 +567,15 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
   if(setting.dependsOn<0||setting.dependsOn>=(int)m.settings.size())return true;const auto& other=m.settings[setting.dependsOn];int value;
   if(other.kind=="enum")value=(int)(std::find(other.options.begin(),other.options.end(),other.text)-other.options.begin());else if(other.kind=="bool")value=other.number!=0?1:0;else return true;
   return (value==setting.dependsValue)==setting.dependsEqual;};
+ // The value pill of a slider is a text field once clicked: the typed text comes back once, on Enter or when the field
+ // loses focus (Escape gives the text it had). The value typed is kept in the setting's range and on its step (menu_fit.hpp).
+ static std::string typing;static char typed[40];static bool typingFocus=false;
+ auto typedValue=[&](const std::string& key,const std::string& shown,float w,std::string* out){
+  if(typing!=key){if(Hit("##value",R(273-w,-1),ImVec2(w*s,20*s))){typing=key;strncpy_s(typed,shown.c_str(),sizeof typed-1);typingFocus=true;}return false;}
+  ImGui::SetCursorScreenPos(R(273-w,-4));ImGui::SetNextItemWidth(w*s);ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding,0);ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,ImVec2(6*s,4*s));ImGui::PushStyleColor(ImGuiCol_FrameBg,ImVec4(.1f,.1f,.125f,1.f));
+  if(typingFocus){ImGui::SetKeyboardFocusHere();typingFocus=false;}
+  const bool enter=ImGui::InputText("##typed",typed,sizeof typed,ImGuiInputTextFlags_EnterReturnsTrue|ImGuiInputTextFlags_AutoSelectAll);const bool done=enter||ImGui::IsItemDeactivated();
+  ImGui::PopStyleColor();ImGui::PopStyleVar(2);if(done){*out=typed;typing.clear();}return done;};
  for(auto& setting:m.settings){
   if(setting.kind=="hidden"||!shown(setting))continue;
   ImGui::PushID(setting.id.c_str());const float pad=setting.kind=="bool"?4.f:0.f;Label(d,semibold,15*s,R(24,pad),setting.name.c_str(),text);
@@ -581,7 +590,8 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
    y+=24+height+15;
   }else if(setting.kind=="number"){
    // Slider: value pill on the right, track x 31..267 placed 27 units under the label, white knob of radius 7.
-   auto value=Number(setting);pill(value.c_str(),AccDim(opacity),Rgba(255,255,255,opacity),81,true);
+   auto value=Number(setting);const std::string key=m.id+"."+setting.id;std::string entry;const float pillWidth=typing==key?81.f:pill(value.c_str(),AccDim(opacity),Rgba(255,255,255,opacity),81,true);
+   if(typedValue(key,Plain(setting.number,setting.step),pillWidth,&entry)){double next{},other{};if(nickel::menu::TypedValue(entry,setting.minimum,setting.maximum,setting.step,&next,&other)&&next!=setting.number){setting.number=next;Save(m,&setting);}}
    const float span=(float)(setting.maximum-setting.minimum);float t=span>0?(float)((setting.number-setting.minimum)/span):0;
    Hit("##slider",R(24,25),ImVec2(250*s,20*s));
    if(ImGui::IsItemActive()&&span>0){float pick=std::clamp((io.MousePos.x-R(31,0).x)/(236*s),0.f,1.f);double next=setting.minimum+pick*span;if(setting.step>0)next=setting.minimum+std::round((next-setting.minimum)/setting.step)*setting.step;next=std::clamp(next,setting.minimum,setting.maximum);if(next!=setting.number){setting.number=next;Save(m,&setting);}t=(float)((setting.number-setting.minimum)/span);}
@@ -613,7 +623,10 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
    y+=225;
   }else if(setting.kind=="range"){
    // Two-value range (e.g. "Clicks Per Second"): same track as the slider, with two knobs.
-   double high=atof(setting.text.c_str());const float span=(float)(setting.maximum-setting.minimum);auto value=Plain(setting.number,setting.step)+" - "+Plain(high,setting.step)+setting.unit;pill(value.c_str(),AccDim(opacity),Rgba(255,255,255,opacity),81,true);
+   double high=atof(setting.text.c_str());const float span=(float)(setting.maximum-setting.minimum);const std::string both=Plain(setting.number,setting.step)+" - "+Plain(high,setting.step),key=m.id+"."+setting.id;auto value=both+setting.unit;std::string entry;
+   const float pillWidth=typing==key?110.f:pill(value.c_str(),AccDim(opacity),Rgba(255,255,255,opacity),81,true);
+   // typed as "low - high" (or "low high", "low;high"); one number sets both
+   if(typedValue(key,both,pillWidth,&entry)){double low{},top{};if(nickel::menu::TypedValue(entry,setting.minimum,setting.maximum,setting.step,&low,&top)){setting.number=low;high=top;setting.text=std::to_string(high);Save(m,&setting);}}
    float a=span>0?(float)((setting.number-setting.minimum)/span):0,b=span>0?(float)((high-setting.minimum)/span):0;auto& grabbed=animation["grab"+m.id+setting.id];
    Hit("##range",R(24,25),ImVec2(250*s,20*s));
    if(ImGui::IsItemActivated()){float pick=(io.MousePos.x-R(31,0).x)/(236*s);grabbed=std::fabs(pick-a)<=std::fabs(pick-b)?0.f:1.f;}
@@ -1751,6 +1764,11 @@ void DrawHud(ImTextureID logo){
      s.white=SplitList(pick("whitelist"));s.black=SplitList(pick("blacklist"));}}
    if(on){if(game::InstallFreeLookHooks(WriteLog)==1)game::combatGameUpdate=CombatGameUpdates;if(game::InstallFastUseHook(WriteLog)==1)game::useDelayHook=game::RightClickerUseDelay;
     if(game::InstallScreenHook(WriteLog)==1)game::combatScreen=CombatScreens;}}
+  // Auto Eat (game_movement_e.hpp): GameUpdate hook #30; the screen hook tells it when an interface is open.
+  {static Module* ae=ModuleById("auto_eat");auto& s=game::AutoEat();const bool on=ae&&ae->enabled;
+   {std::lock_guard<std::mutex> lock(s.guard);s.enabled=on;
+    if(on){s.onHunger=Flag(*ae,"on_hunger",true);s.onHealth=Flag(*ae,"on_health",false);if(auto v=Find(*ae,"hunger"))s.hunger=(float)v->number;if(auto v=Find(*ae,"health"))s.health=(float)v->number;}}
+   if(on){if(game::InstallFreeLookHooks(WriteLog)==1)game::combatGameUpdate=CombatGameUpdates;if(game::InstallScreenHook(WriteLog)==1)game::combatScreen=CombatScreens;}}
   // Click Assist (game_combat.hpp): GameUpdate hook #30.
   {static Module* ca=ModuleById("click_assist");auto& s=game::ClickAssist();const bool on=ca&&ca->enabled;
    {std::lock_guard<std::mutex> lock(s.guard);if(s.enabled!=on)game::ClickAssistReset(s);s.enabled=on;

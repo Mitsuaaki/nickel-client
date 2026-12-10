@@ -18,7 +18,14 @@
   "Show armor in a row, in a column, or in slots next to the hotbar": "Muestra la armadura en fila, en columna o en casillas junto a la barra rápida",
   "Hotbar": "Barra rápida",
   "Totem Count": "Contador de tótems",
-  "Show the totems you carry above the hotbar": "Muestra los tótems que llevas encima de la barra rápida"
+  "Show the totems you carry above the hotbar": "Muestra los tótems que llevas encima de la barra rápida",
+  "Eats food from your hotbar when you are hungry or hurt": "Come comida de tu barra rápida cuando tienes hambre o estás herido",
+  "On Hunger": "Por hambre",
+  "Eat when your hunger is low": "Come cuando tu hambre es baja",
+  "Eat at this hunger or below": "Come con este nivel de hambre o menos",
+  "On Health": "Por salud",
+  "Eat when your health is low; golden apples first": "Come cuando tu salud es baja; primero las manzanas doradas",
+  "Eat at this health or below": "Come con esta salud o menos"
  },
  "fr": {
   "theme": "thème",
@@ -38,7 +45,14 @@
   "Show armor in a row, in a column, or in slots next to the hotbar": "Affiche l'armure en ligne, en colonne ou dans des cases à côté de la barre d'accès rapide",
   "Hotbar": "Barre rapide",
   "Totem Count": "Compteur de totems",
-  "Show the totems you carry above the hotbar": "Affiche les totems que vous portez au-dessus de la barre d'accès rapide"
+  "Show the totems you carry above the hotbar": "Affiche les totems que vous portez au-dessus de la barre d'accès rapide",
+  "Eats food from your hotbar when you are hungry or hurt": "Mange la nourriture de ta barre d'objets quand tu as faim ou que tu es blessé",
+  "On Hunger": "Selon la faim",
+  "Eat when your hunger is low": "Mange quand ta faim est basse",
+  "Eat at this hunger or below": "Mange à ce niveau de faim ou en dessous",
+  "On Health": "Selon la vie",
+  "Eat when your health is low; golden apples first": "Mange quand ta vie est basse ; les pommes dorées d'abord",
+  "Eat at this health or below": "Mange à ce niveau de vie ou en dessous"
  },
  "zh": {
   "theme": "主题",
@@ -59,7 +73,14 @@
   "Show armor in a row, in a column, or in slots next to the hotbar": "将盔甲横向、纵向显示,或显示在快捷栏旁的格子中",
   "Hotbar": "快捷栏",
   "Totem Count": "图腾计数",
-  "Show the totems you carry above the hotbar": "在快捷栏上方显示你携带的图腾数量"
+  "Show the totems you carry above the hotbar": "在快捷栏上方显示你携带的图腾数量",
+  "Eats food from your hotbar when you are hungry or hurt": "饥饿或受伤时自动吃快捷栏里的食物",
+  "On Hunger": "按饥饿值",
+  "Eat when your hunger is low": "饥饿值低时进食",
+  "Eat at this hunger or below": "饥饿值不高于此值时进食",
+  "On Health": "按生命值",
+  "Eat when your health is low; golden apples first": "生命值低时进食，优先吃金苹果",
+  "Eat at this health or below": "生命值不高于此值时进食"
  },
  "ja": {
   "theme": "テーマ",
@@ -80,7 +101,14 @@
   "Show armor in a row, in a column, or in slots next to the hotbar": "防具を横並び、縦並び、またはホットバー横のスロットに表示",
   "Hotbar": "ホットバー",
   "Totem Count": "トーテム数",
-  "Show the totems you carry above the hotbar": "所持しているトーテムの数をホットバーの上に表示"
+  "Show the totems you carry above the hotbar": "所持しているトーテムの数をホットバーの上に表示",
+  "Eats food from your hotbar when you are hungry or hurt": "空腹時やダメージを受けた時にホットバーの食べ物を食べます",
+  "On Hunger": "空腹時",
+  "Eat when your hunger is low": "満腹度が低い時に食べます",
+  "Eat at this hunger or below": "満腹度がこの値以下で食べます",
+  "On Health": "体力低下時",
+  "Eat when your health is low; golden apples first": "体力が低い時に食べます（金のリンゴを優先）",
+  "Eat at this health or below": "体力がこの値以下で食べます"
  },
  "pt": {
   "theme": "tema",
@@ -101,7 +129,14 @@
   "Show armor in a row, in a column, or in slots next to the hotbar": "Mostra a armadura em linha, em coluna ou em espaços ao lado da barra rápida",
   "Hotbar": "Barra rápida",
   "Totem Count": "Contador de totens",
-  "Show the totems you carry above the hotbar": "Mostra os totens que você carrega acima da barra rápida"
+  "Show the totems you carry above the hotbar": "Mostra os totens que você carrega acima da barra rápida",
+  "Eats food from your hotbar when you are hungry or hurt": "Come comida da tua barra rápida quando tens fome ou estás ferido",
+  "On Hunger": "Por fome",
+  "Eat when your hunger is low": "Come quando a tua fome está baixa",
+  "Eat at this hunger or below": "Come com este nível de fome ou menos",
+  "On Health": "Por vida",
+  "Eat when your health is low; golden apples first": "Come quando a tua vida está baixa; maçãs douradas primeiro",
+  "Eat at this health or below": "Come com esta vida ou menos"
  },
  "it": {
   "theme": "tema",
@@ -122,7 +157,14 @@
   "Show armor in a row, in a column, or in slots next to the hotbar": "Mostra l'armatura in riga, in colonna o in slot accanto alla barra rapida",
   "Hotbar": "Barra rapida",
   "Totem Count": "Contatore totem",
-  "Show the totems you carry above the hotbar": "Mostra i totem che porti sopra la barra rapida"
+  "Show the totems you carry above the hotbar": "Mostra i totem che porti sopra la barra rapida",
+  "Eats food from your hotbar when you are hungry or hurt": "Mangia il cibo della barra rapida quando hai fame o sei ferito",
+  "On Hunger": "Per fame",
+  "Eat when your hunger is low": "Mangia quando la fame è bassa",
+  "Eat at this hunger or below": "Mangia a questo livello di fame o meno",
+  "On Health": "Per salute",
+  "Eat when your health is low; golden apples first": "Mangia quando la salute è bassa; prima le mele d'oro",
+  "Eat at this health or below": "Mangia a questa salute o meno"
  },
  "de": {
   "theme": "Design",
@@ -143,7 +185,14 @@
   "Show armor in a row, in a column, or in slots next to the hotbar": "Zeigt die Rüstung in einer Reihe, in einer Spalte oder in Slots neben der Schnellleiste",
   "Hotbar": "Schnellleiste",
   "Totem Count": "Totem-Zähler",
-  "Show the totems you carry above the hotbar": "Zeigt über der Schnellleiste, wie viele Totems du trägst"
+  "Show the totems you carry above the hotbar": "Zeigt über der Schnellleiste, wie viele Totems du trägst",
+  "Eats food from your hotbar when you are hungry or hurt": "Isst Nahrung aus deiner Schnellleiste, wenn du hungrig oder verletzt bist",
+  "On Hunger": "Bei Hunger",
+  "Eat when your hunger is low": "Isst, wenn dein Hunger niedrig ist",
+  "Eat at this hunger or below": "Isst bei diesem Hungerwert oder darunter",
+  "On Health": "Bei wenig Leben",
+  "Eat when your health is low; golden apples first": "Isst, wenn dein Leben niedrig ist; goldene Äpfel zuerst",
+  "Eat at this health or below": "Isst bei diesem Lebenswert oder darunter"
  },
  "pl": {
   "theme": "motyw",
@@ -164,7 +213,14 @@
   "Show armor in a row, in a column, or in slots next to the hotbar": "Pokazuje zbroję w rzędzie, w kolumnie lub w slotach obok paska szybkiego wyboru",
   "Hotbar": "Pasek szybkiego wyboru",
   "Totem Count": "Licznik totemów",
-  "Show the totems you carry above the hotbar": "Pokazuje noszone totemy nad paskiem szybkiego wyboru"
+  "Show the totems you carry above the hotbar": "Pokazuje noszone totemy nad paskiem szybkiego wyboru",
+  "Eats food from your hotbar when you are hungry or hurt": "Je jedzenie z paska szybkiego dostępu, gdy jesteś głodny lub ranny",
+  "On Hunger": "Przy głodzie",
+  "Eat when your hunger is low": "Je, gdy poziom głodu jest niski",
+  "Eat at this hunger or below": "Je przy tym poziomie głodu lub niższym",
+  "On Health": "Przy niskim zdrowiu",
+  "Eat when your health is low; golden apples first": "Je, gdy zdrowie jest niskie; najpierw złote jabłka",
+  "Eat at this health or below": "Je przy tym poziomie zdrowia lub niższym"
  },
  "ru": {
   "theme": "тема",
@@ -185,7 +241,14 @@
   "Show armor in a row, in a column, or in slots next to the hotbar": "Показывает броню в ряд, в столбец или в слотах рядом с панелью быстрого доступа",
   "Hotbar": "Панель быстрого доступа",
   "Totem Count": "Счётчик тотемов",
-  "Show the totems you carry above the hotbar": "Показывает над панелью быстрого доступа, сколько у вас тотемов"
+  "Show the totems you carry above the hotbar": "Показывает над панелью быстрого доступа, сколько у вас тотемов",
+  "Eats food from your hotbar when you are hungry or hurt": "Ест еду из панели быстрого доступа, когда вы голодны или ранены",
+  "On Hunger": "По голоду",
+  "Eat when your hunger is low": "Есть при низком уровне голода",
+  "Eat at this hunger or below": "Есть при этом уровне голода или ниже",
+  "On Health": "По здоровью",
+  "Eat when your health is low; golden apples first": "Есть при низком здоровье; сначала золотые яблоки",
+  "Eat at this health or below": "Есть при этом уровне здоровья или ниже"
  },
  "tr": {
   "theme": "tema",
@@ -206,7 +269,14 @@
   "Show armor in a row, in a column, or in slots next to the hotbar": "Zırhı satır, sütun veya hızlı erişim çubuğunun yanındaki yuvalarda gösterir",
   "Hotbar": "Hızlı erişim çubuğu",
   "Totem Count": "Totem sayacı",
-  "Show the totems you carry above the hotbar": "Taşıdığın totemleri hızlı erişim çubuğunun üstünde gösterir"
+  "Show the totems you carry above the hotbar": "Taşıdığın totemleri hızlı erişim çubuğunun üstünde gösterir",
+  "Eats food from your hotbar when you are hungry or hurt": "Aç veya yaralı olduğunda hızlı erişim çubuğundaki yiyecekleri yer",
+  "On Hunger": "Açlığa göre",
+  "Eat when your hunger is low": "Açlığın düşükken yer",
+  "Eat at this hunger or below": "Bu açlık seviyesinde veya altında yer",
+  "On Health": "Cana göre",
+  "Eat when your health is low; golden apples first": "Canın düşükken yer; önce altın elmalar",
+  "Eat at this health or below": "Bu can seviyesinde veya altında yer"
  },
  "ar": {
   "theme": "السمة",
@@ -227,6 +297,13 @@
   "Show armor in a row, in a column, or in slots next to the hotbar": "يعرض الدرع في صف أو في عمود أو في خانات بجانب شريط الأدوات",
   "Hotbar": "شريط الأدوات",
   "Totem Count": "عدّاد الطواطم",
-  "Show the totems you carry above the hotbar": "يعرض الطواطم التي تحملها فوق شريط الأدوات"
+  "Show the totems you carry above the hotbar": "يعرض الطواطم التي تحملها فوق شريط الأدوات",
+  "Eats food from your hotbar when you are hungry or hurt": "يأكل الطعام من شريط العناصر عندما تجوع أو تصاب",
+  "On Hunger": "عند الجوع",
+  "Eat when your hunger is low": "يأكل عندما يكون جوعك منخفضًا",
+  "Eat at this hunger or below": "يأكل عند هذا المستوى من الجوع أو أقل",
+  "On Health": "عند انخفاض الصحة",
+  "Eat when your health is low; golden apples first": "يأكل عندما تكون صحتك منخفضة؛ التفاح الذهبي أولًا",
+  "Eat at this health or below": "يأكل عند هذا المستوى من الصحة أو أقل"
  }
 }
