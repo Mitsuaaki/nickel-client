@@ -21,6 +21,7 @@
 #include "game_packet_hooks.hpp"
 #include "game_xray.hpp"
 #include <mutex>
+#include <unordered_map>
 #include <vector>
 
 namespace game {
@@ -133,6 +134,18 @@ inline void InstaPacketSendWork(uintptr_t packet){auto& s=InstaBreak();{std::loc
  uint64_t t{},g{};if(!Read(packet,&t)||!t||!Read(t+8,&g)||!g||reinterpret_cast<int(*)(uintptr_t)>(g)(packet)!=0x90)return;InstaSnapshot(s.snapshot,packet);s.hasSnapshot=true;s.tickSent=0;s.budget=(s.budget>1?s.budget:1)-1;}
 inline void InstaPacketSend(uintptr_t packet){static volatile long stopped_=0;if(!game::FeatureStopped(&stopped_))__try{InstaPacketSendWork(packet);}__except(game::FeatureFault("InstaPacketSend",&stopped_,GetExceptionInformation())){game::FeatureFlush();}}
 
+// ---- Player Locator: PlayerLocationPacket (0x146), sent by vanilla servers (BDS, Realms, LAN worlds) for the locator bar,
+// for players in the same dimension beyond the simulation distance: ActorUniqueID int64 +0x30, x / y / z floats +0x3c /
+// +0x40 / +0x44, variant byte +0x48 (0 coordinates, 1 hidden); the same in 1.26.62 and 1.26.70. Read only. The table is
+// cleared in packet order on StartGame (0x0b) and ChangeDimension (0x3d): the server sends every far player again then.
+struct FarPlayer{float x,y,z;};
+struct LocatorShared{std::mutex guard;volatile long enabled=0;std::unordered_map<int64_t,FarPlayer> players;};
+inline LocatorShared& Locator(){static auto* s=new LocatorShared;return *s;}
+inline void LocatorReceiveWork(uintptr_t packet){auto& s=Locator();if(!s.enabled)return;const int id=PacketIdOf(packet);
+ if(id==0x0b||id==0x3d){std::lock_guard<std::mutex> lock(s.guard);s.players.clear();return;}if(id!=0x146)return;
+ int64_t uid{};uint8_t variant{};float p[3]{};if(!Read(packet+0x30,&uid)||!Read(packet+0x48,&variant))return;const bool shown=variant==0&&Floats(packet+0x3c,p,3);
+ std::lock_guard<std::mutex> lock(s.guard);if(shown)s.players[uid]={p[0],p[1],p[2]};else s.players.erase(uid);}
+
 // ---- subscribers of the shared hooks
 inline bool(*volatile actionReceive)(uintptr_t)=nullptr;   // MobEquipment for the action queue (game_actions.hpp)
 inline bool(*volatile inventoryReceive)(uintptr_t)=nullptr;   // ContainerOpen for the inventory scheduler (game_inventory.hpp)
@@ -143,7 +156,7 @@ inline bool(*volatile velocityReceive)(uintptr_t)=nullptr;   // Velocity (game_m
 inline void(*volatile pearlChaserReceive)(uintptr_t)=nullptr;   // Pearl Chaser (game_movement_e.hpp, read only)
 inline void(*volatile autoToolDestroy)(uint64_t,const int32_t*)=nullptr;   // Auto Tool (game_player.hpp)
 inline bool(*volatile combatReceiveCancel)(uintptr_t)=nullptr;   // Combat: true cancels the packet (Auto Mace)
-inline bool UtilityReceiveWork(uintptr_t packet){if(auto mr=movementReceive)mr(packet,PacketIdOf(packet));if(auto pc=pearlChaserReceive)pc(packet);if(auto pr=playerReceive)if(pr(packet))return true;if(auto pc=playerReceiveC)if(pc(packet))return true;if(auto vr=velocityReceive)if(vr(packet))return true;if(auto sr=scriptReceive)if(sr(packet))return true;if(auto cr=combatReceiveCancel)if(cr(packet))return true;if(auto a=actionReceive)if(a(packet))return true;if(auto inv=inventoryReceive)if(inv(packet))return true;NickHiderWork(packet);const bool cancel=AutoSignReceiveWork(packet);if(!cancel)PacketLoggerWork(packet,false);return cancel;}
+inline bool UtilityReceiveWork(uintptr_t packet){LocatorReceiveWork(packet);if(auto mr=movementReceive)mr(packet,PacketIdOf(packet));if(auto pc=pearlChaserReceive)pc(packet);if(auto pr=playerReceive)if(pr(packet))return true;if(auto pc=playerReceiveC)if(pc(packet))return true;if(auto vr=velocityReceive)if(vr(packet))return true;if(auto sr=scriptReceive)if(sr(packet))return true;if(auto cr=combatReceiveCancel)if(cr(packet))return true;if(auto a=actionReceive)if(a(packet))return true;if(auto inv=inventoryReceive)if(inv(packet))return true;NickHiderWork(packet);const bool cancel=AutoSignReceiveWork(packet);if(!cancel)PacketLoggerWork(packet,false);return cancel;}
 inline bool UtilityReceive(uintptr_t packet){__try{return UtilityReceiveWork(packet);}__except(EXCEPTION_EXECUTE_HANDLER){return false;}}
 inline void PacketLoggerSend(uintptr_t packet){static volatile long stopped_=0;if(!game::FeatureStopped(&stopped_))__try{PacketLoggerWork(packet,true);}__except(game::FeatureFault("PacketLoggerSend",&stopped_,GetExceptionInformation())){game::FeatureFlush();}}
 

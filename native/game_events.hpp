@@ -118,7 +118,7 @@ inline int InstallEvents(void(*log)(const char*)){
 // (a game call, guarded like Ping); linked list: head at +8, size at +0x10; next node = *node; name = std::string at
 // node+0x38, kept when non-empty. If the function is a plain accessor ("lea rax,[rcx+d]; ret" or "mov rax,[rcx+d]; ret"),
 // the result is computed without calling it. `rva` is the target function, for the log.
-struct PlayerNames{int total;int count;char names[50][64];};
+struct PlayerNames{int total;int count;char names[50][64];int64_t ids[50];};   // ids[i]: ActorUniqueID (node+0x20) of names[i]
 inline int ReadPlayerNames(PlayerNames* out,uint64_t* rva){
  Context context{};out->total=out->count=0;*rva=0;if(!Local(&context))return -1;uint64_t level{},table{},getter{},container{},head{},size{},node{};
  if(!Read(context.actor+0x200,&level)||!level||!Read(level,&table)||table<context.base||table>=context.base+context.size||!Read(table+0x9f8,&getter)||!InCode(context,getter))return -1;*rva=getter-context.base;
@@ -127,7 +127,7 @@ inline int ReadPlayerNames(PlayerNames* out,uint64_t* rva){
  else if(code[0]==0x48&&code[1]==0x8b&&code[2]==0x81&&code[7]==0xc3){if(!Read(level+offset,&container))return -1;}
  else if(!CallGetter(getter,level,&container))return -1;
  if(!container||!Read(container+8,&head)||!head||!Read(container+0x10,&size)||size>4096||!Read(head,&node))return -1;out->total=(int)size;
- for(int guard=0;guard<4096&&node&&node!=head;++guard){uint64_t length{};if(!Read(node+0x48,&length))return -1;if(length&&out->count<50&&Text(node+0x38,out->names[out->count],sizeof(out->names[0])))++out->count;if(!Read(node,&node))return -1;}
+ for(int guard=0;guard<4096&&node&&node!=head;++guard){uint64_t length{};if(!Read(node+0x48,&length))return -1;if(length&&out->count<50&&Text(node+0x38,out->names[out->count],sizeof(out->names[0]))&&Read(node+0x20,&out->ids[out->count]))++out->count;if(!Read(node,&node))return -1;}
  return 1;
 }
 

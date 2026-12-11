@@ -25,7 +25,12 @@
   "Eat at this hunger or below": "Come con este nivel de hambre o menos",
   "On Health": "Por salud",
   "Eat when your health is low; golden apples first": "Come cuando tu salud es baja; primero las manzanas doradas",
-  "Eat at this health or below": "Come con esta salud o menos"
+  "Eat at this health or below": "Come con esta salud o menos",
+  "Shows your inventory on the screen": "Muestra tu inventario en la pantalla",
+  "Draw the game's slots behind the items": "Dibuja las casillas del juego detrás de los objetos",
+  "Shows far players where the server places them on the locator bar": "Muestra a los jugadores lejanos donde el servidor los coloca en la barra de localización",
+  "Color of the player markers": "Color de los marcadores de jugadores",
+  "Show how far away each player is": "Muestra a qué distancia está cada jugador"
  },
  "fr": {
   "theme": "thème",
@@ -52,7 +57,12 @@
   "Eat at this hunger or below": "Mange à ce niveau de faim ou en dessous",
   "On Health": "Selon la vie",
   "Eat when your health is low; golden apples first": "Mange quand ta vie est basse ; les pommes dorées d'abord",
-  "Eat at this health or below": "Mange à ce niveau de vie ou en dessous"
+  "Eat at this health or below": "Mange à ce niveau de vie ou en dessous",
+  "Shows your inventory on the screen": "Affiche ton inventaire à l'écran",
+  "Draw the game's slots behind the items": "Dessine les cases du jeu derrière les objets",
+  "Shows far players where the server places them on the locator bar": "Montre les joueurs lointains là où le serveur les place sur la barre de localisation",
+  "Color of the player markers": "Couleur des repères de joueurs",
+  "Show how far away each player is": "Affiche la distance de chaque joueur"
  },
  "zh": {
   "theme": "主题",
@@ -80,7 +90,12 @@
   "Eat at this hunger or below": "饥饿值不高于此值时进食",
   "On Health": "按生命值",
   "Eat when your health is low; golden apples first": "生命值低时进食，优先吃金苹果",
-  "Eat at this health or below": "生命值不高于此值时进食"
+  "Eat at this health or below": "生命值不高于此值时进食",
+  "Shows your inventory on the screen": "在屏幕上显示你的物品栏",
+  "Draw the game's slots behind the items": "在物品后面绘制游戏的格子",
+  "Shows far players where the server places them on the locator bar": "在服务器为定位栏发送的位置显示远处的玩家",
+  "Color of the player markers": "玩家标记的颜色",
+  "Show how far away each player is": "显示每个玩家的距离"
  },
  "ja": {
   "theme": "テーマ",
@@ -108,7 +123,12 @@
   "Eat at this hunger or below": "満腹度がこの値以下で食べます",
   "On Health": "体力低下時",
   "Eat when your health is low; golden apples first": "体力が低い時に食べます（金のリンゴを優先）",
-  "Eat at this health or below": "体力がこの値以下で食べます"
+  "Eat at this health or below": "体力がこの値以下で食べます",
+  "Shows your inventory on the screen": "インベントリを画面に表示します",
+  "Draw the game's slots behind the items": "アイテムの後ろにゲームのスロットを描画します",
+  "Shows far players where the server places them on the locator bar": "サーバーがロケーターバー用に送る位置に遠くのプレイヤーを表示します",
+  "Color of the player markers": "プレイヤーマーカーの色",
+  "Show how far away each player is": "各プレイヤーまでの距離を表示します"
  },
  "pt": {
   "theme": "tema",
@@ -136,7 +156,12 @@
   "Eat at this hunger or below": "Come com este nível de fome ou menos",
   "On Health": "Por vida",
   "Eat when your health is low; golden apples first": "Come quando a tua vida está baixa; maçãs douradas primeiro",
-  "Eat at this health or below": "Come com esta vida ou menos"
+  "Eat at this health or below": "Come com esta vida ou menos",
+  "Shows your inventory on the screen": "Mostra o teu inventário no ecrã",
+  "Draw the game's slots behind the items": "Desenha os espaços do jogo atrás dos itens",
+  "Shows far players where the server places them on the locator bar": "Mostra jogadores distantes onde o servidor os coloca na barra de localização",
+  "Color of the player markers": "Cor dos marcadores de jogadores",
+  "Show how far away each player is": "Mostra a distância de cada jogador"
  },
  "it": {
   "theme": "tema",
@@ -164,7 +189,12 @@
   "Eat at this hunger or below": "Mangia a questo livello di fame o meno",
   "On Health": "Per salute",
   "Eat when your health is low; golden apples first": "Mangia quando la salute è bassa; prima le mele d'oro",
-  "Eat at this health or below": "Mangia a questa salute o meno"
+  "Eat at this health or below": "Mangia a questa salute o meno",
+  "Shows your inventory on the screen": "Mostra il tuo inventario sullo schermo",
+  "Draw the game's slots behind the items": "Disegna gli slot del gioco dietro gli oggetti",
+  "Shows far players where the server places them on the locator bar": "Mostra i giocatori lontani dove il server li colloca sulla barra di localizzazione",
+  "Color of the player markers": "Colore dei segnalini dei giocatori",
+  "Show how far away each player is": "Mostra quanto è lontano ogni giocatore"
  },
  "de": {
   "theme": "Design",
@@ -192,7 +222,12 @@
   "Eat at this hunger or below": "Isst bei diesem Hungerwert oder darunter",
   "On Health": "Bei wenig Leben",
   "Eat when your health is low; golden apples first": "Isst, wenn dein Leben niedrig ist; goldene Äpfel zuerst",
-  "Eat at this health or below": "Isst bei diesem Lebenswert oder darunter"
+  "Eat at this health or below": "Isst bei diesem Lebenswert oder darunter",
+  "Shows your inventory on the screen": "Zeigt dein Inventar auf dem Bildschirm",
+  "Draw the game's slots behind the items": "Zeichnet die Slots des Spiels hinter die Gegenstände",
+  "Shows far players where the server places them on the locator bar": "Zeigt entfernte Spieler dort, wo der Server sie auf der Ortungsleiste platziert",
+  "Color of the player markers": "Farbe der Spielermarkierungen",
+  "Show how far away each player is": "Zeigt, wie weit jeder Spieler entfernt ist"
  },
  "pl": {
   "theme": "motyw",
@@ -220,7 +255,12 @@
   "Eat at this hunger or below": "Je przy tym poziomie głodu lub niższym",
   "On Health": "Przy niskim zdrowiu",
   "Eat when your health is low; golden apples first": "Je, gdy zdrowie jest niskie; najpierw złote jabłka",
-  "Eat at this health or below": "Je przy tym poziomie zdrowia lub niższym"
+  "Eat at this health or below": "Je przy tym poziomie zdrowia lub niższym",
+  "Shows your inventory on the screen": "Pokazuje twój ekwipunek na ekranie",
+  "Draw the game's slots behind the items": "Rysuje sloty gry za przedmiotami",
+  "Shows far players where the server places them on the locator bar": "Pokazuje odległych graczy tam, gdzie serwer umieszcza ich na pasku lokalizatora",
+  "Color of the player markers": "Kolor znaczników graczy",
+  "Show how far away each player is": "Pokazuje, jak daleko jest każdy gracz"
  },
  "ru": {
   "theme": "тема",
@@ -248,7 +288,12 @@
   "Eat at this hunger or below": "Есть при этом уровне голода или ниже",
   "On Health": "По здоровью",
   "Eat when your health is low; golden apples first": "Есть при низком здоровье; сначала золотые яблоки",
-  "Eat at this health or below": "Есть при этом уровне здоровья или ниже"
+  "Eat at this health or below": "Есть при этом уровне здоровья или ниже",
+  "Shows your inventory on the screen": "Показывает ваш инвентарь на экране",
+  "Draw the game's slots behind the items": "Рисует ячейки игры под предметами",
+  "Shows far players where the server places them on the locator bar": "Показывает далёких игроков там, где их размещает сервер на панели локатора",
+  "Color of the player markers": "Цвет меток игроков",
+  "Show how far away each player is": "Показывает расстояние до каждого игрока"
  },
  "tr": {
   "theme": "tema",
@@ -276,7 +321,12 @@
   "Eat at this hunger or below": "Bu açlık seviyesinde veya altında yer",
   "On Health": "Cana göre",
   "Eat when your health is low; golden apples first": "Canın düşükken yer; önce altın elmalar",
-  "Eat at this health or below": "Bu can seviyesinde veya altında yer"
+  "Eat at this health or below": "Bu can seviyesinde veya altında yer",
+  "Shows your inventory on the screen": "Envanterini ekranda gösterir",
+  "Draw the game's slots behind the items": "Eşyaların arkasına oyunun yuvalarını çizer",
+  "Shows far players where the server places them on the locator bar": "Uzaktaki oyuncuları sunucunun konum çubuğunda yerleştirdiği yerde gösterir",
+  "Color of the player markers": "Oyuncu işaretlerinin rengi",
+  "Show how far away each player is": "Her oyuncunun ne kadar uzakta olduğunu gösterir"
  },
  "ar": {
   "theme": "السمة",
@@ -304,6 +354,11 @@
   "Eat at this hunger or below": "يأكل عند هذا المستوى من الجوع أو أقل",
   "On Health": "عند انخفاض الصحة",
   "Eat when your health is low; golden apples first": "يأكل عندما تكون صحتك منخفضة؛ التفاح الذهبي أولًا",
-  "Eat at this health or below": "يأكل عند هذا المستوى من الصحة أو أقل"
+  "Eat at this health or below": "يأكل عند هذا المستوى من الصحة أو أقل",
+  "Shows your inventory on the screen": "يعرض مخزونك على الشاشة",
+  "Draw the game's slots behind the items": "يرسم خانات اللعبة خلف العناصر",
+  "Shows far players where the server places them on the locator bar": "يعرض اللاعبين البعيدين حيث يضعهم الخادم على شريط تحديد المواقع",
+  "Color of the player markers": "لون علامات اللاعبين",
+  "Show how far away each player is": "يعرض مدى بعد كل لاعب"
  }
 }

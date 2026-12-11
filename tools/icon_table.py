@@ -21,7 +21,7 @@ M={
 'trajectories':'chart-spline','freecam':'video','free_look':'eye','outline_esp':'square-dashed','block_outline':'box','true_sight':'scan-eye','no_render':'eye-off',
 'no_particle':'sparkles','hurt_color':'droplet','view_model':'hand','hand_chams':'hand-metal','block_hit':'shield-half','motion_blur':'blend','no_camera_bob':'camera-off',
 'time_changer':'clock','custom_sky':'cloud-sun','block_esp':'boxes','arrows':'navigation','damage_indicators':'heart-crack','reach_range':'circle-dashed',
-'breadcrumbs':'footprints','waypoints':'map-pin','chunk_borders':'grid-3x3','walls':'brick-wall','no_armor':'shirt','item_inspect':'scan-search',
+'breadcrumbs':'footprints','waypoints':'map-pin','player_locator':'radar','chunk_borders':'grid-3x3','walls':'brick-wall','no_armor':'shirt','item_inspect':'scan-search',
 'third_person_nametags':'user-round','notifications':'bell','click_gui':'mouse-pointer-2','debug_overlay':'bug','optimizations':'cpu','base_finder':'house',
 'item_esp':'package-search','item_physics':'orbit','jump_circles':'circle','sound_esp':'volume-2','subtitles':'captions',
 # Utility
@@ -34,7 +34,7 @@ M={
 'keystrokes':'keyboard','cps':'activity','fps':'film','armor_hud':'shield-plus','target_hud':'scan-face','module_list':'list','coordinates':'locate',
 'ping':'wifi','effect_display':'flask-conical','reach_display':'ruler','combo_counter':'flame','scoreboard':'trophy','chat':'message-square','item_name':'type',
 'player_list':'users-round','minimap':'map','paperdoll':'person-standing','speedometer':'gauge','direction':'compass','clock':'clock','server_ip':'server',
-'item_counter':'hash','totem_pop_counter':'skull','health_warning':'siren','spotify_manager':'@spotify','custom_crosshair':'crosshair',
+'item_counter':'hash','inventory_hud':'backpack','totem_pop_counter':'skull','health_warning':'siren','spotify_manager':'@spotify','custom_crosshair':'crosshair',
 }
 # category and UI icons
 UI={'cat_combat':'swords','cat_movement':'sport-shoe','cat_player':'user','cat_visuals':'eye','cat_utility':'pickaxe','cat_hud':'layout-dashboard',

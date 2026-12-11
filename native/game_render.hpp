@@ -184,6 +184,35 @@ inline void CounterWork(void* ui){
  for(int i=0;i<result.count;++i)RenderIcon(context,ui,ctx,context.actor,shown[i],(request.x+5*s+(request.vertical?0:i*22*s))*ratioX,(request.y+5*s+(request.vertical?i*22*s:0))*ratioY,s*20*ratioX*.0625f,result.amount[i]>0?1.f:.5f);
  reinterpret_cast<void(*)(uint8_t*)>(context.base+Rva(0x57e29e0))(ctx);
 }
+// ---- Inventory HUD: the 27 inventory slots above the hotbar (container slots 9-35, same inventory as Item Counter) in
+// three rows of the game's own hotbar slots (20 x 22 units between two 1-unit caps, icon 16 x 16 at +2, +3, as in the
+// Armor HUD Hotbar mode). Position in pixels, unit = pixels per hotbar unit; counts and durability bars are drawn by
+// the HUD (menu.cpp) from the result.
+struct InventoryRequest{bool enabled,slots;float x,y,unit;};
+struct InventoryResult{int count[27];float wear[27];};   // wear: share of the durability used, 0 when undamaged
+struct InventoryShared{SRWLOCK lock=SRWLOCK_INIT;InventoryRequest request{};InventoryResult result{};volatile long fault=0;volatile long frames=0;};
+inline InventoryShared& InvHud(){static InventoryShared* shared=new InventoryShared;return *shared;}
+inline void InvHudWork(void* ui){
+ auto& shared=InvHud();AcquireSRWLockShared(&shared.lock);const InventoryRequest request=shared.request;ReleaseSRWLockShared(&shared.lock);if(!request.enabled)return;
+ if(strcmp(currentScreen,"hud_screen"))return;Context context{};if(!Local(&context))return;
+ InventoryResult result{};uint64_t stacks[27]{};uint64_t supplies{},inventory{};
+ if(Read(context.actor+F_ACTOR(0x5e0),&supplies)&&supplies&&Read(supplies+0xb8,&inventory)&&inventory){const uint64_t get=Virtual(context,inventory,0x38),size=Virtual(context,inventory,0xa0);
+  if(get&&size){const int slots=reinterpret_cast<int(*)(uint64_t)>(size)(inventory);for(int i=0;i<27&&9+i<slots;++i){const uint64_t stack=reinterpret_cast<uint64_t(*)(uint64_t,int)>(get)(inventory,9+i);uint8_t n{};
+    if(!ValidStack(stack)||!Read(stack+0x22,&n)||!n)continue;stacks[i]=stack;result.count[i]=n;const uint64_t item=ItemOf(stack),top=Virtual(context,item,VT_ITEM(0x120));if(!top)continue;
+    const int maximum=reinterpret_cast<short(*)(uint64_t)>(top)(item);uint64_t data{};const int damage=maximum>0&&Read(stack+0x10,&data)&&data?NbtInt(data,"Damage"):0;if(damage>0)result.wear[i]=damage<maximum?damage/(float)maximum:1.f;}}}
+ AcquireSRWLockExclusive(&shared.lock);shared.result=result;ReleaseSRWLockExclusive(&shared.lock);InterlockedIncrement(&shared.frames);
+ uint64_t gui{},game{},first{},second{},third{},screenContext{},clientOfUi{};float size[6];if(!Read(context.client+F_CLIENT(0x668),&gui)||!gui||!Floats(gui+0x40,size,6)||!(size[0]>0)||!(size[1]>0)||!(size[4]>0)||!(size[5]>0))return;
+ const float rx=size[4]/size[0],ry=size[5]/size[1],u=request.unit,k=u*rx;
+ if(request.slots)for(int row=0;row<3;++row){const float y=(request.y+22*row*u)*ry;UiImage(context,ui,"textures/ui/hotbar_start_cap",request.x*rx,y,k,22*u*ry,.65f);
+  for(int i=0;i<9;++i)UiImage(context,ui,"textures/ui/hotbar_0",(request.x+(1+20*i)*u)*rx,y,20*k,22*u*ry,1.f);UiImage(context,ui,"textures/ui/hotbar_end_cap",(request.x+181*u)*rx,y,k,22*u*ry,.65f);}
+ bool any=false;for(uint64_t stack:stacks)any=any||stack;if(!any)return;
+ if(!Read(context.base+Rva(0x128c0f90),&game)||!Read(game+V70(8,0x18),&first)||!Read(first+0x20,&second)||!Read(second+0x48,&third)||!third||!Read((uintptr_t)ui+0x10,&screenContext)||!screenContext||!Read((uintptr_t)ui+8,&clientOfUi)||!clientOfUi)return;
+ alignas(16) uint8_t ctx[0x300];memset(ctx,0,sizeof(ctx));
+ reinterpret_cast<void*(*)(uint8_t*,uint64_t,uint64_t,uint64_t)>(context.base+Rva(0x57e2560))(ctx,screenContext,clientOfUi,third);
+ for(int i=0;i<27;++i)if(stacks[i])RenderIcon(context,ui,ctx,context.actor,stacks[i],(request.x+(3+20*(i%9))*u)*rx,(request.y+(3+22*(i/9))*u)*ry,k,1.f);
+ reinterpret_cast<void(*)(uint8_t*)>(context.base+Rva(0x57e29e0))(ctx);
+}
+inline void InvHudGuarded(void* ui){__try{InvHudWork(ui);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&InvHud().fault,1);}}
 // ---- Effect Display icons: drawn by the game during screen rendering, one "textures/ui/<name>"
 // resource-pack image per effect:
 // tex = ui->vtable[0x100](ui, &TexturePtr (0x20 bytes), &ResourceLocation, 0)
@@ -279,7 +308,7 @@ inline void NoteOtherScreen(const char* name){const uint64_t h=ScreenNameHash(na
  for(int i=0;i<kScreenSlots;++i){if(otherScreenHash[i].load()==h){slot=i;break;}if(otherScreenAt[i].load()<otherScreenAt[oldest].load())oldest=i;}
  if(slot<0){slot=oldest;otherScreenAt[slot].store(0);otherScreenHash[slot].store(h);if(auto log=screenNameLog){char line[64];wsprintfA(line,"Screen: %s",name);log(line);}}
  otherScreenAt[slot].store(now);}
-inline void ScreenDetour(void* view,void* ui){screenViewCurrent=view;ReadScreenName(view);if(currentScreen[0]&&strcmp(currentScreen,"hud_screen")&&strcmp(currentScreen,"hud_crosshair_screen")&&strcmp(currentScreen,"debug_screen")&&strcmp(currentScreen,"toast_screen"))NoteOtherScreen(currentScreen);if(currentScreen[0])ScreenPublish(currentScreen);if(strcmp(currentScreen,"debug_screen")&&strcmp(currentScreen,"toast_screen")){if(auto u=screenUtility)u();auto rp=rotationPush;if(rp)rp(2);if(auto cs=combatScreen)cs(currentScreen);if(rp)if(auto pop=rotationPop)pop();if(auto inv=inventoryScreen)inv();}if(!hudHidden.load(std::memory_order_relaxed)){if(!Armor().fault)ArmorGuarded(view,ui);if(!Counter().fault)CounterGuarded(ui);if(!Icons().fault)IconGuarded(ui);}if(!View().fault)ProjectorGuarded(ui);if(auto work=visualFiltersScreenWork.load(std::memory_order_acquire))work(ui);if(auto work=namesScreenWork.load(std::memory_order_acquire))work(ui);if(auto work=xrayScreenWork.load(std::memory_order_acquire))work();screenOriginal(view,ui);currentScreen[0]=0;}
+inline void ScreenDetour(void* view,void* ui){screenViewCurrent=view;ReadScreenName(view);if(currentScreen[0]&&strcmp(currentScreen,"hud_screen")&&strcmp(currentScreen,"hud_crosshair_screen")&&strcmp(currentScreen,"debug_screen")&&strcmp(currentScreen,"toast_screen"))NoteOtherScreen(currentScreen);if(currentScreen[0])ScreenPublish(currentScreen);if(strcmp(currentScreen,"debug_screen")&&strcmp(currentScreen,"toast_screen")){if(auto u=screenUtility)u();auto rp=rotationPush;if(rp)rp(2);if(auto cs=combatScreen)cs(currentScreen);if(rp)if(auto pop=rotationPop)pop();if(auto inv=inventoryScreen)inv();}if(!hudHidden.load(std::memory_order_relaxed)){if(!Armor().fault)ArmorGuarded(view,ui);if(!Counter().fault)CounterGuarded(ui);if(!InvHud().fault)InvHudGuarded(ui);if(!Icons().fault)IconGuarded(ui);}if(!View().fault)ProjectorGuarded(ui);if(auto work=visualFiltersScreenWork.load(std::memory_order_acquire))work(ui);if(auto work=namesScreenWork.load(std::memory_order_acquire))work(ui);if(auto work=xrayScreenWork.load(std::memory_order_acquire))work();screenOriginal(view,ui);currentScreen[0]=0;}
 // 1: hook installed; -1: refused. Only tried once.
 inline int InstallScreenHook(void(*log)(const char*)){
  static int state=0;if(state)return state;state=-1;uintptr_t base{};uint32_t size{};if(!Supported(&base,&size)){if(log)log("Armor HUD: not the supported Minecraft image, no hook installed");return state;}

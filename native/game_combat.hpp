@@ -257,7 +257,7 @@ inline void KillAuraSend(uintptr_t packet){auto& s=KillAura();if(!s.pending)retu
 inline void AimAssistWork();inline void AimAssistSend(uintptr_t packet);inline bool CriticalsSend(uintptr_t packet,bool nested);   // game_aim_assist.hpp, game_criticals.hpp
 inline void CrystalOptimizerSend(uintptr_t packet);inline void AntiCrystalSend(uintptr_t packet);inline void CrystalOptimizerReceive(uintptr_t packet);inline void CrystalOptimizerRender();   // game_crystal.hpp
 inline void PvpBotGameUpdate();inline void PvpBotScreen(const char* screen);inline void PvpBotReceive(uintptr_t packet);   // game_pvp_bot.hpp
-inline void AutoMaceSend(uintptr_t packet);inline void AutoMaceScreen();   // game_auto_mace.hpp
+inline void AutoMaceSend(uintptr_t packet);inline void AutoMaceScreen(const char* screen);   // game_auto_mace.hpp
 inline void(*volatile sendAnchorOptimizer)(uintptr_t packet)=nullptr;   // Anchor Optimizer (game_anchor_optimizer.hpp)
 inline void(*volatile sendCrouch)(uintptr_t packet)=nullptr;   // Auto Crouch Reset (game_auto_crouch.hpp)
 inline void CombatSend(uintptr_t packet){AutoMaceSend(packet);if(auto cr=sendCrouch)cr(packet);if(auto ao=sendAnchorOptimizer)ao(packet);static std::atomic<bool> fault{false},critFault{false},crystalFault{false};if(!crystalFault){__try{CrystalOptimizerSend(packet);AntiCrystalSend(packet);}__except(EXCEPTION_EXECUTE_HANDLER){crystalFault=true;}}if(!fault){__try{KillAuraSend(packet);AimAssistSend(packet);}__except(EXCEPTION_EXECUTE_HANDLER){fault=true;}}
@@ -311,5 +311,5 @@ inline void TriggerBotWork(const char* screen){auto& s=TriggerBot();std::lock_gu
  const int64_t now=CombatNs();if(s.scheduled&&(double)(now-s.last)/1e6<=s.delay)return;
  const float aps=s.low<s.high?s.low+(s.high-s.low)*Rand24():s.low;s.delay=1000.0/(double)std::max(0.1f,aps);s.scheduled=true;s.last=now;
  ActionSwing(c,c.actor,4);overlay::RecordClick(0);AttackActor(c,target);}
-inline void CombatScreen(const char* screen){AutoMaceScreen();if(strncmp(screen,"hud",3))combatUiTick=GetTickCount64();PvpBotScreen(screen);{static std::atomic<bool> crystalFault{false};if(!crystalFault){__try{CrystalOptimizerRender();}__except(EXCEPTION_EXECUTE_HANDLER){crystalFault=true;}}}static std::atomic<bool> fault{false};if(fault)return;__try{AutoClickerWork(screen);TriggerBotWork(screen);}__except(EXCEPTION_EXECUTE_HANDLER){fault=true;}}
+inline void CombatScreen(const char* screen){AutoMaceScreen(screen);if(strncmp(screen,"hud",3))combatUiTick=GetTickCount64();PvpBotScreen(screen);{static std::atomic<bool> crystalFault{false};if(!crystalFault){__try{CrystalOptimizerRender();}__except(EXCEPTION_EXECUTE_HANDLER){crystalFault=true;}}}static std::atomic<bool> fault{false};if(fault)return;__try{AutoClickerWork(screen);TriggerBotWork(screen);}__except(EXCEPTION_EXECUTE_HANDLER){fault=true;}}
 }

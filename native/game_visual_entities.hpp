@@ -13,7 +13,7 @@
 #include <memory>
 namespace game {
 struct VisualIdentity{char name[256]{},display[1024]{};};
-struct VisualEntity { uint64_t id; uintptr_t actor; bool player,invisible,living,teammate,healthKnown; float minimum[3],maximum[3],distance,health,maxHealth,yaw; };   // yaw: degrees, 0 when unread (ESP Skeleton)
+struct VisualEntity { uint64_t id; uint64_t uid; uintptr_t actor; bool player,invisible,living,teammate,healthKnown; float minimum[3],maximum[3],distance,health,maxHealth,yaw; };   // yaw: degrees, 0 when unread (ESP Skeleton)
 inline bool RawText(uintptr_t address,char* out,size_t capacity){return nickel::visual::read_visual_text(address,out,capacity,[](uintptr_t at,auto* value){return Read(at,value);});}
 inline bool ReadVisualFeet(const Context& context,float out[3]){
  uintptr_t positions{},element{};float position[3],offset=0,raw{};
@@ -81,6 +81,7 @@ inline int ReadVisualEntities(VisualEntity* out,int capacity,float range,const n
   {float health{},maxHealth{};if(attributesS&&InStorage(attributesS,entity,0x50,&element)&&AttributeAt(element,V70(6,7),&health,&maxHealth)){item.health=health;item.maxHealth=maxHealth;item.healthKnown=true;}}
   if(IsVisualBot(context,entity,item.player,roster,&botStorages))continue;
   if(!runtimeS||!InStorage(runtimeS,entity,8,&element)||!Read(element,&item.id))continue;
+  if(botStorages.uid&&InStorage(botStorages.uid,entity,8,&element))Read(element,&item.uid);   // Player Locator
   {uint64_t rot{};float yaw{};if(Read(actor+F_ACTOR(0x250),&rot)&&rot&&Read(rot+4,&yaw)&&std::isfinite(yaw))item.yaw=yaw;}
   item.minimum[0]=position[0]-width*.5f;item.minimum[1]=position[1]-offset;item.minimum[2]=position[2]-depth*.5f;
   item.maximum[0]=item.minimum[0]+width;item.maximum[1]=item.minimum[1]+height;item.maximum[2]=item.minimum[2]+depth;item.distance=std::sqrt(square);

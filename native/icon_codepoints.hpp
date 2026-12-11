@@ -139,6 +139,7 @@ inline constexpr ModuleIcon kModuleIcons[] = {
   {"reach_range", 0xE4B0},   // circle-dashed
   {"breadcrumbs", 0xE3B9},   // footprints
   {"waypoints", 0xE111},   // map-pin
+  {"player_locator", 0xE497},   // radar
   {"death_pos", 0xE111},   // map-pin (death waypoint)
   {"chunk_borders", 0xE0E9},   // grid-3x3
   {"walls", 0xE581},   // brick-wall
@@ -209,6 +210,7 @@ inline constexpr ModuleIcon kModuleIcons[] = {
   {"clock", 0xE087},   // clock
   {"server_ip", 0xE153},   // server
   {"item_counter", 0xE0EF},   // hash
+  {"inventory_hud", 0xE2C8},   // backpack
   {"totem_pop_counter", 0xE221},   // skull
   {"health_warning", 0xE2EF},   // siren
   {"spotify_manager", 0xF102},   // @spotify

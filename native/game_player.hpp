@@ -8,8 +8,9 @@
 // every 1000 ms.
 // - Fast Eat (LevelTick): ItemInUseComponent (0x10 bytes) holding food (vtable +0x98) -> remaining duration (+8)
 // reduced by Speed (by 1 if smaller).
-// - Anti AFK (LevelTick): every Delay s, a swing (type 4), a jump when on the ground and an alternating relative
-// rotation of +/-25 degrees (mode 0, priority 0).
+// - Anti AFK (LevelTick): once the player has been idle for Delay s (no keyboard or mouse input while the game is in
+// front; the game in the background counts as idle), then every Delay s: a swing (type 4), a jump when on the ground
+// and an alternating relative rotation of +/-25 degrees (mode 0, priority 0).
 // - No Server Rotation (receive): MovePlayerPacket 0x13 with mode 2 targeting the player -> pitch / yaw (+0x44/+0x48)
 // replaced by the current rotation.
 // - Anti Debuff (receive): MobEffectPacket 0x1c adding / modifying (+0x3c in {1,2}) a selected effect (+0x40) ->
@@ -36,6 +37,9 @@ struct PlayerShared{std::mutex guard;bool fastUse=false,respawn=false,fastEat=fa
  float respawnDelay=.5f;int eatSpeed=4;float afkDelay=20;bool afkJump=true,afkSwing=true,afkRotate=false;std::set<int> effects;float toolMin=0;bool toolBack=true;std::vector<PlayerProfile> profiles;
  bool deathSeen=false,sent=false;int64_t deathAt=0,sentAt=0;int64_t afkAt=0;bool afkSense=false;int toolPrevious=-1;bool toolChosen=false;bool wasTool=false,wasAfk=false,wasRespawn=false;};
 inline PlayerShared& Players(){static auto* s=new PlayerShared;return *s;}
+inline bool PbGameFocused(){DWORD pid=0;const HWND w=GetForegroundWindow();if(!w)return false;GetWindowThreadProcessId(w,&pid);return pid==GetCurrentProcessId();}
+// Anti AFK: milliseconds without keyboard or mouse input; the game in the background is always idle.
+inline double AfkIdleMs(){LASTINPUTINFO li{sizeof(li)};if(!PbGameFocused()||!GetLastInputInfo(&li))return 1e300;return (double)(DWORD)(GetTickCount()-li.dwTime);}
 
 // ---- Fast Use
 using UseDelayFunction=uint64_t*(*)(void*,uint64_t*);inline UseDelayFunction useDelayOriginal=nullptr;
@@ -88,7 +92,7 @@ inline void PlayerTickWork(){auto& s=Players();std::lock_guard<std::mutex> l(s.g
    if(f&&reinterpret_cast<bool(*)(uint64_t)>(f)(item)){int32_t* left=(int32_t*)(comp+8);int32_t v{};if(Read((uintptr_t)left,&v)){if(v>=s.eatSpeed)*left=v-s.eatSpeed;else if(v>=1)*left=v-1;}}}}
  // Anti AFK
  if(s.afk!=s.wasAfk){s.afkAt=ActionNs();s.afkSense=false;s.wasAfk=s.afk;}
- if(s.afk&&ActionMs(s.afkAt)>s.afkDelay*1000.0){s.afkAt=ActionNs();if(s.afkSwing)ActionSwing(c,c.actor,4);if(s.afkJump)JumpRequest(c.actor);
+ if(s.afk&&ActionMs(s.afkAt)>s.afkDelay*1000.0&&AfkIdleMs()>s.afkDelay*1000.0){s.afkAt=ActionNs();if(s.afkSwing)ActionSwing(c,c.actor,4);if(s.afkJump)JumpRequest(c.actor);
   if(s.afkRotate){RotRequest r;r.module=kRotAntiAfk;r.yaw=s.afkSense?25.f:-25.f;r.pitch=0;r.relative=true;r.mode=0;r.priority=0;RotSubmit(std::move(r));s.afkSense=!s.afkSense;}}
  // Auto Tool: switch back once the player stops breaking
  if(s.wasTool&&!s.tool){AutoToolStop(s,&c);}s.wasTool=s.tool;

@@ -99,7 +99,6 @@ inline std::vector<int> PbOrder(int from,int to,int mode){std::vector<int> v;for
  if(mode==0&&v.size()>1){static std::mt19937_64 gen{std::random_device{}()};for(size_t i=1;i<v.size();++i){const size_t j=std::uniform_int_distribution<size_t>(0,i)(gen);if(j!=i)std::swap(v[i],v[j]);}}
  return v;}
 inline bool PbPlannerBusy(){auto& p=Planner();std::lock_guard<std::recursive_mutex> lock(p.guard);return !p.records.empty();}
-inline bool PbGameFocused(){DWORD pid=0;const HWND w=GetForegroundWindow();if(!w)return false;GetWindowThreadProcessId(w,&pid);return pid==GetCurrentProcessId();}
 
 // ---- containers
 inline bool PbChestEnum(uint8_t e){return e<0x3b&&((0x400000040000080ull>>e)&1);}   // 7, 0x1e, 0x3a

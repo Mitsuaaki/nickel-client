@@ -1736,7 +1736,12 @@
   "Eat at this hunger or below",
   "On Health",
   "Eat when your health is low; golden apples first",
-  "Eat at this health or below"
+  "Eat at this health or below",
+  "Shows your inventory on the screen",
+  "Draw the game's slots behind the items",
+  "Shows far players where the server places them on the locator bar",
+  "Color of the player markers",
+  "Show how far away each player is"
  ],
  "menu": [
   "Rotations: rotation manager attached (GameUpdate, LevelTick, screen, camera, PlayerAuthInput)",

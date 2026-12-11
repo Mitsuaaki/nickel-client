@@ -791,7 +791,7 @@ int BindingVk(int code){return code==-99?VK_LBUTTON:code==-98?VK_RBUTTON:code==-
 std::string BindingLabel(int code){if(code==-99)return "LMB";if(code==-98)return "RMB";if(code==-97)return "MMB";if(code<=0)return "?";
  if((code>='A'&&code<='Z')||(code>='0'&&code<='9'))return std::string(1,(char)code);const UINT scan=MapVirtualKeyW((UINT)code,MAPVK_VK_TO_VSC);
  wchar_t name[32]{};if(scan&&GetKeyNameTextW((LONG)(scan<<16),name,32)){std::string out=Utf8(name);if(out.size()>4)out=out.substr(0,4);return out;}return "?";}
-const HudDefault hudDefaults[]={{"fps",.03f,.08f,true},{"cps",.03f,.08f,true},{"clock",.88f,.02f,true},{"coordinates",.012f,.88f,true},{"speedometer",.012f,.83f,true},{"direction",.5f,.02f,true},{"server_ip",.012f,.02f,true},{"ping",.012f,.088f,true},{"reach_display",.012f,.44f,true},{"combo_counter",.012f,.48f,true},{"totem_pop_counter",.85f,.3f,true},{"target_hud",.55f,.55f,true},{"player_list",.5f,.04f,true},{"armor_hud",.43f,.8f,true},{"minimap",.985f,.02f,true},{"item_counter",.57f,.8f,true},{"effect_display",.012f,.25f,true},{"keystrokes",.012f,.3f,true},{"spotify_manager",.02f,.98f,true},{"module_list",1,0,false}};
+const HudDefault hudDefaults[]={{"fps",.03f,.08f,true},{"cps",.03f,.08f,true},{"clock",.88f,.02f,true},{"coordinates",.012f,.88f,true},{"speedometer",.012f,.83f,true},{"direction",.5f,.02f,true},{"server_ip",.012f,.02f,true},{"ping",.012f,.088f,true},{"reach_display",.012f,.44f,true},{"combo_counter",.012f,.48f,true},{"totem_pop_counter",.85f,.3f,true},{"target_hud",.55f,.55f,true},{"player_list",.5f,.04f,true},{"armor_hud",.43f,.8f,true},{"minimap",.985f,.02f,true},{"item_counter",.57f,.8f,true},{"inventory_hud",.985f,.5f,true},{"effect_display",.012f,.25f,true},{"keystrokes",.012f,.3f,true},{"spotify_manager",.02f,.98f,true},{"module_list",1,0,false}};
 std::map<std::string,HudPlace> hudPlaces;bool hudEditing=false;std::string hudDragging;ImVec2 hudGrab;
 // Editor state: last selected element (purple frame), element being dragged, resize (bottom-right corner) or move
 // mode, mouse-to-corner offset, top-left corner and size at scale 1 when grabbed, snapping guides.
@@ -1210,6 +1210,22 @@ void DrawHud(ImTextureID logo){
    if(n||hudEditing){stack+=height*k+8;drawn.push_back("item_counter");}
    request.enabled=!hudEditing&&place.x>-10000;request.vertical=vertical;request.x=place.x;request.y=place.y;request.scale=k;
   }
+  AcquireSRWLockExclusive(&shared.lock);shared.request=request;ReleaseSRWLockExclusive(&shared.lock);}
+ // ---- Inventory HUD: the game draws the slots and the 27 inventory items (game_render.hpp, InvHudWork); this adds what
+ // the game draws over its own hotbar: the counts (above 1) and the durability bars. Grid 182 x 66 hotbar units.
+ static Module* inventoryHud=ModuleById("inventory_hud");
+ {auto& shared=game::InvHud();game::InventoryRequest request{};
+  if(inventoryHud&&inventoryHud->enabled){
+   const int hooked=game::InstallScreenHook(WriteLog);static bool told=false;if(shared.fault&&!told){told=true;if(WriteLog)WriteLog("Inventory HUD: a fault was caught in the game render path; disabled until the game restarts");}
+   game::InventoryResult result{};AcquireSRWLockShared(&shared.lock);result=shared.result;ReleaseSRWLockShared(&shared.lock);if(hooked!=1||shared.fault)result=game::InventoryResult{};
+   auto& place=Place("inventory_hud",10,stack);const float u=1.25f*place.scale;place.lo=ImVec2(place.x,place.y);place.hi=ImVec2(place.x+182*u,place.y+66*u);
+   const bool live=!hudEditing&&place.x>-10000;
+   if(live)for(int i=0;i<27;++i){const float sx=place.x+(3+20*(i%9))*u,sy=place.y+(3+22*(i/9))*u;
+    if(result.wear[i]>0){const float left=1-result.wear[i];const ImVec2 at(std::round(sx+2*u),std::round(sy+13*u));d->AddRectFilled(at,ImVec2(at.x+13*u,at.y+2*u),IM_COL32(0,0,0,255));d->AddRectFilled(at,ImVec2(at.x+std::round(13*left)*u,at.y+u),(ImU32)ImColor::HSV(left/3,1,1));}
+    if(result.count[i]>1){char text[8];snprintf(text,sizeof(text),"%d",result.count[i]);const float size=9*u,w=hudWidth(regular,size,text);const ImVec2 at(sx+17*u-w,sy+8*u);
+     hudText(regular,size,ImVec2(at.x+u,at.y+u),text,IM_COL32(0,0,0,160));hudText(regular,size,at,text,IM_COL32(255,255,255,255));}}
+   stack+=66*u+8;drawn.push_back("inventory_hud");
+   request={live,Flag(*inventoryHud,"background",true),place.x,place.y,u};}
   AcquireSRWLockExclusive(&shared.lock);shared.request=request;ReleaseSRWLockExclusive(&shared.lock);}
  // ---- Custom Paperdoll / Scoreboard / Chat / Item Name: nothing is drawn here; the game keeps drawing its control and
  // native/game_controls.hpp hides it (Hide) or moves it to our element's position. Until the element is moved in
@@ -2187,9 +2203,12 @@ void DrawHud(ImTextureID logo){
   static Module* hitboxM=ModuleById("hitbox");const bool useHitbox=hitboxM&&hitboxM->enabled&&Flag(*hitboxM,"render",false);
   static Module* backtrackM=ModuleById("backtrack");const bool useBacktrackBox=backtrackM&&backtrackM->enabled&&Flag(*backtrackM,"real_position_indicator",true);
   static Module* mlgM=ModuleById("auto_mlg");const bool useMlgBox=mlgM&&mlgM->enabled&&Flag(*mlgM,"highlight",true);static Module* pfm=ModuleById("path_finder");const bool usePf=pfm&&pfm->enabled;
+  static Module* locatorM=ModuleById("player_locator");const bool useLocator=locatorM&&locatorM->enabled;   // Player Locator: far players from the server's locator bar packets
+  {auto& lc=game::Locator();InterlockedExchange(&lc.enabled,useLocator?1:0);if(useLocator){if(game::InstallEvents(WriteLog)==1&&game::InstallReceiveHooks(WriteLog)==1)game::receiveUtility=game::UtilityReceive;}
+   else{std::lock_guard<std::mutex> l(lc.guard);lc.players.clear();}}
   static Module* soundEsp=ModuleById("sound_esp");const bool useSounds=soundEsp&&soundEsp->enabled;InterlockedExchange(&game::Sounds().enabled,useSounds?1:0);if(useSounds)game::InstallSoundHook(WriteLog);
   static Module* beTracerModule=ModuleById("block_esp");const bool useBeTracers=beTracerModule&&beTracerModule->enabled&&Flag(*beTracerModule,"tracers",false);
-  const bool any=(crumbs&&crumbs->enabled)||(borders&&borders->enabled)||(waypoints&&waypoints->enabled)||(damage&&damage->enabled);auto& view=game::View();static Module* subtitlesM=ModuleById("subtitles");const Setting* subMode=subtitlesM?Find(*subtitlesM,"mode"):nullptr;const bool useSubtitlesSky=subtitlesM&&subtitlesM->enabled&&!(subMode&&subMode->text=="HUD");   // Subtitles in Sky / Both mode: text is placed in the sky
+  const bool any=(crumbs&&crumbs->enabled)||(borders&&borders->enabled)||(waypoints&&waypoints->enabled)||(damage&&damage->enabled)||useLocator;auto& view=game::View();static Module* subtitlesM=ModuleById("subtitles");const Setting* subMode=subtitlesM?Find(*subtitlesM,"mode"):nullptr;const bool useSubtitlesSky=subtitlesM&&subtitlesM->enabled&&!(subMode&&subMode->text=="HUD");   // Subtitles in Sky / Both mode: text is placed in the sky
   InterlockedExchange(&view.wanted,any||useChests||useSus||useBeTracers||useItems||useJumps||useSounds||useAir||useBed||useRegen||useBase||useSchem||useHitbox||useBacktrackBox||useMlgBox||usePf||worldCameraWanted||ScriptsWantCamera()||useSubtitlesSky?1:0);
   InterlockedExchange(&game::Chests().range,useChests?(long)num(*chestEsp,"range",128):128);InterlockedExchange(&game::Chests().enabled,useChests?1:0);if(useChests)game::InstallMapHooks(WriteLog);
   {static Module* paths=ModuleById("trajectories");const bool usePaths=paths&&paths->enabled;auto& shared=game::Trajectory();
@@ -2212,6 +2231,16 @@ void DrawHud(ImTextureID logo){
    auto tone=[](ImVec4 color,float alpha){color.w*=std::clamp(alpha,0.f,1.f);return ImGui::ColorConvertFloat4ToU32(color);};auto smooth=[](float t){t=std::clamp(t,0.f,1.f);return t*t*(3-2*t);};
    auto rgba=[](ImVec4 color,float alpha){return std::array<float,4>{color.x,color.y,color.z,color.w*std::clamp(alpha,0.f,1.f)};};
    auto colorOf=[&](Module* item,const char* id,ImVec4 fallback){auto setting=Find(*item,id);return setting&&setting->kind=="color"&&setting->text.size()==9?ParseColor(setting->text):fallback;};
+   // 2D label (Waypoints, Player Locator): name and distance ("{:.0f}m" / "{:.1f}km" / "{:.0f}km") over a dot; an arrow 40 px
+   // from the edge when off screen
+   auto marker=[&](const std::string& name,float mx,float my,float mz,float distance,ImVec4 color,bool showFar,bool arrows){const Clip c=clip(mx,my,mz);float alpha=smooth((distance-2)/4);const float scale=1+(.8f-1)*smooth((distance-16)/240);char away[24]{};if(std::round(distance)<1000)snprintf(away,sizeof(away),"%.0fm",distance);else if(distance/1000>=9.95f)snprintf(away,sizeof(away),"%.0fkm",distance/1000);else snprintf(away,sizeof(away),"%.1fkm",distance/1000);
+      ImVec2 at(0,0);bool on=false;if(c.w>.001f){at=toScreen(c);on=at.x>=40&&at.x<=W-40&&at.y>=40&&at.y<=H-40;}
+      if(on){const float fromCentre=std::sqrt((at.x-W/2)*(at.x-W/2)+(at.y-H/2)*(at.y-H/2));alpha*=.25f+.75f*smooth((fromCentre-24)/56);
+       if(alpha>.01f){const float size=14*scale,small=12*scale,nameW=hudWidth(bold,size,name.c_str()),farW=showFar?hudWidth(regular,small,away):0,gap=nameW>0&&farW>0?6*scale:0,w=nameW+gap+farW+16*scale,h=23.8f*scale;const ImVec2 lo(at.x-w/2,at.y-h-8*scale);
+        d->AddRectFilled(lo,ImVec2(lo.x+w,lo.y+h),IM_COL32(13,13,15,(int)(205*alpha)),6*scale);d->AddCircleFilled(at,3*scale,tone(color,alpha));if(nameW>0)hudText(bold,size,ImVec2(lo.x+8*scale,lo.y+(h-size)/2),name.c_str(),IM_COL32(255,255,255,(int)(255*alpha)));if(showFar)hudText(regular,small,ImVec2(lo.x+8*scale+nameW+gap,lo.y+(h-small)/2),away,IM_COL32(172,168,186,(int)(255*alpha)));}}
+      else if(arrows&&alpha>.01f){const float sign=c.w<0?-1.f:1.f;ImVec2 way(W*sign*c.x,-H*sign*c.y);const float length=std::sqrt(way.x*way.x+way.y*way.y);if(length>1e-4f){way.x/=length;way.y/=length;const float reach=std::min(std::fabs(way.x)>1e-4f?(W/2-40)/std::fabs(way.x):1e9f,std::fabs(way.y)>1e-4f?(H/2-40)/std::fabs(way.y):1e9f);
+        const ImVec2 tip(W/2+way.x*reach,H/2+way.y*reach),side(-way.y,way.x);const float long16=16*scale,half=8*scale;const ImVec2 a(tip.x+way.x*half,tip.y+way.y*half),b(tip.x-way.x*half+side.x*half,tip.y-way.y*half+side.y*half),e(tip.x-way.x*half-side.x*half,tip.y-way.y*half-side.y*half);(void)long16;
+        d->AddTriangleFilled(a,b,e,tone(color,alpha));d->AddTriangle(a,b,e,IM_COL32(10,10,14,(int)(220*alpha)),1.5f*scale);}}};
    // Breadcrumbs: a point at feet + 0.05 every Spacing; the trail resets after a jump of more than 8 blocks;
    // at most 4096 points, each kept for Duration.
    {if(!crumbs||!crumbs->enabled||!hasFeet)trail.clear();
@@ -2433,15 +2462,17 @@ void DrawHud(ImTextureID logo){
      if(Flag(*waypoints,"beam",true)){const float k1=smooth((flat-128)/896),k2=smooth((flat-2)/6),fade=(.6f*k1+(1-k1))*k2;if(fade>0)for(int pass=0;pass<2;++pass){const float factor=pass?.85f:.2f,thick=pass?2.f:7.f;
       for(int i=0;i<16;++i){game::WorldLine segment{};segment.a[0]=mx;segment.a[1]=Y+i*16.f;segment.a[2]=mz;segment.b[0]=mx;segment.b[1]=Y+(i+1)*16.f;segment.b[2]=mz;const float a0=(1-smooth((float)i/16))*fade*factor,a1=(1-smooth((float)(i+1)/16))*fade*factor;
        segment.colorA[0]=color.x;segment.colorA[1]=color.y;segment.colorA[2]=color.z;segment.colorA[3]=color.w*a0;segment.colorB[0]=color.x;segment.colorB[1]=color.y;segment.colorB[2]=color.z;segment.colorB[3]=color.w*a1;segment.thickness=thick;segment.depth=false;worldFrame.lines.push_back(segment);}}}
-     // 2D label: name and distance ("{:.0f}m" / "{:.1f}km" / "{:.0f}km"); an arrow 40 px from the edge when off screen
-     {const Clip c=clip(mx,my,mz);float alpha=smooth((distance-2)/4);const float scale=1+(.8f-1)*smooth((distance-16)/240);char away[24]{};if(std::round(distance)<1000)snprintf(away,sizeof(away),"%.0fm",distance);else if(distance/1000>=9.95f)snprintf(away,sizeof(away),"%.0fkm",distance/1000);else snprintf(away,sizeof(away),"%.1fkm",distance/1000);
-      ImVec2 at(0,0);bool on=false;if(c.w>.001f){at=toScreen(c);on=at.x>=40&&at.x<=W-40&&at.y>=40&&at.y<=H-40;}
-      if(on){const float fromCentre=std::sqrt((at.x-W/2)*(at.x-W/2)+(at.y-H/2)*(at.y-H/2));alpha*=.25f+.75f*smooth((fromCentre-24)/56);
-       if(alpha>.01f){const bool showFar=Flag(*waypoints,"show_distance",true);const float size=14*scale,small=12*scale,nameW=hudWidth(bold,size,name.c_str()),farW=showFar?hudWidth(regular,small,away):0,gap=nameW>0&&farW>0?6*scale:0,w=nameW+gap+farW+16*scale,h=23.8f*scale;const ImVec2 lo(at.x-w/2,at.y-h-8*scale);
-        d->AddRectFilled(lo,ImVec2(lo.x+w,lo.y+h),IM_COL32(13,13,15,(int)(205*alpha)),6*scale);d->AddCircleFilled(at,3*scale,tone(color,alpha));if(nameW>0)hudText(bold,size,ImVec2(lo.x+8*scale,lo.y+(h-size)/2),name.c_str(),IM_COL32(255,255,255,(int)(255*alpha)));if(showFar)hudText(regular,small,ImVec2(lo.x+8*scale+nameW+gap,lo.y+(h-small)/2),away,IM_COL32(172,168,186,(int)(255*alpha)));}}
-      else if(Flag(*waypoints,"off_screen_arrows",true)&&alpha>.01f){const float sign=c.w<0?-1.f:1.f;ImVec2 way(W*sign*c.x,-H*sign*c.y);const float length=std::sqrt(way.x*way.x+way.y*way.y);if(length>1e-4f){way.x/=length;way.y/=length;const float reach=std::min(std::fabs(way.x)>1e-4f?(W/2-40)/std::fabs(way.x):1e9f,std::fabs(way.y)>1e-4f?(H/2-40)/std::fabs(way.y):1e9f);
-        const ImVec2 tip(W/2+way.x*reach,H/2+way.y*reach),side(-way.y,way.x);const float long16=16*scale,half=8*scale;const ImVec2 a(tip.x+way.x*half,tip.y+way.y*half),b(tip.x-way.x*half+side.x*half,tip.y-way.y*half+side.y*half),e(tip.x-way.x*half-side.x*half,tip.y-way.y*half-side.y*half);(void)long16;
-        d->AddTriangleFilled(a,b,e,tone(color,alpha));d->AddTriangle(a,b,e,IM_COL32(10,10,14,(int)(220*alpha)),1.5f*scale);}}}}}
+     marker(name,mx,my,mz,distance,color,Flag(*waypoints,"show_distance",true),Flag(*waypoints,"off_screen_arrows",true));}}
+   // Player Locator: each far player at the position the server last sent (game_utility_packets.hpp), 1 block above it.
+   // A loaded player is skipped (the server stops sending, ESP covers it), and so is one missing from a complete player
+   // list (left the game: the server sends no hide then).
+   if(useLocator&&live){static game::PlayerNames names{};static double nextNames=0,nextLoaded=0;static std::vector<uint64_t> loaded;
+    if(now>=nextNames){nextNames=now+.5;uint64_t rva=0;if(game::ReadPlayerNames(&names,&rva)!=1)names=game::PlayerNames{};}
+    if(now>=nextLoaded){nextLoaded=now+.25;static game::VisualEntity people[512];const int n=game::ReadVisualEntities(people,512,4096);loaded.clear();for(int i=0;i<n;++i)if(people[i].player&&people[i].uid)loaded.push_back(people[i].uid);}
+    std::vector<std::pair<int64_t,game::FarPlayer>> spots;{auto& lc=game::Locator();std::lock_guard<std::mutex> l(lc.guard);spots.assign(lc.players.begin(),lc.players.end());}
+    const bool complete=names.count>0&&names.count==names.total;const ImVec4 color=colorOf(locatorM,"color",ImVec4(1,.82f,.3f,1));const bool showFar=Flag(*locatorM,"show_distance",true),arrows=Flag(*locatorM,"off_screen_arrows",true);
+    for(auto& [uid,p]:spots){if(std::find(loaded.begin(),loaded.end(),(uint64_t)uid)!=loaded.end())continue;std::string name;for(int i=0;i<names.count;++i)if(names.ids[i]==uid){name=names.names[i];break;}if(name.empty()&&complete)continue;
+     const float dx=p.x-origin[0],dy=p.y+1-origin[1],dz=p.z-origin[2];marker(name.empty()?std::string("Player"):name,p.x,p.y+1,p.z,std::sqrt(dx*dx+dy*dy+dz*dz),color,showFar,arrows);}}
    // Damage Indicators: a number for each health change of at least 0.05 within 48 blocks
    {struct Number{float x,y,z;char text[12];double born;bool heal;};static std::vector<Number> numbers;static std::unordered_map<uint64_t,float> before;static double nextRead=0;
     if(!damage||!damage->enabled||!live){numbers.clear();before.clear();}

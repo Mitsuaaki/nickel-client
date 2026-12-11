@@ -8695,6 +8695,62 @@ window.NICKEL_CATALOG = {
    ]
   },
   {
+   "id": "player_locator",
+   "name": "Player Locator",
+   "description": "Shows far players where the server places them on the locator bar",
+   "category": "Visuals",
+   "settings": [
+    {
+     "id": "color",
+     "name": "Color",
+     "description": "Color of the player markers",
+     "kind": "color",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 0.01,
+     "number": 0,
+     "text": "#ffd24dff",
+     "options": [],
+     "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    },
+    {
+     "id": "show_distance",
+     "name": "Show Distance",
+     "description": "Show how far away each player is",
+     "kind": "bool",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 1,
+     "number": 1,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    },
+    {
+     "id": "off_screen_arrows",
+     "name": "Off-screen Arrows",
+     "description": "",
+     "kind": "bool",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 1,
+     "number": 1,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    }
+   ]
+  },
+  {
    "id": "death_pos",
    "name": "Death Pos",
    "description": "Saves a waypoint where you die",
@@ -13588,6 +13644,30 @@ window.NICKEL_CATALOG = {
      "dependsOn": 4,
      "dependsEqual": true,
      "dependsValue": 1
+    }
+   ]
+  },
+  {
+   "id": "inventory_hud",
+   "name": "Inventory HUD",
+   "description": "Shows your inventory on the screen",
+   "category": "HUD",
+   "settings": [
+    {
+     "id": "background",
+     "name": "Background",
+     "description": "Draw the game's slots behind the items",
+     "kind": "bool",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 1,
+     "number": 1,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
     }
    ]
   },
