@@ -16552,6 +16552,62 @@ window.NICKEL_CATALOG = {
    ]
   },
   {
+   "id": "auto_block",
+   "name": "Auto Block",
+   "description": "Right-click a block with an empty hand, a sword or a pickaxe to place a block from your hotbar",
+   "category": "Utility",
+   "settings": [
+    {
+     "id": "blocks",
+     "name": "Blocks",
+     "description": "Blocks to use, first listed first. Empty uses any block",
+     "kind": "list",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 0.01,
+     "number": 0,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    },
+    {
+     "id": "delay",
+     "name": "Delay",
+     "description": "Time between placements while holding right-click",
+     "kind": "number",
+     "minimum": 0,
+     "maximum": 1000,
+     "step": 10,
+     "number": 200,
+     "text": "",
+     "options": [],
+     "unit": " ms",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    },
+    {
+     "id": "switch_back",
+     "name": "Switch Back",
+     "description": "Go back to the item you were holding after placing",
+     "kind": "bool",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 1,
+     "number": 1,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    }
+   ]
+  },
+  {
    "id": "bed_breaker",
    "name": "Bed Breaker",
    "description": "Breaks enemy beds through their defences",

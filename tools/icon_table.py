@@ -29,7 +29,7 @@ M={
 'spammer':'megaphone','nick_hider':'venetian-mask','stream_hide':'monitor-off','discord_presence':'@discord','pack_switcher':'paintbrush','insta_break':'pickaxe','throw_pot':'flask-round',
 'pearl_catch':'circle-dot-dashed','wind_charge':'tornado','spear_dash':'move-up-right','replenish':'refresh-ccw','auto_block_reset':'square-plus','derp':'loader',
 'spoofer':'fingerprint','edition_faker':'smartphone','visual_range':'radar','skin_stealer':'image-down','world_seed':'hash','auto_sign':'signpost','no_packet':'package-x',
-'packet_logger':'scroll-text','vsync_disabler':'monitor','air_place':'square-dashed-mouse-pointer','bed_breaker':'bed',
+'packet_logger':'scroll-text','vsync_disabler':'monitor','air_place':'square-dashed-mouse-pointer','auto_block':'brick-wall','bed_breaker':'bed',
 # HUD
 'keystrokes':'keyboard','cps':'activity','fps':'film','armor_hud':'shield-plus','target_hud':'scan-face','module_list':'list','coordinates':'locate',
 'ping':'wifi','effect_display':'flask-conical','reach_display':'ruler','combo_counter':'flame','scoreboard':'trophy','chat':'message-square','item_name':'type',

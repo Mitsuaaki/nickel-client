@@ -30,7 +30,10 @@
   "Draw the game's slots behind the items": "Dibuja las casillas del juego detrás de los objetos",
   "Shows far players where the server places them on the locator bar": "Muestra a los jugadores lejanos donde el servidor los coloca en la barra de localización",
   "Color of the player markers": "Color de los marcadores de jugadores",
-  "Show how far away each player is": "Muestra a qué distancia está cada jugador"
+  "Show how far away each player is": "Muestra a qué distancia está cada jugador",
+  "Right-click a block with an empty hand, a sword or a pickaxe to place a block from your hotbar": "Haz clic derecho en un bloque con la mano vacía, una espada o un pico para colocar un bloque de tu barra rápida",
+  "Blocks to use, first listed first. Empty uses any block": "Bloques a usar, primero el primero de la lista. Vacío usa cualquier bloque",
+  "Go back to the item you were holding after placing": "Vuelve al objeto que tenías en la mano después de colocar"
  },
  "fr": {
   "theme": "thème",
@@ -62,7 +65,10 @@
   "Draw the game's slots behind the items": "Dessine les cases du jeu derrière les objets",
   "Shows far players where the server places them on the locator bar": "Montre les joueurs lointains là où le serveur les place sur la barre de localisation",
   "Color of the player markers": "Couleur des repères de joueurs",
-  "Show how far away each player is": "Affiche la distance de chaque joueur"
+  "Show how far away each player is": "Affiche la distance de chaque joueur",
+  "Right-click a block with an empty hand, a sword or a pickaxe to place a block from your hotbar": "Clic droit sur un bloc avec la main vide, une épée ou une pioche pour poser un bloc de ta barre d'objets",
+  "Blocks to use, first listed first. Empty uses any block": "Blocs à utiliser, le premier de la liste d'abord. Vide prend n'importe quel bloc",
+  "Go back to the item you were holding after placing": "Reprend l'objet que tu tenais après la pose"
  },
  "zh": {
   "theme": "主题",
@@ -95,7 +101,10 @@
   "Draw the game's slots behind the items": "在物品后面绘制游戏的格子",
   "Shows far players where the server places them on the locator bar": "在服务器为定位栏发送的位置显示远处的玩家",
   "Color of the player markers": "玩家标记的颜色",
-  "Show how far away each player is": "显示每个玩家的距离"
+  "Show how far away each player is": "显示每个玩家的距离",
+  "Right-click a block with an empty hand, a sword or a pickaxe to place a block from your hotbar": "空手、持剑或持镐右键方块时，从快捷栏放置一个方块",
+  "Blocks to use, first listed first. Empty uses any block": "要使用的方块，按列表顺序优先。留空则使用任意方块",
+  "Go back to the item you were holding after placing": "放置后切回你原来手持的物品"
  },
  "ja": {
   "theme": "テーマ",
@@ -128,7 +137,10 @@
   "Draw the game's slots behind the items": "アイテムの後ろにゲームのスロットを描画します",
   "Shows far players where the server places them on the locator bar": "サーバーがロケーターバー用に送る位置に遠くのプレイヤーを表示します",
   "Color of the player markers": "プレイヤーマーカーの色",
-  "Show how far away each player is": "各プレイヤーまでの距離を表示します"
+  "Show how far away each player is": "各プレイヤーまでの距離を表示します",
+  "Right-click a block with an empty hand, a sword or a pickaxe to place a block from your hotbar": "素手・剣・ツルハシでブロックを右クリックすると、ホットバーのブロックを置きます",
+  "Blocks to use, first listed first. Empty uses any block": "使うブロック。リストの先頭から優先。空ならどのブロックでも使います",
+  "Go back to the item you were holding after placing": "設置後、持っていたアイテムに戻します"
  },
  "pt": {
   "theme": "tema",
@@ -161,7 +173,10 @@
   "Draw the game's slots behind the items": "Desenha os espaços do jogo atrás dos itens",
   "Shows far players where the server places them on the locator bar": "Mostra jogadores distantes onde o servidor os coloca na barra de localização",
   "Color of the player markers": "Cor dos marcadores de jogadores",
-  "Show how far away each player is": "Mostra a distância de cada jogador"
+  "Show how far away each player is": "Mostra a distância de cada jogador",
+  "Right-click a block with an empty hand, a sword or a pickaxe to place a block from your hotbar": "Clica com o botão direito num bloco com a mão vazia, uma espada ou uma picareta para colocar um bloco da tua barra rápida",
+  "Blocks to use, first listed first. Empty uses any block": "Blocos a usar, o primeiro da lista primeiro. Vazio usa qualquer bloco",
+  "Go back to the item you were holding after placing": "Volta ao item que tinhas na mão depois de colocar"
  },
  "it": {
   "theme": "tema",
@@ -194,7 +209,10 @@
   "Draw the game's slots behind the items": "Disegna gli slot del gioco dietro gli oggetti",
   "Shows far players where the server places them on the locator bar": "Mostra i giocatori lontani dove il server li colloca sulla barra di localizzazione",
   "Color of the player markers": "Colore dei segnalini dei giocatori",
-  "Show how far away each player is": "Mostra quanto è lontano ogni giocatore"
+  "Show how far away each player is": "Mostra quanto è lontano ogni giocatore",
+  "Right-click a block with an empty hand, a sword or a pickaxe to place a block from your hotbar": "Clic destro su un blocco a mano vuota, con una spada o un piccone per piazzare un blocco dalla barra rapida",
+  "Blocks to use, first listed first. Empty uses any block": "Blocchi da usare, prima il primo della lista. Vuoto usa qualsiasi blocco",
+  "Go back to the item you were holding after placing": "Torna all'oggetto che tenevi dopo aver piazzato"
  },
  "de": {
   "theme": "Design",
@@ -227,7 +245,10 @@
   "Draw the game's slots behind the items": "Zeichnet die Slots des Spiels hinter die Gegenstände",
   "Shows far players where the server places them on the locator bar": "Zeigt entfernte Spieler dort, wo der Server sie auf der Ortungsleiste platziert",
   "Color of the player markers": "Farbe der Spielermarkierungen",
-  "Show how far away each player is": "Zeigt, wie weit jeder Spieler entfernt ist"
+  "Show how far away each player is": "Zeigt, wie weit jeder Spieler entfernt ist",
+  "Right-click a block with an empty hand, a sword or a pickaxe to place a block from your hotbar": "Rechtsklick auf einen Block mit leerer Hand, Schwert oder Spitzhacke setzt einen Block aus deiner Schnellleiste",
+  "Blocks to use, first listed first. Empty uses any block": "Zu verwendende Blöcke, der erste der Liste zuerst. Leer nimmt jeden Block",
+  "Go back to the item you were holding after placing": "Nach dem Setzen zum gehaltenen Gegenstand zurückwechseln"
  },
  "pl": {
   "theme": "motyw",
@@ -260,7 +281,10 @@
   "Draw the game's slots behind the items": "Rysuje sloty gry za przedmiotami",
   "Shows far players where the server places them on the locator bar": "Pokazuje odległych graczy tam, gdzie serwer umieszcza ich na pasku lokalizatora",
   "Color of the player markers": "Kolor znaczników graczy",
-  "Show how far away each player is": "Pokazuje, jak daleko jest każdy gracz"
+  "Show how far away each player is": "Pokazuje, jak daleko jest każdy gracz",
+  "Right-click a block with an empty hand, a sword or a pickaxe to place a block from your hotbar": "Kliknij prawym na blok pustą ręką, mieczem lub kilofem, aby postawić blok z paska szybkiego dostępu",
+  "Blocks to use, first listed first. Empty uses any block": "Bloki do użycia, najpierw pierwszy z listy. Puste używa dowolnego bloku",
+  "Go back to the item you were holding after placing": "Wróć do trzymanego przedmiotu po postawieniu"
  },
  "ru": {
   "theme": "тема",
@@ -293,7 +317,10 @@
   "Draw the game's slots behind the items": "Рисует ячейки игры под предметами",
   "Shows far players where the server places them on the locator bar": "Показывает далёких игроков там, где их размещает сервер на панели локатора",
   "Color of the player markers": "Цвет меток игроков",
-  "Show how far away each player is": "Показывает расстояние до каждого игрока"
+  "Show how far away each player is": "Показывает расстояние до каждого игрока",
+  "Right-click a block with an empty hand, a sword or a pickaxe to place a block from your hotbar": "Правый клик по блоку пустой рукой, мечом или киркой ставит блок из панели быстрого доступа",
+  "Blocks to use, first listed first. Empty uses any block": "Блоки для установки, сначала первый в списке. Пусто — любой блок",
+  "Go back to the item you were holding after placing": "Вернуться к предмету в руке после установки"
  },
  "tr": {
   "theme": "tema",
@@ -326,7 +353,10 @@
   "Draw the game's slots behind the items": "Eşyaların arkasına oyunun yuvalarını çizer",
   "Shows far players where the server places them on the locator bar": "Uzaktaki oyuncuları sunucunun konum çubuğunda yerleştirdiği yerde gösterir",
   "Color of the player markers": "Oyuncu işaretlerinin rengi",
-  "Show how far away each player is": "Her oyuncunun ne kadar uzakta olduğunu gösterir"
+  "Show how far away each player is": "Her oyuncunun ne kadar uzakta olduğunu gösterir",
+  "Right-click a block with an empty hand, a sword or a pickaxe to place a block from your hotbar": "Boş el, kılıç veya kazmayla bir bloğa sağ tıklayınca hızlı çubuğundan bir blok koyar",
+  "Blocks to use, first listed first. Empty uses any block": "Kullanılacak bloklar, önce listedeki ilk blok. Boş bırakılırsa herhangi bir blok",
+  "Go back to the item you were holding after placing": "Koyduktan sonra elindeki eşyaya geri dön"
  },
  "ar": {
   "theme": "السمة",
@@ -359,6 +389,9 @@
   "Draw the game's slots behind the items": "يرسم خانات اللعبة خلف العناصر",
   "Shows far players where the server places them on the locator bar": "يعرض اللاعبين البعيدين حيث يضعهم الخادم على شريط تحديد المواقع",
   "Color of the player markers": "لون علامات اللاعبين",
-  "Show how far away each player is": "يعرض مدى بعد كل لاعب"
+  "Show how far away each player is": "يعرض مدى بعد كل لاعب",
+  "Right-click a block with an empty hand, a sword or a pickaxe to place a block from your hotbar": "انقر بزر الفأرة الأيمن على كتلة بيد فارغة أو بسيف أو بمعول لوضع كتلة من شريطك السريع",
+  "Blocks to use, first listed first. Empty uses any block": "الكتل المستخدمة، الأولى في القائمة أولاً. الفراغ يستخدم أي كتلة",
+  "Go back to the item you were holding after placing": "العودة إلى العنصر الذي كنت تحمله بعد الوضع"
  }
 }

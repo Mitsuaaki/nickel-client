@@ -187,6 +187,7 @@ inline constexpr ModuleIcon kModuleIcons[] = {
   {"packet_logger", 0xE45F},   // scroll-text
   {"vsync_disabler", 0xE11D},   // monitor
   {"air_place", 0xE509},   // square-dashed-mouse-pointer
+  {"auto_block", 0xE581},   // brick-wall
   {"bed_breaker", 0xE2C1},   // bed
   {"keystrokes", 0xE284},   // keyboard
   {"cps", 0xE038},   // activity

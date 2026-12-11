@@ -15,6 +15,7 @@
 #include "game_visual_range.hpp"
 #include "game_actions.hpp"
 #include "game_air_place.hpp"
+#include "game_auto_block.hpp"
 #include "game_bed_breaker.hpp"
 #include "game_base_finder.hpp"
 #include "game_player.hpp"
@@ -69,5 +70,5 @@ inline bool UtilitySend(uintptr_t packet){if(NoPacketGuarded(packet))return true
 inline void PvpBotLevelTick();   // game_pvp_bot.hpp
 inline void MoveATick();inline void MoveBTick();inline void MoveCTick();inline void AutoMlgTick();inline void PfTick();inline void PearlChaserTick();   // game_movement_a..e.hpp
 inline void UtilityTick(){{Context c{};if(Local(&c)){uint64_t level{};if(Read(c.actor+F_ACTOR(0x200),&level)&&level&&currentTickLevel&&(uint64_t)currentTickLevel!=level)return;   // singleplayer: the local server level ticks on another thread; modules run on the client level tick only (as on a remote server)
- ItemRegistryCapture(c);static bool told=false;if(!told&&ItemRegistry().control.load()&&actionLog){told=true;actionLog("Actions: item registry seen on the level tick (lent to other threads for item descriptors)");}}}if(auto st=scriptTick)st();AirPlaceTick();BedBreakerTick();BaseFinderTick();PlayerTick();Move3Tick();MoveATick();MoveBTick();MoveCTick();AutoMlgTick();PvpBotLevelTick();PfTick();PearlChaserTick();SchematicTick();ScaffoldTick();NukerTick();MineAuraTick();WindChargeTick();PearlCatchTick();TimerTick();VisualRangeTick();SpammerTick();AutoDisconnectTick();SkinStealerTick();WorldSeedTick();if(auto pt=playerTickC)pt();Move2Tick();}   // No Fall last: it caps the velocity the other modules set
+ ItemRegistryCapture(c);static bool told=false;if(!told&&ItemRegistry().control.load()&&actionLog){told=true;actionLog("Actions: item registry seen on the level tick (lent to other threads for item descriptors)");}}}if(auto st=scriptTick)st();AirPlaceTick();AutoBlockTick();BedBreakerTick();BaseFinderTick();PlayerTick();Move3Tick();MoveATick();MoveBTick();MoveCTick();AutoMlgTick();PvpBotLevelTick();PfTick();PearlChaserTick();SchematicTick();ScaffoldTick();NukerTick();MineAuraTick();WindChargeTick();PearlCatchTick();TimerTick();VisualRangeTick();SpammerTick();AutoDisconnectTick();SkinStealerTick();WorldSeedTick();if(auto pt=playerTickC)pt();Move2Tick();}   // No Fall last: it caps the velocity the other modules set
 }

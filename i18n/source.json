@@ -1741,7 +1741,10 @@
   "Draw the game's slots behind the items",
   "Shows far players where the server places them on the locator bar",
   "Color of the player markers",
-  "Show how far away each player is"
+  "Show how far away each player is",
+  "Right-click a block with an empty hand, a sword or a pickaxe to place a block from your hotbar",
+  "Blocks to use, first listed first. Empty uses any block",
+  "Go back to the item you were holding after placing"
  ],
  "menu": [
   "Rotations: rotation manager attached (GameUpdate, LevelTick, screen, camera, PlayerAuthInput)",

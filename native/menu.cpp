@@ -2033,6 +2033,10 @@ void DrawHud(ImTextureID logo){
   {static Module* ap=ModuleById("air_place");auto& s=game::AirPlace();const bool on=ap&&ap->enabled;{std::lock_guard<std::mutex> lock(s.guard);s.enabled=on;
     if(on){if(auto r=Find(*ap,"range"))s.range=(float)r->number;if(auto dl=Find(*ap,"delay"))s.delay=(int)dl->number;s.support=Flag(*ap,"prefer_support",true);s.preview=Flag(*ap,"preview",true);}}
    s.rightHeld=on&&!opened&&KeysAllowed()&&(GetAsyncKeyState(VK_RBUTTON)&0x8000)!=0;if(on){game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;}}
+  // Auto Block (game_auto_block.hpp): level tick; right click is read here on the render thread.
+  {static Module* ab=ModuleById("auto_block");auto& s=game::AutoBlock();const bool on=ab&&ab->enabled;{std::lock_guard<std::mutex> lock(s.guard);s.enabled=on;
+    if(on){if(auto dl=Find(*ab,"delay"))s.delay=(int)dl->number;s.switchBack=Flag(*ab,"switch_back",true);auto bl=Find(*ab,"blocks");s.blocks=bl?SplitList(bl->text):std::vector<std::string>{};}}
+   s.rightHeld=on&&!opened&&KeysAllowed()&&(GetAsyncKeyState(VK_RBUTTON)&0x8000)!=0;if(on){game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;}}
   // Item Physics (game_item_physics.hpp): uses the shared actor-render detour (hook #0).
   {static Module* ip=ModuleById("item_physics");auto& s=game::Physics();const bool on=ip&&ip->enabled;{std::lock_guard<std::mutex> lock(s.guard);if(!on&&s.enabled)s.items.clear();s.enabled=on;
     if(on){if(auto v=Find(*ip,"spin_speed"))s.spin=(float)v->number;if(auto v=Find(*ip,"settle_speed"))s.settle=(float)v->number;s.randomYaw=Flag(*ip,"random_yaw",true);s.blockItems=Flag(*ip,"block_items",true);}}
