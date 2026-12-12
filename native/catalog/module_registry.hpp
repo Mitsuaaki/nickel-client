@@ -4,14 +4,14 @@
 // The menu owns the module list, the preferences file (%APPDATA%\Nickel\module-preferences.ini) and the key
 // bindings; components such as the Luau engine reach them only through this interface, never through the menu's
 // globals. A later component (installing community configs, an assistant changing settings) uses the same
-// interface. Module and Setting are the catalogue's data types (generated_catalog.hpp), shared by every component.
+// interface. Module and Setting are the catalogue's data types (module_catalog.hpp), shared by every component.
 //
 // Threads: the same rules as before the interface existed. The registry does not lock: callers keep their own
 // locks (the Luau engine runs under scriptGuard).
 #include <cstddef>
 #include <string>
 
-#include "generated_catalog.hpp"
+#include "module_catalog.hpp"
 
 namespace overlay {
 

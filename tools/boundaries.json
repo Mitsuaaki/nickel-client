@@ -1,6 +1,81 @@
 {
   "rules": [
     {
+      "name": "catalogue and preferences stay independent of the menu, game and scripts",
+      "files": [
+        "native/catalog/*.hpp",
+        "native/catalog/*.cpp",
+        "native/config/*.hpp",
+        "native/config/*.cpp"
+      ],
+      "identifiers": [
+        "ImGui",
+        "DrawHud",
+        "scriptGuard",
+        "game",
+        "MenuIsOpen",
+        "WriteLog"
+      ],
+      "baseline": {
+        "ImGui": 0,
+        "DrawHud": 0,
+        "scriptGuard": 0,
+        "game": 0,
+        "MenuIsOpen": 0,
+        "WriteLog": 0
+      }
+    },
+    {
+      "name": "module settings use FrameUi for menu access",
+      "files": [
+        "native/runtime/*.hpp"
+      ],
+      "identifiers": [
+        "ImGui",
+        "DrawHud",
+        "opened",
+        "keycodes",
+        "keybinds",
+        "notices",
+        "seedShown",
+        "seedOpen",
+        "packsOpen",
+        "packsReload",
+        "waypointsOpen",
+        "mapOpen",
+        "hudEditing",
+        "connectionOptions",
+        "gameWindowForKeys",
+        "MenuFollowScreens",
+        "KeysAllowed",
+        "GameplayInputAllowed",
+        "Save",
+        "filedialog"
+      ],
+      "baseline": {
+        "ImGui": 0,
+        "DrawHud": 0,
+        "opened": 0,
+        "keycodes": 0,
+        "keybinds": 0,
+        "notices": 0,
+        "seedShown": 0,
+        "seedOpen": 0,
+        "packsOpen": 0,
+        "packsReload": 0,
+        "waypointsOpen": 0,
+        "mapOpen": 0,
+        "hudEditing": 0,
+        "connectionOptions": 0,
+        "gameWindowForKeys": 0,
+        "MenuFollowScreens": 0,
+        "KeysAllowed": 0,
+        "GameplayInputAllowed": 0,
+        "Save": 0,
+        "filedialog": 0
+      }
+    },
+    {
       "name": "the menu reaching into the Luau engine (use script_engine_api.hpp)",
       "files": [
         "native/menu.cpp",
@@ -9,7 +84,9 @@
         "native/hud_subtitles.hpp",
         "native/schematic_ui.hpp",
         "native/menu_waypoints.hpp",
-        "native/menu_script_host.hpp"
+        "native/menu_script_host.hpp",
+        "native/menu_frame_ui.hpp",
+        "native/runtime/*.hpp"
       ],
       "identifiers": [
         "scripts",
@@ -53,7 +130,7 @@
         "native/script_api21.hpp",
         "native/script_modules.hpp",
         "native/script_host.hpp",
-        "native/module_registry.hpp",
+        "native/catalog/module_registry.hpp",
         "native/script_canvas.hpp",
         "native/script_draw.hpp",
         "native/script_compile.hpp",

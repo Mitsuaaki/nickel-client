@@ -26,7 +26,7 @@ def main():
             inputs.append(match.group(1))
     project = (ROOT / "desktop" / "Nickel.Desktop.csproj").read_text(encoding="utf-8")
     for pattern in re.findall(r'(?:Resource|EmbeddedResource) Include="([^"]+)"', project):
-        if pattern.startswith("../build/"):
+        if pattern == "$(NickelOverlayPath)" or pattern.startswith("../build/"):
             continue   # build output (the overlay DLL), produced by the native build
         base = (ROOT / "desktop" / pattern).resolve()
         if "*" in pattern:

@@ -14,7 +14,7 @@
 // type, size, item, items, take / put (whole stacks, to the first free slot: inventory 9.. then 0..8, or the first
 // empty container slot), close (ContainerClosePacket);
 // - player.simulate (game_simulate.hpp), projectile.trace / projectile.aim (game_trajectory.hpp, the ballistic solver
-// of Pearl Chaser), path.* and the pathEnd event (Path Finder, game_movement_e.hpp);
+// of Pearl Chaser), path.* and the pathEnd event (Path Finder, movement/path_finder_and_pearl_chaser.hpp);
 // - events jump (cancel, boost), hurt / death / respawn (from health tracking), teleport (MovePlayer 0x13 mode 2,
 // pearl thrown within 5 s), move (SprintIntent: forward, strafe, jump, sneak, sprint rewritten).
 // - world.block(pos) {name, runtimeId, isAir, solid, liquid (BlockLegacy byte +0x29 bits 2 / 1), position, states (the

@@ -6,6 +6,7 @@
     <PlatformTarget>x64</PlatformTarget><RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained><PublishSingleFile>true</PublishSingleFile>
     <DebugType>none</DebugType><ApplicationIcon>Assets/Nickel/nickel.ico</ApplicationIcon><ApplicationManifest>app.manifest</ApplicationManifest>
+    <NickelOverlayPath Condition="'$(NickelOverlayPath)' == ''">../build/Release/Nickel.Overlay.dll</NickelOverlayPath>
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="Assets/Nickel/*.png"/>
@@ -14,6 +15,6 @@
     <EmbeddedResource Include="../ui/catalog.js" LogicalName="Nickel.Catalog"/>
     <EmbeddedResource Include="../i18n/out/*.bin" LogicalName="Nickel.Lang.%(Filename)"/>
     <Resource Include="../branding/nickel/flags/*.png" Link="Assets/Flags/%(Filename)%(Extension)"/>
-    <EmbeddedResource Include="../build/Release/Nickel.Overlay.dll" LogicalName="Nickel.Overlay"/>
+    <EmbeddedResource Include="$(NickelOverlayPath)" LogicalName="Nickel.Overlay"/>
   </ItemGroup>
 </Project>

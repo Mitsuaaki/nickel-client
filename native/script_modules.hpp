@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-#include "module_registry.hpp"
+#include "catalog/module_registry.hpp"
 
 namespace overlay {
 

@@ -47,8 +47,14 @@ def identifiers(text):
 def count(rule):
     wanted = set(rule["identifiers"])
     counts = dict.fromkeys(rule["identifiers"], 0)
-    for relative in rule["files"]:
-        text = (ROOT / relative).read_text(encoding="utf-8-sig")
+    paths = set()
+    for pattern in rule["files"]:
+        matches = set(ROOT.glob(pattern))
+        if not matches:
+            raise FileNotFoundError(f"Boundary rule matches no files: {pattern}")
+        paths.update(matches)
+    for path in sorted(paths):
+        text = path.read_text(encoding="utf-8-sig")
         for name in identifiers(text):
             if name in wanted:
                 counts[name] += 1

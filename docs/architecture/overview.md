@@ -15,14 +15,22 @@ Nickel.exe (desktop/, WPF)
 | Directory | Owns |
 | --- | --- |
 | `desktop/` | The launcher: game detection, loading the overlay, settings, themes, updates, Stream Hide, start with Windows. |
-| `native/` | The overlay: renderer hooks, the in-game menu and HUD, every module (`game_*.hpp`), scripting and schematics. |
+| `native/` | Overlay entry points, renderer, menu, HUD, game integration, scripting and schematics. |
+| `native/catalog/` | Module types, built-in list, script registry interface, editor defaults and setting access. |
+| `native/config/` | Reading module preferences, text conversion and key bindings. |
+| `native/runtime/` | Applying module settings on the render thread, grouped by feature and coordinated by `module_frame.hpp`. |
+| `native/movement/`, `native/player/` | Movement and player features grouped by behavior. |
 | `include/nickel/`, `src/` | Game-independent rules shared with the tests: projection, entity and filter rules, camera math. |
 | `tests/` | Unit checks for the shared rules and renderer probes (DX11 and DX12). |
-| `ui/catalog.js` | Module list for the launcher, written from `native/generated_catalog.hpp` by `tools/sync_catalog.py`. |
+| `ui/catalog.js`, `desktop/CatalogStamp.g.cs` | Launcher data and integrity checks generated from `native/generated_catalog.hpp` by `tools/sync_catalog.py`. |
 | `branding/` | Logos and the [brand guide](../../branding/nickel/README.md). |
 | `tools/` | Build scripts. |
 
 ## Loading
+
+The desktop build uses the DLL path exported by CMake for the selected configuration. For a separate build tree,
+pass `-BuildDirectory build/local` to `tools/build_desktop.ps1`. The launcher self-test reports the SHA-256 of
+the embedded DLL. Packaging fails if this differs from the native build.
 
 The launcher only loads into the supported game version. Another client already loaded in the game is accepted: a
 game function it hooked is recognised by the jump it wrote there, at the start of the function or inside it

@@ -22,12 +22,15 @@
 #include "lua.h"
 #include "lualib.h"
 #include "luacode.h"
-#include "generated_catalog.hpp"
+#include "catalog/setting_access.hpp"
+#include "config/module_preferences.hpp"
+#include "config/text_encoding.hpp"
 #include "lang.hpp"
 #include "menu_flags.hpp"
-#include "menu_catalog.hpp"
+#include "catalog/editor_defaults.hpp"
+#include "runtime/frame_ui.hpp"
 #include "script_events.hpp"
-#include "module_registry.hpp"
+#include "catalog/module_registry.hpp"
 #include "script_host.hpp"
 #include "script_modules.hpp"
 #include "script_library.hpp"
@@ -248,8 +251,6 @@ void LoadMenuSettings();
 std::map<std::string,int> configKeys;std::map<std::string,std::string> configKeyNames;extern std::vector<std::string> configListed;extern std::string configSelected;void LoadConfig(const std::string& name,bool keepPlayerMenu=false);void BindConfigKey(const std::string& name,unsigned vk,long long lparam);
 double resetArmed=-1;extern bool hudEditing;extern std::string hudSelected;
 
-std::wstring Wide(const std::string& text){if(text.empty())return {};int count=MultiByteToWideChar(CP_UTF8,0,text.data(),(int)text.size(),nullptr,0);std::wstring value(count,L'\0');MultiByteToWideChar(CP_UTF8,0,text.data(),(int)text.size(),value.data(),count);return value;}
-std::string Utf8(const std::wstring& text){if(text.empty())return {};int count=WideCharToMultiByte(CP_UTF8,0,text.data(),(int)text.size(),nullptr,0,nullptr,nullptr);std::string value(count,'\0');WideCharToMultiByte(CP_UTF8,0,text.data(),(int)text.size(),value.data(),count,nullptr,nullptr);return value;}
 float Animate(const std::string& id,float target,float dt,float speed=16){auto& value=animation[id];value+=(target-value)*(1-std::exp(-speed*dt));if(std::fabs(target-value)<.001f)value=target;return value;}
 float NavHover(const std::string& id,float target,float dt){auto& value=animation[id];value+=std::clamp(target-value,-8.f*dt,8.f*dt);return value;}
 ImU32 Rgba(int r,int g,int b,float alpha=1){return IM_COL32(r,g,b,(int)(std::clamp(alpha,0.f,1.f)*255));}
@@ -328,25 +329,7 @@ std::vector<Module> defaults;
 // Preferences are local state only; no gameplay callbacks are invoked here.
 void ReadPreferences(){
  ++settingsRevision;FlushSaves();WritePrivateProfileStringW(nullptr,nullptr,nullptr,configPath.c_str());   // flush the Windows INI cache (file was replaced)
- keybinds.clear();keycodes.clear();for(size_t i=0;i<defaults.size()&&i<modules.size();++i)modules[i]=defaults[i];
- // one section read per module (it was one INI parse per setting: several thousand calls on a config load)
- std::vector<wchar_t> buffer(1<<16);
- for(auto& item:modules){
-  const std::wstring section=Wide(item.id);DWORD got=0;for(;;){got=GetPrivateProfileSectionW(section.c_str(),buffer.data(),(DWORD)buffer.size(),configPath.c_str());if(got<buffer.size()-2||buffer.size()>=(1u<<24))break;buffer.resize(buffer.size()*2);}
-  std::map<std::wstring,std::wstring> values;for(const wchar_t* at=buffer.data();got&&*at;at+=wcslen(at)+1){const wchar_t* eq=wcschr(at,L'=');if(!eq)continue;std::wstring key(at,eq),value(eq+1);
-   auto trim=[](std::wstring& t){while(!t.empty()&&(t.back()==L' '||t.back()==L'\t'))t.pop_back();size_t f=0;while(f<t.size()&&(t[f]==L' '||t[f]==L'\t'))++f;t.erase(0,f);};trim(key);trim(value);
-   if(value.size()>=2&&((value.front()==L'"'&&value.back()==L'"')||(value.front()==L'\''&&value.back()==L'\'')))value=value.substr(1,value.size()-2);   // as GetPrivateProfileString
-   for(auto& ch:key)ch=(wchar_t)towlower(ch);values.emplace(key,value);}
-  auto get=[&](const std::wstring& key)->const std::wstring*{std::wstring low=key;for(auto& ch:low)ch=(wchar_t)towlower(ch);auto it=values.find(low);return it==values.end()?nullptr:&it->second;};
-  {auto v=get(L"enabled");item.enabled=v?_wtoi(v->c_str())==1:item.id=="discord_presence";}   // Discord Presence is on until the user turns it off
-  {auto b=get(L"keybind");auto c=get(L"keycode");const int code=c?_wtoi(c->c_str()):0;if(b&&!b->empty()&&code>0){keybinds[item.id]=Utf8(*b);keycodes[item.id]=code;}}
-  for(auto& setting:item.settings){
-   auto found=get(Wide(setting.id));if(!found||found->empty())continue;const wchar_t* text=found->c_str();   // long lists (Xray can exceed 600 characters)
-   if(setting.kind=="range"){wchar_t* end{};double low=wcstod(text,&end);if(end&&*end==L';'){wchar_t* last{};double high=wcstod(end+1,&last);if(last&&!*last&&low>=setting.minimum&&high<=setting.maximum&&low<=high){setting.number=low;setting.text=std::to_string(high);}}}
-   else if(setting.kind=="number"||setting.kind=="bool"){wchar_t* end{};double value=wcstod(text,&end);if(end&&!*end&&std::isfinite(value)&&(setting.kind=="bool"?(value==0||value==1):(value>=setting.minimum&&value<=setting.maximum)))setting.number=value;}
-   else{auto value=Utf8(text);if(setting.kind=="color"?(value.size()==9&&value[0]=='#'):(setting.kind!="enum"||std::find(setting.options.begin(),setting.options.end(),value)!=setting.options.end()))setting.text=value;}
-  }
- }
+ config::LoadPreferences(configPath,defaults,modules,keybinds,keycodes);
 }
 }
 
@@ -377,39 +360,13 @@ void InitializeMenu(HMODULE module){
  style.Colors[ImGuiCol_Border]=ImVec4(.2f,.2f,.24f,.8f);style.Colors[ImGuiCol_PopupBg]=ImVec4(.06f,.06f,.08f,.99f);
  LoadMenuFonts(module);
  configPath=PreferencesPath(module);
- // The catalogue derives names from identifiers ("Chest Esp", "Fov"); acronyms are written in capitals.
- auto acronyms=[](std::string& name){for(const char* word:{"Esp","Fov","Fps","Ip","Hud","Tps","Xp"}){size_t n=strlen(word),at=0;while((at=name.find(word,at))!=std::string::npos){bool start=at==0||name[at-1]==' ',end=at+n==name.size()||name[at+n]==' ';if(start&&end)for(size_t i=0;i<n;++i)name[at+i]=(char)std::toupper((unsigned char)name[at+i]);at+=n;}}};
- for(auto& item:modules){acronyms(item.name);for(auto& setting:item.settings)acronyms(setting.name);}
  {auto number=[&](const wchar_t* key,float fallback){wchar_t text[32]{};GetPrivateProfileStringW(L"menu",key,L"",text,32,configPath.c_str());wchar_t* end{};double value=wcstod(text,&end);return text[0]&&end&&!*end?(float)value:fallback;};
   menuW=menuWantW=std::clamp(number(L"width",1012),820.f,1600.f);menuH=menuWantH=std::clamp(number(L"height",578),430.f,1000.f);menuScale=std::clamp(number(L"scale",1),.6f,1.8f);menuX=number(L"x",-1);menuY=number(L"y",-1);}
- // Setting options missing from the catalogue (Block Hit); Item Inspect's default key is V.
- for(auto& item:modules)if(item.id=="block_hit")for(auto& setting:item.settings)if(setting.id=="animation"){setting.kind="enum";setting.options={"1.7","1.8","Exhibition"};setting.text="1.7";}
- // Nuker mode (Nickel): Auto breaks around the player all the time, On Break only around a block the player breaks.
- for(auto& item:modules)if(item.id=="nuker"&&!item.settings.empty()&&item.settings.front().id!="mode"){Setting st=item.settings.front();st.id="mode";st.name="Mode";
-  st.description="Auto breaks around you all the time, On Break only around a block you break";st.kind="enum";st.options={"Auto","On Break"};st.text="Auto";st.unit="";st.dependsOn=-1;
-  for(auto& o:item.settings)if(o.dependsOn>=0)++o.dependsOn;item.settings.insert(item.settings.begin(),st);}
- // Custom Sky mode names.
- for(auto& item:modules)if(item.id=="custom_sky")for(auto& setting:item.settings)if(setting.id=="mode"){setting.kind="enum";setting.options={"Aurora","Nebula","Galaxy","IonStorm","GoldenHour"};if(std::find(setting.options.begin(),setting.options.end(),setting.text)==setting.options.end())setting.text="Aurora";}
- // Block ESP per-block styles (Default / Gradient / Rainbow / Solid, at most 7) and the keys chosen in the HUD layout
- // editor for Keystrokes, stored in hidden settings (menu_catalog.hpp).
- AddEditorSettings(modules);
- // Custom Crosshair: 17 x 17 "Pattern" grid, visible when Shape = Custom.
- for(auto& item:modules)if(item.id=="custom_crosshair")for(auto& st:item.settings)if(st.id=="shape"&&st.dependsOn==0)st.dependsOn=-1;   // Shape depends on nothing (the catalogue linked it to itself)
- for(auto& item:modules)if(item.id=="custom_crosshair"&&!item.settings.empty()){bool has=false;for(auto& st:item.settings)if(st.id=="pattern")has=true;if(!has){int shape=0;for(int i=0;i<(int)item.settings.size();++i)if(item.settings[i].id=="shape")shape=i;
-  Setting st=item.settings.front();st.id="pattern";st.name="Pattern";st.description="Click cells to draw your own crosshair";st.kind="pattern";st.text=crosshairDefault;st.options.clear();st.unit="";st.dependsOn=shape;st.dependsEqual=true;st.dependsValue=4;for(auto& o:item.settings)if(o.dependsOn>shape)++o.dependsOn;item.settings.insert(item.settings.begin()+shape+1,st);}}
- // Item ESP: "Render" multi-choice with fixed options (Box, Outline, Name Tag, Tracer; Box and Name Tag by default).
- for(auto& item:modules)if(item.id=="item_esp")for(auto& st:item.settings)if(st.id=="render"){st.options={"Box","Outline","Name Tag","Tracer"};if(st.text.empty())st.text="Box,Name Tag";}
- for(auto& item:modules)if(item.id=="anti_debuff")for(auto& st:item.settings)if(st.id=="effects"){st.options={"Blindness","Nausea","Slowness","Wither","Mining Fatigue","Instant Damage","Darkness","Poison","Fatal Poison","Weakness","Hunger","Levitation","Slow Falling","Bad Omen"};if(st.text.empty())st.text="Blindness,Nausea,Slowness,Wither,Mining Fatigue,Instant Damage,Darkness";}
- for(auto& item:modules)if(item.id=="base_finder")for(auto& st:item.settings)if(st.id=="signals"){st.options={"Storage","Amethyst","Light Sources","Utility Blocks","Building Blocks","Farms And Redstone","Valuables","Decoration","Portals And Obsidian","Underground","Out Of Place","Custom"};if(st.text.empty())st.text="Storage,Amethyst,Light Sources,Utility Blocks,Building Blocks,Farms And Redstone,Valuables,Decoration,Portals And Obsidian,Underground,Out Of Place";}
- for(auto& item:modules)if(item.id=="item_name")for(auto& setting:item.settings)if(setting.id=="format"&&setting.text.empty())setting.text="{name}";
- // Notifications: only Module Toggles applies; Messages, Friend Requests, Friend Activity and Connection need online
- // services and are hidden. Discord Presence is implemented in native/game_discord.hpp.
- for(auto& item:modules)if(item.id=="discord_presence"){item.description="Shows Nickel activity on Discord";item.enabled=true;}   // on by default
- for(auto& item:modules)if(item.id=="notifications"){item.description="Toggle alerts";for(auto& st:item.settings)if(st.id!="module_toggles")st.kind="hidden";}
- // Script modules are appended later without reallocation, since pointers into `modules` are kept (ModuleById caches them).
- // InitializeMenu can run again when the renderer is recreated, so the capacity is reserved only once.
- if(modules.capacity()<modules.size()+256)modules.reserve(modules.size()+1024);
- if(defaults.empty())defaults=modules;ReadPreferences();if(!keycodes.count("item_inspect")){keybinds["item_inspect"]="V";keycodes["item_inspect"]='V';}
+ if(defaults.empty()){
+  PrepareMenuCatalog(modules);
+  defaults=modules;
+ }
+ ReadPreferences();if(!keycodes.count("item_inspect")){keybinds["item_inspect"]="V";keycodes["item_inspect"]='V';}
  LoadMenuSettings();ThemeLoad();{wchar_t name[128]{};GetPrivateProfileStringW(L"menu",L"current-config",L"",name,128,configPath.c_str());currentConfig=Utf8(name);}
  // Offline review (probe only): tab and module to display.
  if(OwnProbe()){char value[64]{};
@@ -781,9 +738,6 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
 }
 
 namespace {
-const Setting* Find(const Module& item,const char* id){for(auto& setting:item.settings)if(setting.id==id)return &setting;return nullptr;}
-Module* ModuleById(const char* id){for(auto& item:modules)if(item.id==id)return &item;return nullptr;}
-bool Flag(const Module& item,const char* id,bool fallback){auto setting=Find(item,id);return setting&&setting->kind=="bool"?setting->number!=0:fallback;}
 // Teams rules from the Teams module, rebuilt only when a setting changed (they were rebuilt by 5 modules every frame)
 const nickel::visual::TeamRules& TeamRulesOf(const Module* teams){static nickel::visual::TeamRules rules;static unsigned seen=0;static const Module* who=nullptr;static bool was=false;const bool on=teams&&teams->enabled;
  if(seen==settingsRevision&&was==on&&who==teams)return rules;seen=settingsRevision;was=on;who=teams;rules=nickel::visual::TeamRules{};if(!on)return rules;
@@ -905,41 +859,16 @@ static void Port70Sweep(){
  if(current){current->enabled=false;current=nullptr;}
  while(index<(int)modules.size()){Module& m=modules[index++];if(m.enabled||m.id=="auto_disconnect")continue;m.enabled=true;current=&m;if(WriteLog)WriteLog(("Sweep: "+m.id).c_str());return;}
  index=-1;if(WriteLog)WriteLog("Sweep: done");}
+#include "menu_frame_ui.hpp"
+#include "runtime/module_frame.hpp"
+
 void DrawHud(ImTextureID logo){
  Port70Sweep();
  if(static Module* gui=ModuleById("click_gui");gui&&gui->enabled){gui->enabled=false;Save(*gui);}
- static Module* localMode=ModuleById("disabler");
- static Module* simIds=ModuleById("spoofer");
- static Module* simEdition=ModuleById("edition_faker");
- auto& trial=nickel::trials::Current();
- const bool localOn=localMode&&localMode->enabled,idsOn=simIds&&simIds->enabled,editionOn=simEdition&&simEdition->enabled;
- static Module* bow=ModuleById("fast_bow");
- static Module* lava=ModuleById("auto_lava");
- static Module* users=ModuleById("nickel_users");
- static Module* oreMap=ModuleById("seed_ore_esp");
- static Module* mouseBuffer=ModuleById("raw_input_buffer");
- static Module* assist=ModuleById("aim_assist");
- auto activeModule=[](Module* m){return m&&m->enabled;};
- const bool silentPractice=activeModule(assist)&&Find(*assist,"mode")&&Find(*assist,"mode")->text=="Silent Natural";
- game::Server endpoint{};
- auto localScope=nickel::trials::Scope::Other;
- if(localOn||idsOn||editionOn||trial.active||silentPractice||activeModule(bow)||activeModule(lava)||activeModule(users)||activeModule(oreMap)||activeModule(mouseBuffer)){
-  const bool known=game::ReadServer(&endpoint);
-  const auto scope=nickel::trials::ScopeOf(known,endpoint.singleplayer,endpoint.address);
-  localScope=scope;
-  trial.paused=nickel::trials::Pause(scope,localOn,localOn&&Flag(*localMode,"include_loopback",false));
-  const auto platform=editionOn?Find(*simEdition,"platform"):nullptr;
-  const unsigned fields=idsOn?((Flag(*simIds,"device_id",true)?1u:0u)|(Flag(*simIds,"self_signed_id",true)?2u:0u)|
-    (Flag(*simIds,"client_random_id",true)?4u:0u)|(Flag(*simIds,"device_model",true)?8u:0u)):0u;
-  static const std::wstring folder=NickelDataFolder();
-  trial.Update(scope,endpoint.port,fields,platform?platform->text:"",folder,GetTickCount64());
- }else trial.paused=false;
- const bool practice=localScope!=nickel::trials::Scope::Other;
- const auto window=activeModule(mouseBuffer)?Find(*mouseBuffer,"window"):nullptr;
- nickel::practice::Input().Configure(window&&practice&&GameplayInputAllowed()?std::clamp(int(window->number),5,80):0);
- const bool pauseLag=trial.paused;
- const bool pauseDelays=pauseLag&&Flag(*localMode,"pause_delays",true);
- const bool pauseTiming=pauseLag&&Flag(*localMode,"pause_timing",true);
+ MenuFrameUi frameUi;
+ const auto options=runtime::ReadFrameOptions(ImGui::GetTime(),frameUi,connectionOptions[0].value,connectionOptions[1].value);
+ auto* users=options.users;
+ auto* oreMap=options.oreMap;
  UpdateHudShown();ImDrawList* const worldList=ImGui::GetBackgroundDrawList();
  auto& io=ImGui::GetIO();ImDrawList* d=HudList();float stack=10;std::vector<std::string> drawn;ScriptsFrame(drawn);DrawCrosshair();lyricsLog=WriteLog;DrawSubtitles(drawn);
  // Motion Blur pixel shader: reprojection between adjacent camera frames.
@@ -963,7 +892,7 @@ void DrawHud(ImTextureID logo){
  // HUD text: size S is the line height, used as is (no em correction).
  auto hudText=[&](ImFont* font,float size,ImVec2 at,const char* text,ImU32 color){ImFont* baked=Sized(font,size);if(std::fabs(baked->FontSize-size)<1.f)size=baked->FontSize;d->AddText(baked,size,ImVec2(std::round(at.x),std::round(at.y)),color,text);};   // exact-size font: sharp at every HUD scale
  auto hudWidth=[&](ImFont* font,float size,const char* text){return Sized(font,size)->CalcTextSizeA(size,FLT_MAX,0,text).x;};
- auto num=[&](const Module& item,const char* id,float fallback){auto setting=Find(item,id);return setting&&setting->kind=="number"?(float)setting->number:fallback;};
+ auto num=SettingNumber;
  // Animated gradient: colour = mix(start, end, (1 - cos(2π t)) / 2), t = x * 1.15 + time * 0.15 * Gradient Speed.
  auto stops=[&](const Module& item,const char* id){std::string ends[2];auto setting=Find(item,id);GradientEnds(item.id,setting?setting->text:"",ends);return std::pair<ImVec4,ImVec4>(ParseColor(ends[0]),ParseColor(ends[1]));};
  auto wave=[&](const std::pair<ImVec4,ImVec4>& g,float t){const float f=(1-std::cos(6.2831855f*t))*.5f;const ImVec4& a=g.first;const ImVec4& b=g.second;return ImGui::ColorConvertFloat4ToU32(ImVec4(a.x+(b.x-a.x)*f,a.y+(b.y-a.y)*f,a.z+(b.z-a.z)*f,a.w+(b.w-a.w)*f));};
@@ -1036,7 +965,7 @@ void DrawHud(ImTextureID logo){
   static nickel::practice::Presence presence;
   static std::vector<std::string> roster;
   static ULONGLONG refresh=0;static unsigned port=0;
-  const unsigned next=activeModule(users)&&localScope==nickel::trials::Scope::Loopback?endpoint.port:0;
+  const unsigned next=ModuleEnabled(users)&&options.localScope==nickel::trials::Scope::Loopback?options.port:0;
   if(port!=next){port=next;roster.clear();refresh=0;}
   if(!port||!Flag(*users,"share",false))presence.Share(0,{},false);
   if(port&&GetTickCount64()>=refresh){
@@ -1048,7 +977,7 @@ void DrawHud(ImTextureID logo){
    if(game::ReadPlayerNames(&names,&rva)==1)
     for(int i=0;i<names.count;i++)if(nickel::practice::Presence::Visible(port,names.names[i]))roster.emplace_back(names.names[i]);
   }
-  if(activeModule(users)&&(port||hudEditing)){
+  if(ModuleEnabled(users)&&(port||hudEditing)){
    auto rows=roster;rows.insert(rows.begin(),"Nickel ("+std::to_string(roster.size())+")");
    textBox("nickel_users",*users,rows,10,stack);
   }
@@ -1388,792 +1317,7 @@ void DrawHud(ImTextureID logo){
      if(shadow)hudText(regular,font,ImVec2(x+pad+shade,y+(row-font)/2+shade),text.c_str(),IM_COL32(0,0,0,160));hudText(regular,font,ImVec2(x+pad,y+(row-font)/2),text.c_str(),IM_COL32(224,224,224,255));y+=row;}};
    column(left,false);column(right,true);}}
  d=worldList;   // module work and world visuals: drawn in every game screen
- // ---- Visuals: View Model, Block Hit, Item Inspect, No Armor, Third Person Nametags, Block Outline (native/game_hand.hpp).
- // This only passes the settings to the game's render thread and installs the hooks on first activation.
- // Item Inspect is a trigger: enabling it (V by default) plays the animation, then turns the module off.
- {static Module* viewModel=ModuleById("view_model");static Module* blockHit=ModuleById("block_hit");static Module* inspect=ModuleById("item_inspect");static Module* noArmor=ModuleById("no_armor");static Module* ownTag=ModuleById("third_person_nametags");static Module* outline=ModuleById("block_outline");
-  auto& hand=game::Hand();static bool inspectUsed=false;if(inspect&&inspect->enabled){inspectUsed=true;InterlockedExchange(&hand.inspectRequest,1);inspect->enabled=false;Save(*inspect);}
-  auto index=[&](Module* item,const char* id){auto setting=Find(*item,id);if(!setting)return 0;const auto found=std::find(setting->options.begin(),setting->options.end(),setting->text);return found==setting->options.end()?0:(int)(found-setting->options.begin());};
-  const bool vm=viewModel&&viewModel->enabled,bh=blockHit&&blockHit->enabled,armor=noArmor&&noArmor->enabled,box=outline&&outline->enabled;InterlockedExchange(&hand.playing,Playing()?1:0);
-  AcquireSRWLockExclusive(&hand.lock);hand.viewModel=vm;if(vm){const char* ids[6]={"main_hand_x","main_hand_y","main_hand_z","offhand_x","offhand_y","offhand_z"};for(int i=0;i<3;++i){hand.mainOffset[i]=num(*viewModel,ids[i],0);hand.offOffset[i]=num(*viewModel,ids[3+i],0);}}
-  hand.blockHit=bh;if(bh){hand.animation=index(blockHit,"animation");hand.always=index(blockHit,"trigger")==1;hand.allItems=Flag(*blockHit,"all_items",false);hand.blockScale=num(*blockHit,"scale",1);}
-  hand.inspect=inspectUsed;if(inspect){hand.inspectMode=index(inspect,"mode");hand.inspectSpeed=num(*inspect,"speed",1);hand.cancelOnAttack=Flag(*inspect,"cancel_on_attack",true);}
-  hand.noArmor=armor;if(armor){const char* ids[4]={"helmet","chestplate","leggings","boots"};for(int i=0;i<4;++i)hand.armorSlot[i]=Flag(*noArmor,ids[i],true);hand.armorTarget=index(noArmor,"target");}
-  hand.outline=box;if(box){auto read=[&](const char* id,ImVec4 fallback,float* out){auto setting=Find(*outline,id);const ImVec4 color=setting&&setting->kind=="color"&&setting->text.size()==9?ParseColor(setting->text):fallback;out[0]=color.x;out[1]=color.y;out[2]=color.z;out[3]=color.w;};read("outline_color",ImVec4(1,1,1,1),hand.outlineColor);read("overlay_color",ImVec4(1,1,1,.25f),hand.overlayColor);
-   hand.thickness=num(*outline,"thickness",1.5f);hand.visibleOnly=Flag(*outline,"visible_only",true);hand.overlay=Flag(*outline,"overlay",true);hand.faceOnly=Flag(*outline,"selected_face_only",false);}
-  ReleaseSRWLockExclusive(&hand.lock);
-  if(vm||bh||inspectUsed)game::InstallHandHooks(WriteLog);if(armor)game::InstallArmorHook(WriteLog);if(box)game::InstallOutlineHook(WriteLog);
-  // Freecam: catalogue settings; hooks installed on first activation.
-  {static Module* freecam=ModuleById("freecam");nickel::visual::CameraSettings camera{};bool on=freecam&&freecam->enabled;
-   if(on){camera.horizontal=std::clamp(num(*freecam,"horizontal_speed",1.f),.1f,5.f);camera.vertical=std::clamp(num(*freecam,"vertical_speed",1.f),.1f,5.f);camera.smoothing=std::clamp(num(*freecam,"smoothing",.02f),.02f,1.f);
-    camera.offset={std::clamp(num(*freecam,"starting_x_offset",0.f),-100.f,100.f),std::clamp(num(*freecam,"starting_y_offset",0.f),-100.f,100.f),std::clamp(num(*freecam,"starting_z_offset",0.f),-100.f,100.f)};
-    if(game::InstallFreeCameraHooks(WriteLog)!=1)on=false;}
-   game::ConfigureFreeCamera(on,camera);
-   static bool toldSeen=false;if(on&&!toldSeen&&game::FreeCameraState().seen){toldSeen=true;if(WriteLog)WriteLog("Freecam: first camera update written");}}
-  // Free Look: active while the key is held; Perspective (0 ThirdPerson, 1 FirstPerson, 2 Current), Keep Camera Rotation.
-  {static Module* freeLook=ModuleById("free_look");bool on=freeLook&&freeLook->enabled;int mode=0;bool keep=false;
-   if(on){mode=std::clamp(index(freeLook,"perspective"),0,2);keep=Flag(*freeLook,"keep_camera_rotation",false);}
-   if(on&&game::InstallFreeLookHooks(WriteLog)!=1)on=false;
-   game::ConfigureFreeLook(on,mode,keep);
-   static bool toldSeen=false;if(on&&!toldSeen&&game::FreeLookState().seen){toldSeen=true;if(WriteLog)WriteLog("Free Look: first held rotation written");}}
-  // Chams, Walls and Outline ESP use the game's EditorHighlightScene pass, see native/game_highlight.hpp.
-  {static Module* chams=ModuleById("chams");static Module* walls=ModuleById("walls");static Module* outlineEsp=ModuleById("outline_esp");
-   game::HlModules hm{};auto colorOf=[&](Module* m,const char* id,float* out){auto st=Find(*m,id);if(st&&st->kind=="color"&&st->text.size()==9){const ImVec4 c=ParseColor(st->text);out[0]=c.x;out[1]=c.y;out[2]=c.z;out[3]=c.w;}};
-   if(chams&&chams->enabled){hm.chams=true;hm.chamsMode=std::clamp(index(chams,"mode"),0,2);colorOf(chams,"color",hm.chamsColor);hm.chamsIntensity=num(*chams,"intensity",1.2f);hm.chamsSpeed=num(*chams,"speed",1.f);
-    hm.chamsP=Flag(*chams,"players",true);hm.chamsM=Flag(*chams,"mobs",true);hm.chamsI=Flag(*chams,"items",false);hm.chamsPr=Flag(*chams,"projectiles",false);}
-   if(walls&&walls->enabled){hm.walls=true;hm.wallsP=Flag(*walls,"players",true);hm.wallsM=Flag(*walls,"mobs",true);hm.wallsI=Flag(*walls,"items",true);hm.wallsPr=Flag(*walls,"projectiles",true);}
-   if(outlineEsp&&outlineEsp->enabled){hm.outline=true;colorOf(outlineEsp,"color",hm.outlineColor);hm.outlineWidth=num(*outlineEsp,"width",2.f);hm.outlineGlow=Flag(*outlineEsp,"glow",false);
-    hm.outlineGlowRadius=num(*outlineEsp,"glow_radius",8.f);hm.outlineGlowIntensity=num(*outlineEsp,"glow_intensity",1.5f);hm.outlineVisibleOnly=Flag(*outlineEsp,"visible_only",false);
-    hm.outlinePlayersOnly=Flag(*outlineEsp,"players_only",true);hm.outlineSelf=Flag(*outlineEsp,"include_local_player",false);}
-   // Hand Chams: same settings for the main hand, arm and offhand.
-   {static Module* handChams=ModuleById("hand_chams");if(handChams&&handChams->enabled){nickel::visual::HighlightStyle st{};uint8_t* raw=reinterpret_cast<uint8_t*>(&st);
-     const int fillMode=std::clamp(index(handChams,"fill_mode"),0,2),outlineMode=std::clamp(index(handChams,"outline_mode"),0,2);
-     if(fillMode==2){const float w[4]{1,1,1,.25f};std::memcpy(st.fill,w,16);}else colorOf(handChams,"color",st.fill);st.mode=(uint8_t)fillMode;st.intensity=num(*handChams,"fill_intensity",.8f);st.speed=num(*handChams,"speed",0);st.fillEnabled=Flag(*handChams,"fill",true)?1:0;
-     float second[4]{1,1,1,1};if(outlineMode==0)colorOf(handChams,"outline_color",st.outline);else if(outlineMode==2){const float w[4]{1,1,1,1};std::memcpy(st.outline,w,16);}
-     else{auto g=Find(*handChams,"outline_gradient");std::string ends[2];if(g)GradientEnds("hand_chams",g->text,ends);const ImVec4 a=ParseColor(ends[0]),b=ParseColor(ends[1]);const float fa[4]{a.x,a.y,a.z,a.w};std::memcpy(st.outline,fa,16);second[0]=b.x;second[1]=b.y;second[2]=b.z;second[3]=b.w;}
-     st.outlineB[0]=num(*handChams,"width",2);st.outlineB[1]=Flag(*handChams,"glow",false)?num(*handChams,"glow_radius",0):0.f;st.outlineC[0]=num(*handChams,"glow_intensity",0);raw[0x45]=(uint8_t)outlineMode;if(outlineMode==1)std::memcpy(raw+0x48,second,16);
-     st.outlineEnabled=Flag(*handChams,"outline",false)?1:0;hm.hand=st.fillEnabled||st.outlineEnabled;hm.handMainOn=Flag(*handChams,"main_hand",true);hm.handOffOn=Flag(*handChams,"offhand",true);
-     hm.handArm=hm.handMainOn&&Flag(*handChams,"arm",true);hm.handMain=st;hm.handOff=st;hm.handMerged=hm.handMainOn&&hm.handOffOn;if(!hm.handMainOn&&!hm.handOffOn)hm.hand=false;}}
-   // Block ESP (native/game_block_esp.hpp): default style with fill alpha 0.25 and outline width 1.
-   {static Module* blockEsp=ModuleById("block_esp");game::BeConfig bc{};if(blockEsp&&blockEsp->enabled){bc.enabled=true;auto st=Find(*blockEsp,"blocks");std::string text=st?st->text:"";size_t from=0;
-     while(from<=text.size()){size_t comma=text.find(',',from);if(comma==std::string::npos)comma=text.size();std::string name=text.substr(from,comma-from);while(!name.empty()&&name.front()==' ')name.erase(0,1);while(!name.empty()&&name.back()==' ')name.pop_back();if(!name.empty())bc.names.push_back(name);from=comma+1;}
-     bc.limit=Flag(*blockEsp,"limit_blocks",true);bc.maxBlocks=(int)num(*blockEsp,"max_blocks",4096);bc.scanMs=num(*blockEsp,"scan_speed",1);
-     nickel::visual::HighlightStyle bs{};uint8_t* raw=reinterpret_cast<uint8_t*>(&bs);const int mode=std::clamp(index(blockEsp,"default_mode"),0,2);float color[4]{1,1,1,1},second[4]{1,1,1,1};
-     if(mode==0){auto g=Find(*blockEsp,"default_gradient");std::string ends[2];GradientEnds("block_esp",g?g->text:"",ends);const ImVec4 a=ParseColor(ends[0]),b=ParseColor(ends[1]);color[0]=a.x;color[1]=a.y;color[2]=a.z;color[3]=a.w;second[0]=b.x;second[1]=b.y;second[2]=b.z;second[3]=b.w;}
-     else colorOf(blockEsp,"default_color",color);
-     bs.fill[0]=color[0];bs.fill[1]=color[1];bs.fill[2]=color[2];bs.fill[3]=.25f;bs.mode=0;bs.intensity=1;bs.speed=0;bs.shinyFlag=1;bs.fillEnabled=1;std::memcpy(bs.outline,color,16);bs.outlineB[0]=1;bs.outlineB[1]=0;bs.outlineC[0]=0;
-     raw[0x44]=Flag(*blockEsp,"visible_only",false)?1:0;raw[0x45]=(uint8_t)(mode==0?1:mode==1?2:0);std::memcpy(raw+0x48,second,16);bs.outlineEnabled=1;hm.block=true;hm.blockStyle=bs;
-     // Per-block styles (at most 7, in list order) -> indices 1..7, slots 9..15.
-     {Setting* store=nullptr;for(auto& other:blockEsp->settings)if(other.id=="block_styles")store=&other;const auto own=store?ParseBlockStyles(store->text):std::map<std::string,BlockOwnStyle>{};
-      bc.styleOf.assign(bc.names.size(),0);int next=1;hm.blockUsed=1;
-      for(size_t i=0;i<bc.names.size()&&next<8;++i){auto f=own.find(bc.names[i]);if(f==own.end()||f->second.mode=='d')continue;const BlockOwnStyle& o=f->second;
-       nickel::visual::HighlightStyle cs=bs;uint8_t* cr=reinterpret_cast<uint8_t*>(&cs);ImVec4 ca=ParseColor(o.a),cb=ParseColor(o.b);if(o.mode=='r')ca=ImVec4(1,1,1,1);
-       cs.fill[0]=ca.x;cs.fill[1]=ca.y;cs.fill[2]=ca.z;cs.fill[3]=.25f;const float oc[4]{ca.x,ca.y,ca.z,ca.w},ob[4]{cb.x,cb.y,cb.z,cb.w};std::memcpy(cs.outline,oc,16);cr[0x45]=(uint8_t)(o.mode=='g'?1:o.mode=='r'?2:0);std::memcpy(cr+0x48,ob,16);
-       hm.blockOwn[next]=cs;hm.blockUsed|=(uint8_t)(1<<next);bc.styleOf[i]=(uint8_t)next;++next;}}}
-    static bool beSeen=false;if(bc.enabled||beSeen){beSeen=true;if(bc.enabled){game::InstallMapHooks(WriteLog);if(game::InstallWorldHook(WriteLog)!=1)bc.enabled=false;}game::ConfigureBlockEsp(bc,WriteLog);if(!bc.enabled)hm.block=false;}}
-   // Item ESP, Outline option
-   {static Module* itemEsp=ModuleById("item_esp");if(itemEsp&&itemEsp->enabled){auto render=Find(*itemEsp,"render");const auto picked=SplitList(render?render->text:std::string());
-     if(std::find(picked.begin(),picked.end(),"Outline")!=picked.end()){hm.item=true;hm.itemWhite=Flag(*itemEsp,"whitelist",false);hm.itemBlack=Flag(*itemEsp,"blacklist",false);
-      if(auto l=Find(*itemEsp,"whitelisted_items"))hm.itemWhiteList=SplitList(l->text);if(auto l=Find(*itemEsp,"blacklisted_items"))hm.itemBlackList=SplitList(l->text);}}}
-   if((hm.chams||hm.walls||hm.outline||hm.hand||hm.block||hm.item)&&game::InstallHighlightHooks(WriteLog)!=1){hm.chams=hm.walls=hm.outline=hm.hand=hm.block=hm.item=false;}
-   game::ConfigureHighlight(hm);
-   game::ConfigureWallsBlockActors(hm.walls&&walls&&Flag(*walls,"block_actors",true),WriteLog);
-   static bool told=false;if(!told&&game::Highlight().seen){told=true;if(WriteLog)WriteLog("Highlight: first style items inserted into the frame builder");}
-   static bool toldFault=false;if(!toldFault&&game::Highlight().fault){toldFault=true;if(WriteLog)WriteLog("Highlight: a guarded game access failed; highlighting disabled until restart");}}
-  static game::Context ctxXray{};
-  // Xray: only listed blocks are meshed, at full brightness; the world is re-meshed when the list changes.
-  {static Module* xray=ModuleById("xray");bool on=xray&&xray->enabled;std::string list;if(on){auto st=Find(*xray,"blocks");if(st)list=st->text;if(game::InstallXrayHooks(WriteLog)!=1)on=false;}
-   if(on||game::Xray().enabled){game::InstallScreenHook(WriteLog);game::ConfigureXray(on,list);}}   // reload goes through the screen hook (game thread)
-  // ---- Custom Sky (native/game_sky.hpp): hooks installed on first activation; the Sky material is patched at injection.
-  {static Module* sky=ModuleById("custom_sky");game::SkyConfig c{};c.enabled=sky&&sky->enabled;if(sky){auto st=Find(*sky,"mode");if(st){const auto at=std::find(st->options.begin(),st->options.end(),st->text);c.mode=at==st->options.end()?0:(int)(at-st->options.begin());}
-    c.speed=num(*sky,"speed",1);c.stars=Flag(*sky,"stars",true);c.clouds=Flag(*sky,"clouds",true);c.overridePack=Flag(*sky,"override_pack_sky",true);}
-   if(c.enabled&&game::InstallSkyHooks(WriteLog)!=1)c.enabled=false;static bool configured=false;if(c.enabled||configured){configured=true;game::ConfigureSky(c);}}
-  static int tagState=-1;const int wanted=ownTag&&ownTag->enabled?1:0;if(wanted!=tagState&&(wanted||tagState==1)){tagState=wanted;game::PatchOwnNametag(wanted!=0,WriteLog);}
-  static bool told[4]{};auto once=[&](int i,bool when,const char* text){if(when&&!told[i]){told[i]=true;if(WriteLog)WriteLog(text);}};
-  once(0,hand.fault!=0,"Held item: a fault was caught while changing the item transform; View Model, Block Hit and Item Inspect are disabled until the game restarts");once(1,hand.seen!=0,"Held item: first transform written");
-  once(2,hand.outlineFault!=0,"Block Outline: a fault was caught while drawing; the game outline is back until the game restarts");once(3,hand.outlineSeen!=0,"Block Outline: first outline drawn");}
- // ---- Visuals: Zoom, Full Bright, Time Changer, No Camera Bob, Hurt Color (native/game_view.hpp). Zoom is active while
- // its key is held; with no key bound, while the module is enabled.
- {static Module* zoom=ModuleById("zoom");static Module* bright=ModuleById("full_bright");static Module* clock=ModuleById("time_changer");static Module* bob=ModuleById("no_camera_bob");static Module* hurt=ModuleById("hurt_color");auto& camera=game::Camera();
-  bool zooming=false;if(zoom){auto bound=keycodes.find("zoom");zooming=bound!=keycodes.end()?(GetAsyncKeyState(bound->second)&0x8000)!=0&&!opened&&KeysAllowed():zoom->enabled;}
-  if(zooming){game::InstallFovHook(WriteLog);camera.zoomAmount=num(*zoom,"zoom",50)/100;InterlockedExchange(&camera.zoomAnimation,Flag(*zoom,"animation",true)?1:0);}
-  static bool wasZooming=false;if(zooming!=wasZooming){wasZooming=zooming;game::ZoomSensitivity(zooming,zoom?num(*zoom,"sensitivity",50)/100:1);}InterlockedExchange(&camera.zoom,zooming?1:0);
-  {static Module* vsync=ModuleById("vsync_disabler");vsyncDisabled=vsync&&vsync->enabled;}
-  {static Module* hide=ModuleById("stream_hide");streamHide=hide&&hide->enabled;}
-  // Timer: the tick rate is written every level tick; the previous value is restored on the tick after disabling.
-  bool useTick=false;
-  game::utilityLog=WriteLog;game::actionLog=WriteLog;game::faultLog=WriteLog;game::instaLog=WriteLog;game::rotationLog=WriteLog;
-  {static Module* timer=ModuleById("timer");auto& t=game::Timer();const bool on=timer&&timer->enabled&&!pauseTiming;if(on){auto rate=Find(*timer,"tick_rate");t.rate=rate?(float)rate->number:20.f;}
-   t.enabled=on;if(on||t.has)useTick=true;}
-  // Visual Range, Spammer, Auto Disconnect (game_utility.hpp): level tick subscribers.
-  {static Module* range=ModuleById("visual_range");auto& v=game::VisualRange();const bool on=range&&range->enabled;v.enabled=on;if(on){v.leave=Flag(*range,"leave_messages",true);useTick=true;}}
-  {static Module* spam=ModuleById("spammer");auto& sp=game::Spammer();const bool on=spam&&spam->enabled;{std::lock_guard<std::mutex> lock(sp.guard);sp.enabled=on;
-    if(on){auto list=Find(*spam,"messages");sp.messages=list?SplitList(list->text):std::vector<std::string>{};auto delay=Find(*spam,"delay");sp.delay=delay?delay->number:50;}}if(on||sp.armed)useTick=true;}
-  {static Module* off=ModuleById("auto_disconnect");auto& ad=game::AutoDisconnect();const bool on=off&&off->enabled;
-   if(ad.disableRequest.exchange(false)&&off&&off->enabled){off->enabled=false;Save(*off);}
-   {std::lock_guard<std::mutex> lock(ad.guard);ad.enabled=on;if(on){auto mode=Find(*off,"mode");ad.command=mode&&mode->text=="Command Disconnect";auto cmd=Find(*off,"disconnect_command");ad.text=cmd?cmd->text:"";ad.disableOnExecute=Flag(*off,"disable_on_execute",false);auto th=Find(*off,"health_threshold");ad.threshold=th?(int)th->number:6;}}
-   if(on)useTick=true;}
-  // Skin Stealer: saves once on activation, on the game thread, then turns itself off.
-  {static Module* steal=ModuleById("skin_stealer");static bool was=false;auto& ss=game::SkinStealer();const bool on=steal&&steal->enabled;
-   if(on&&!was){ss.done=false;ss.request=true;}was=on;if(on)useTick=true;if(ss.done.exchange(false)&&steal&&steal->enabled){steal->enabled=false;Save(*steal);was=false;}}
-  // World Seed (game_seed.hpp): read once on the game thread, then the module turns itself off. Chat mode writes it in
-  // chat and copies it; Dialog mode shows it in the seed window (menu_seed.hpp) when the menu is open, else in a notification.
-  {static Module* ws=ModuleById("world_seed");static bool was=false;static ULONGLONG askedAt=0;auto& s=game::WorldSeed();const bool on=ws&&ws->enabled;game::seedLog=WriteLog;
-   if(on&&!was){auto show=Find(*ws,"show_in");const bool chat=!show||show->text!="Dialog";s.chat=chat;s.copy=chat&&Flag(*ws,"copy_to_clipboard",true);s.done=false;s.request=true;askedAt=GetTickCount64();
-    if(!chat){seedShown=nickel::seed::Result{};if(opened)seedOpen=true;}}
-   was=on;if(on)useTick=true;
-   nickel::seed::Result r{};bool ended=false;
-   if(s.done.exchange(false)){r=s.result;ended=true;}
-   else if(on&&GetTickCount64()-askedAt>1000){game::Context c{};if(!game::Local(&c)&&s.request.exchange(false)){r.status=nickel::seed::Status::NoWorld;ended=true;}}   // no level tick runs outside a world
-   if(ended){const bool shown=nickel::seed::Shown(r);const std::string seed=nickel::seed::SeedText(r.raw);
-    if(s.chat){if(shown&&s.copy)ImGui::SetClipboardText(seed.c_str());if((r.status==nickel::seed::Status::NoWorld||r.status==nickel::seed::Status::Failed)&&notices.size()<16)notices.push_back({5,"World Seed",nickel::seed::Explain(r)});}   // no chat to write in
-    else{seedShown=r;if(!seedOpen&&notices.size()<16)notices.push_back({5,"World Seed",shown?lang::Tr("Seed")+std::string(" ")+seed:std::string(nickel::seed::Explain(r))});}
-    if(ws&&ws->enabled){ws->enabled=false;Save(*ws);}was=false;}}
-  if(useTick){game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;}
-  // Scaffold (game_actions.hpp): level tick + action queue; disabling it or an invalid player cancels pending sequences.
-  {static Module* sc=ModuleById("scaffold");static Module* cl=ModuleById("clutch");static int was=0;auto& s=game::Scaffold();const bool on=sc&&sc->enabled,clutch=cl&&cl->enabled;const int state=on?2:clutch?1:0;{std::lock_guard<std::mutex> lock(s.guard);s.enabled=on;s.clutch=clutch;   // Clutch: Scaffold's placement, only while falling off (game_actions.hpp)
-    if(clutch){auto x=Find(*cl,"fall_distance");s.clutchDrop=x?(int)x->number:3;s.clutchGhost=Flag(*cl,"ghost_place",true);}
-    if(on){auto n=[&](const char* id,int d){auto x=Find(*sc,id);return x?(int)x->number:d;};s.extend=n("extend",1);s.placements=n("placements",1);s.range=n("range",1);s.delay=n("delay",0);s.switchDelay=n("switch_delay",50);
-     s.lockY=Flag(*sc,"lock_y",false);s.ghost=Flag(*sc,"ghost_place",true);}}
-   if(state!=was&&was){game::ActionCancelRequest(game::kScaffold);s.hasY=false;s.placed=false;s.hasPlaced=false;s.active=false;}was=state;
-   if(state){game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;if(game::InstallScreenHook(WriteLog)==1){game::screenUtility=game::ActionGameUpdate;game::actionReceive=game::ActionReceive;}}}
-  // Replenish (game_inventory.hpp): runs from the screen render and the inventory scheduler.
-  {static Module* rp=ModuleById("replenish");const bool on=rp&&rp->enabled;game::Replenish().enabled=on;
-   if(on&&game::InstallScreenHook(WriteLog)==1){game::inventoryScreen=game::InventoryFrame;game::inventoryReceive=game::InventoryReceive;}}
-  // Nuker (game_actions.hpp): level-tick subscriber.
-  {static Module* ma=ModuleById("mine_aura");auto& a=game::MineAura();const bool on=ma&&ma->enabled;{std::lock_guard<std::mutex> lock(a.guard);a.enabled=on;if(on){auto x=Find(*ma,"max_blocks");a.maxBlocks=x?(int)x->number:3;auto r=Find(*ma,"range");a.range=r?(float)r->number:5.f;}}
-   if(on){game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;}}
-  {static Module* nuk=ModuleById("nuker");auto& nk=game::Nuker();const bool on=nuk&&nuk->enabled;{std::lock_guard<std::mutex> lock(nk.guard);nk.enabled=on;
-    if(on){auto n=[&](const char* id,int d){auto x=Find(*nuk,id);return x?(int)(int32_t)(int64_t)x->number:d;};nk.radius=n("radius",3);nk.perTick=n("breaks_per_tick",8);nk.height=n("height",1);nk.yRadius=n("y_radius",nk.radius);
-     nk.noSwing=Flag(*nuk,"no_swing",false);nk.white=Flag(*nuk,"block_whitelist",false);nk.black=Flag(*nuk,"block_blacklist",false);nk.horizontal=Flag(*nuk,"horizontal_only",false);nk.yLimit=Flag(*nuk,"y_limit",false);{auto md=Find(*nuk,"mode");nk.onBreak=md&&md->text=="On Break";}
-     auto w=Find(*nuk,"whitelisted_blocks");nk.whiteList=w?SplitList(w->text):std::vector<std::string>{};auto b=Find(*nuk,"blacklisted_blocks");nk.blackList=b?SplitList(b->text):std::vector<std::string>{};}}
-   if(on){game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;}}
-  // Throw Pot, Spear Dash (game_actions.hpp): the sequence is queued on enable, runs on the game thread
-  // and turns the module off when it finishes.
-  bool wantActions=false,wantRotations=false;
-  {auto& am=game::ActionMods();
-   // one-shot modules turn themselves off after their action: say why when they did nothing
-   auto ended=[&](int id,const char* title,const char* missing,const char* ground,bool show){const int why=am.why[id].exchange(0);
-    if(show&&why&&notices.size()<16)notices.push_back({5,title,why==2?missing:why==3?ground:"Interrupted before it could act"});};
-   auto range=[&](Module& m,const char* id,float* low,float* high){if(auto r=Find(m,id)){*low=(float)r->number;*high=r->kind=="range"?(float)atof(r->text.c_str()):*low;}};
-   {static Module* pot=ModuleById("throw_pot");static bool was=false;const bool on=pot&&pot->enabled;
-    if(on&&!was){std::lock_guard<std::mutex> lock(am.guard);am.pot.request=true;am.pot.silent=Flag(*pot,"silent_use",false);am.pot.doublePot=Flag(*pot,"double_pot",false);
-     auto n=[&](const char* id,int d){auto x=Find(*pot,id);return x?(int)x->number:d;};am.pot.switchDelay=n("switch_delay",50);am.pot.switchBack=n("switch_back_delay",0);am.pot.doubleHealth=n("double_pot_health",4);}
-    was=on;if(on)wantActions=true;if(am.potDone.exchange(false)){const bool mine=pot&&pot->enabled;ended(game::kThrowPot,"Throw Pot","No splash potion in your hotbar","",mine);if(mine){pot->enabled=false;Save(*pot);was=false;}}}
-   {static Module* spear=ModuleById("spear_dash");static bool was=false;const bool on=spear&&spear->enabled;
-    if(on&&!was){std::lock_guard<std::mutex> lock(am.guard);am.spear.request=true;am.spear.silent=Flag(*spear,"silent_use",false);range(*spear,"switch_back_delay",&am.spear.low,&am.spear.high);}
-    was=on;if(on)wantActions=true;if(am.spearDone.exchange(false)){const bool mine=spear&&spear->enabled;ended(game::kSpearDash,"Spear Dash","No spear in your hotbar","",mine);if(mine){spear->enabled=false;Save(*spear);was=false;}}}
-   {static Module* wind=ModuleById("wind_charge");static bool was=false;const bool on=wind&&wind->enabled;game::Rotations().enabled[game::kRotWindCharge]=on;
-    if(on&&!was){std::lock_guard<std::mutex> lock(am.guard);am.wind.request=true;am.wind.silent=Flag(*wind,"silent_use",false);auto a=Find(*wind,"aim_speed");am.wind.aim=a?(float)a->number/100.f:1.f;
-     auto t=Find(*wind,"throw_delay");am.wind.throwDelay=t?(int)t->number:0;range(*wind,"switch_back_delay",&am.wind.low,&am.wind.high);}
-    if(on){std::lock_guard<std::mutex> lock(am.guard);auto a=Find(*wind,"aim_speed");am.wind.aim=a?(float)a->number/100.f:1.f;}
-    if(!on&&was){am.windAiming=false;game::ActionCancelRequest(game::kWindCharge);}   // cancel the pending action on disable
-    {static Module* abrm=ModuleById("auto_block_reset");static bool awas=false;const bool aon=abrm&&abrm->enabled;game::Rotations().enabled[game::kRotAutoBlockReset]=aon;
-     if(aon&&!awas){std::lock_guard<std::mutex> lock(am.guard);am.abr.request=true;am.abr.silentRotate=Flag(*abrm,"silent_rotate",true);am.abr.ghost=Flag(*abrm,"ghost_place",true);
-      auto sb=Find(*abrm,"switch_back_delay");am.abr.switchBack=sb?(int)sb->number:50;auto ms=Find(*abrm,"max_stack");am.abr.maxStack=ms?(int)ms->number:1;}
-     if(!aon&&awas)game::ActionCancelRequest(game::kAutoBlockReset);   // cancel the pending action on disable
-     awas=aon;if(aon){wantActions=true;wantRotations=true;}if(am.abrDone.exchange(false)){const int why=am.abrWhy.exchange(0);if(abrm&&abrm->enabled){abrm->enabled=false;Save(*abrm);awas=false;game::ActionCancelRequest(game::kAutoBlockReset);
-      // one-shot module: say why it switched itself off when it placed nothing
-      if(why&&notices.size()<16)notices.push_back({5,"Auto Block Reset",why==2?"No spot under you: press the key, then jump":why==3?"No blocks in your hotbar":why==4?"Interrupted before it could place":"You cannot place blocks right now"});}}}
-    {static Module* pearl=ModuleById("pearl_catch");static bool pwas=false;const bool pon=pearl&&pearl->enabled;game::Rotations().enabled[game::kRotPearlCatch]=pon;
-     if(pon){std::lock_guard<std::mutex> lock(am.guard);if(!pwas){am.pearl.request=true;auto md=Find(*pearl,"aim_mode");am.pearl.upward=!md||md->text!="Current Aim";am.pearl.silentUse=Flag(*pearl,"silent_use",false);
-       auto cd=Find(*pearl,"charge_delay");am.pearl.chargeDelay=cd?(int)cd->number:0;}am.pearl.silentAim=Flag(*pearl,"silent_aim",true);auto a=Find(*pearl,"aim_speed");am.pearl.aim=a?(float)a->number/100.f:1.f;}
-     if(!pon&&pwas){am.pearlActive=false;game::ActionCancelRequest(game::kPearlCatch);}
-     pwas=pon;if(pon){wantActions=true;wantRotations=true;}if(am.pearlDone.exchange(false)){const bool mine=pearl&&pearl->enabled;ended(game::kPearlCatch,"Pearl Catch","Needs an ender pearl and a wind charge in your hotbar","",mine);
-      if(mine){pearl->enabled=false;Save(*pearl);pwas=false;am.pearlActive=false;game::ActionCancelRequest(game::kPearlCatch);}}}
-    was=on;if(on){wantActions=true;wantRotations=true;}if(am.windDone.exchange(false)){const bool mine=wind&&wind->enabled;ended(game::kWindCharge,"Wind Charge","No wind charge in your hotbar","Use it while standing on the ground",mine);
-     if(mine){wind->enabled=false;Save(*wind);was=false;am.windAiming=false;game::ActionCancelRequest(game::kWindCharge);}}}}
-
-  // Blink, Fake Lag (game_lag.hpp): hold outgoing packets and release them later.
-  {static Module* bl=ModuleById("blink");static bool was=false;auto& b=game::Blink();const bool on=bl&&bl->enabled&&!pauseLag;
-   if(on){auto t=Find(*bl,"type");b.movementOnly=t&&t->text=="Movement Only";{auto dir=Find(*bl,"direction");b.bothWays=dir&&dir->text=="Bi-directional";}b.autoSend=Flag(*bl,"auto_send",false);auto th=Find(*bl,"send_threshold");b.threshold=th?(int)th->number:40;}
-   if(on&&!was)b.hasReal=false;b.enabled=on;if(!on&&was)game::LagRelease(1);was=on;}
-  {static Module* fl=ModuleById("fake_lag");static Module* teamsM=ModuleById("teams");static bool was=false;auto& f=game::FakeLag();const bool on=fl&&fl->enabled&&!pauseLag;
-   if(on){auto md=Find(*fl,"mode");f.freezeMode=md&&md->text=="Freeze";auto mx=Find(*fl,"max_freeze");f.maxFreeze=mx?(int)mx->number:400;auto cd=Find(*fl,"cooldown");f.cooldown=cd?(int)cd->number:100;
-    f.onlyTarget=Flag(*fl,"only_when_target",false);auto tr=Find(*fl,"target_range");f.range=tr?(float)tr->number:6.f;
-    nickel::visual::TeamRules rules=TeamRulesOf(teamsM);rules.names.clear();f.teams=rules;}
-   f.enabled=on;if(!on&&was)game::LagRelease(0);was=on;}
-  if(game::LagAnyActive()){static bool ready=false;if(!ready){ready=game::InstallFreeLookHooks(WriteLog)==1&&game::InstallLagHooks(WriteLog)==1;
-    if(ready){game::Lag().active=game::LagAnyActive;game::lagBlinkEvent=game::BlinkEvent;game::lagFakeEvent=game::FakeLagEvent;game::lagFakePass=game::FakeLagPass;game::lagGameUpdate=game::LagGameUpdate;}}
-   if(ready&&(game::Blink().bothWays||game::FakeLag().freezeMode)&&game::InstallReceiveHooks(WriteLog)==1)game::receiveLag=game::LagReceive;}   // incoming packets held too
-  // Derp (game_rotation.hpp): submits a rotation request every GameUpdate through the rotation manager.
-  {static Module* derp=ModuleById("derp");const bool on=derp&&derp->enabled;game::Rotations().enabled[game::kRotDerp]=on;
-   if(on){auto mode=Find(*derp,"mode");game::Derp().mode=!mode||mode->text=="Camera"?0:(mode->text=="Entity"?1:2);auto sp=Find(*derp,"speed");game::Derp().speed=sp?(float)sp->number/100.f:1.f;wantRotations=true;}}
-  // Auto 360 (game_rotation.hpp): one eased full turn per activation through the rotation manager.
-  {static Module* a3=ModuleById("auto_360");const bool on=a3&&a3->enabled;auto& s=game::Auto360();static bool was=false;
-   if(on){auto mode=Find(*a3,"mode");s.mode=!mode||mode->text=="Camera"?0:(mode->text=="Entity"?1:2);auto sp=Find(*a3,"speed");s.speed=sp?(float)sp->number/100.f:0.7f;
-    if(!was)s.start=true;wantRotations=true;}
-   was=on;game::Rotations().enabled[game::kRotAuto360]=on;}
-  // Player modules (game_player.hpp): Fast Use, Item Use Delay Fix, Auto Respawn, Fast Eat, Anti AFK,
-  // No Server Rotation, Anti Debuff, Auto Tool.
-  {auto& s=game::Players();static Module* fu=ModuleById("fast_use");static Module* iu=ModuleById("item_use_delay_fix");static Module* ar=ModuleById("auto_respawn");static Module* fe=ModuleById("fast_eat");
-   static Module* afk=ModuleById("anti_afk");static Module* nr=ModuleById("no_server_rotation");static Module* ad=ModuleById("anti_debuff");static Module* at=ModuleById("auto_tool");
-   auto on=[](Module* m){return m&&m->enabled;};bool tick=false;
-   {std::lock_guard<std::mutex> lock(s.guard);s.fastUse=on(fu);s.respawn=on(ar);if(s.respawn){if(auto v=Find(*ar,"delay"))s.respawnDelay=(float)v->number;tick=true;}
-    s.bowSpeed=0;
-    if(practice&&on(bow)&&!opened&&GameplayInputAllowed()){
-     if(auto v=Find(*bow,"speed"))s.bowSpeed=std::clamp(int(v->number),2,10);
-     tick=true;
-    }
-    s.fastEat=on(fe);if(s.fastEat){if(auto v=Find(*fe,"speed"))s.eatSpeed=(int)v->number;tick=true;}
-    s.afk=on(afk);if(s.afk){if(auto v=Find(*afk,"delay"))s.afkDelay=(float)v->number;s.afkJump=Flag(*afk,"jump",true);s.afkSwing=Flag(*afk,"swing",true);s.afkRotate=Flag(*afk,"rotate",false);tick=true;}
-    s.noRotation=on(nr);s.debuff=on(ad);if(s.debuff){static const char* names[14]={"Blindness","Nausea","Slowness","Wither","Mining Fatigue","Instant Damage","Darkness","Poison","Fatal Poison","Weakness","Hunger","Levitation","Slow Falling","Bad Omen"};
-     static const int ids[14]={15,9,2,20,4,7,30,19,25,18,17,24,27,28};auto list=Find(*ad,"effects");const auto picked=SplitList(list?list->text:std::string());s.effects.clear();for(int i=0;i<14;++i)if(std::find(picked.begin(),picked.end(),names[i])!=picked.end())s.effects.insert(ids[i]);}
-    s.tool=on(at);if(s.tool){if(auto v=Find(*at,"minimum_destroy_progress"))s.toolMin=(float)v->number/100.f;s.toolBack=Flag(*at,"switch_back",true);
-     s.profiles.clear();for(auto& p:itemProfiles)if(p.customSpeed)s.profiles.push_back({p.name,p.items,p.blocks,p.speed});tick=true;}else if(s.wasTool)tick=true;}
-   game::Rotations().enabled[game::kRotAntiAfk]=on(afk);if(on(afk)&&Flag(*afk,"rotate",false))wantRotations=true;if(on(afk)&&Flag(*afk,"jump",true))wantRotations=true;
-   if(on(fu))game::InstallFastUseHook(WriteLog);{static bool was=false;const bool want=on(iu);if(want!=was){if(game::PatchUseDelay(want,WriteLog)==1)was=want;}}
-   if(on(nr)||on(ad)){game::playerReceive=PlayerReceives;if(game::InstallEvents(WriteLog)==1&&game::InstallReceiveHooks(WriteLog)==1)game::receiveUtility=game::UtilityReceive;}
-   if(on(at)){game::InstallBlockActionHooks(WriteLog);game::autoToolDestroy=game::AutoToolDestroy;}
-   if(tick||on(at)){game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;}}
-  // Auto Totem / Auto Armor (game_player.hpp): per-frame work through the inventory scheduler.
-  {auto& m=game::InvMods();static Module* tt=ModuleById("auto_totem");static Module* aa=ModuleById("auto_armor");const bool t=tt&&tt->enabled,a=aa&&aa->enabled;
-   {std::lock_guard<std::mutex> lock(m.guard);m.totem=t;m.armor=a;if(t){if(auto v=Find(*tt,"delay"))m.totemDelay=(int)v->number;m.spoof=Flag(*tt,"spoof_inventory",true);}
-    if(a){if(auto v=Find(*aa,"delay")){m.armorLow=(float)v->number;m.armorHigh=(float)atof(v->text.c_str());if(m.armorHigh<m.armorLow)m.armorHigh=m.armorLow;}auto md=Find(*aa,"mode");m.armorMode=md&&md->text=="Always"?1:0;}}
-   static Module* quick=ModuleById("quick_totem");
-   if(!activeModule(quick)||opened)game::quickTotemUntil=0;
-   if(t||a||activeModule(quick)){game::inventoryModulesFrame=PlayerInventoryFrames;if(game::InstallScreenHook(WriteLog)==1){game::inventoryScreen=game::InventoryFrame;game::screenUtility=game::ActionGameUpdate;game::actionReceive=game::ActionReceive;}
-    game::inventoryReceive=game::InventoryReceive;if(game::InstallEvents(WriteLog)==1&&game::InstallReceiveHooks(WriteLog)==1)game::receiveUtility=game::UtilityReceive;}}
-  // Player group B (player/inventory_transfers.hpp): Chest Stealer, Chest Filler, Inventory Manager, Auto Refill.
-  {auto& s=game::PlayerB();static Module* cs=ModuleById("chest_stealer");static Module* cf=ModuleById("chest_filler");static Module* im=ModuleById("inventory_manager");static Module* ar=ModuleById("auto_refill");
-   auto on=[](Module* x){return x&&x->enabled;};
-   auto range=[](Module* x,const char* id,float* lo,float* hi){if(auto v=Find(*x,id)){*lo=(float)v->number;*hi=v->kind=="range"?(float)atof(v->text.c_str()):*lo;if(*hi<*lo)*hi=*lo;}};
-   auto list=[](Module* x,const char* id){auto v=Find(*x,id);const auto items=SplitList(v?v->text:std::string());return std::set<std::string>(items.begin(),items.end());};
-   auto num=[](Module* x,const char* id,int d){auto v=Find(*x,id);return v?(int)v->number:d;};
-   auto text=[](Module* x,const char* id){auto v=Find(*x,id);return v?v->text:std::string();};
-   {std::lock_guard<std::recursive_mutex> lock(s.guard);
-    if(on(cs)){auto& k=s.stealCfg;range(cs,"delay",&k.delayLo,&k.delayHi);range(cs,"start_delay",&k.startLo,&k.startHi);k.order=text(cs,"order")=="Slot"?1:0;
-     k.autoClose=Flag(*cs,"auto_close",true);k.skipMenus=Flag(*cs,"skip_menus",true);k.onlyUseful=Flag(*cs,"only_useful",false);k.ignored=list(cs,"ignored_items");
-     k.utility=Flag(*cs,"utility_containers",false);k.mount=Flag(*cs,"mount_inventories",false);}
-    if(on(cf)){auto& k=s.fillCfg;range(cf,"delay",&k.delayLo,&k.delayHi);range(cf,"start_delay",&k.startLo,&k.startHi);k.order=text(cf,"order")=="Slot"?1:0;
-     k.autoClose=Flag(*cf,"auto_close",true);k.skipMenus=Flag(*cf,"skip_menus",true);k.keepHotbar=Flag(*cf,"keep_hotbar",true);
-     const std::string md=text(cf,"mode");k.mode=md=="Except Kept"?1:(md=="Only Dumped"?2:0);k.kept=list(cf,"kept_items");k.dumped=list(cf,"dumped_items");k.utility=Flag(*cf,"utility_containers",false);}
-    if(on(im)){auto& k=s.managerCfg;k.mode=text(im,"mode")=="Always"?1:0;k.delay=num(im,"delay",100);k.sword=num(im,"preferred_sword_slot",1);k.pick=num(im,"preferred_pickaxe_slot",2);
-     k.axe=num(im,"preferred_axe_slot",3);range(im,"preferred_block_slots",&k.blockLo,&k.blockHi);k.drop=list(im,"droppable_items");k.food=Flag(*im,"drop_food",false);k.useless=Flag(*im,"drop_useless_items",false);}
-    if(on(ar)){auto& k=s.refillCfg;k.items=list(ar,"items");k.mode=text(ar,"mode")=="Always"?1:0;k.close=Flag(*ar,"close_inventory",false);range(ar,"delay",&k.delayLo,&k.delayHi);range(ar,"slots",&k.slotsLo,&k.slotsHi);}}
-   game::PlayerBEnable(on(cs),on(cf),on(im),on(ar));
-   if(on(cs)||on(cf)||on(im)||on(ar)){game::inventoryModulesFrame=PlayerInventoryFrames;if(game::InstallScreenHook(WriteLog)==1)game::inventoryScreen=game::InventoryFrame;
-    game::inventoryReceive=game::InventoryReceive;game::playerReceive=PlayerReceives;if(game::InstallEvents(WriteLog)==1&&game::InstallReceiveHooks(WriteLog)==1)game::receiveUtility=game::UtilityReceive;}
-   if((on(cs)||on(cf))&&game::InstallSendHook(WriteLog)==1)game::sendPlayer=game::PlayerBSend;}
-  // The client level tick always runs UtilityTick: it also keeps the item registry used by item descriptors on servers
-  // (game_actions.hpp, DescriptorBuild); every subscriber inside tests its own module flag.
-  if(game::InstallMapHooks(WriteLog)==1)game::utilityTick=game::UtilityTick;
-  game::RakNetFallback(connectionOptions[0].value,WriteLog);game::ForceRakNet(connectionOptions[1].value,WriteLog);   // Settings > Connection
-  game::InstallTransportDetection(WriteLog);game::PollTransport(WriteLog);game::screenNameLog=WriteLog;game::InstallScreenHook(WriteLog);MenuFollowScreens(gameWindowForKeys);filedialog::Pump();   // current server transport (RakNet / NetherNet), for transport-specific module code
-  // Movement (movement/jump_and_fall.hpp): No Jump Delay, High Jump (jump hook #16), Anti Immobile (tick), No Fall (send).
-  {auto& m=game::Move2();static Module* nj=ModuleById("no_jump_delay");static Module* hj=ModuleById("high_jump");static Module* ai=ModuleById("anti_immobile");static Module* nf=ModuleById("no_fall");
-   auto on=[](Module* x){return x&&x->enabled;};m.noJumpDelay=on(nj);m.highJump=on(hj);if(m.highJump)if(auto v=Find(*hj,"strength"))m.strength=(float)v->number;m.antiImmobile=on(ai);m.noFall=on(nf);if(m.noFall){m.fallingOnly=Flag(*nf,"falling_only",false);auto md=Find(*nf,"mode");m.noFallMode=md&&md->text=="Packet"?1:0;}
-   if(on(nj)||on(hj)){if(game::InstallFreeCameraHooks(WriteLog)==1){game::jumpPre=JumpPreAll;game::jumpPost=JumpPostAll;}}
-   if(on(ai)||(on(nf)&&m.noFallMode==0)){game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;}
-   if(on(nf)&&game::InstallSendHook(WriteLog)==1)game::sendMovement=game::MoveASendAll;}
-  // Movement (movement/step_flight_velocity.hpp): Step, Spider, Flight, Bunny Hop (tick), Velocity (receive / send).
-  {auto& m=game::Move3();static Module* st=ModuleById("step");static Module* sp=ModuleById("spider");static Module* fl=ModuleById("flight");static Module* bh=ModuleById("bunny_hop");static Module* ve=ModuleById("velocity");
-   auto on=[](Module* x){return x&&x->enabled;};auto num2=[](Module* x,const char* id,float d){auto v=Find(*x,id);return v?(float)v->number:d;};bool tick=false;
-   {std::lock_guard<std::mutex> lock(m.guard);m.step=on(st);if(m.step){m.stepHeight=num2(st,"height",1);tick=true;}if(m.wasStep)tick=true;m.spider=on(sp);if(m.spider){m.spiderSpeed=num2(sp,"speed",.2f);tick=true;}
-    m.flight=on(fl);if(m.flight||m.wasFlight){tick=true;}if(m.flight){auto md=Find(*fl,"mode");m.flightMode=md&&md->text=="Motion"?1:0;m.flightV=num2(fl,"vertical_speed",.2f);m.flightH=num2(fl,"horizontal_speed",.05f);}
-    m.bunny=on(bh);if(m.bunny){m.bunnyModify=Flag(*bh,"modify_velocity",true);m.bunnySpeed=num2(bh,"speed",.28f);m.bunnyHold=Flag(*bh,"hold_jump",false);m.bunnyMoving=Flag(*bh,"moving_only",false);tick=true;}
-    m.velocity=on(ve);if(m.velocity){auto md=Find(*ve,"mode");m.velMode=md&&md->text=="Drop"?2:(md&&md->text=="Anchor"?1:0);m.anchorDelay=(int)num2(ve,"anchor_delay_ticks",5);m.anchorAmount=num2(ve,"anchor_amount",.1f);
-     m.velH=num2(ve,"horizontal_multiplier",100);m.velV=num2(ve,"vertical_multiplier",100);m.chance=Flag(*ve,"chance",false);m.chanceAmount=num2(ve,"chance_amount",100);tick=true;}}
-   if(on(bh)){wantRotations=true;}
-   if(tick){game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;}
-   if(on(ve)){game::velocityReceive=game::Move3Receive;if(game::InstallEvents(WriteLog)==1&&game::InstallReceiveHooks(WriteLog)==1)game::receiveUtility=game::UtilityReceive;if(game::InstallSendHook(WriteLog)==1)game::sendMovement=game::MoveASendAll;}}
-  // Movement group A (movement/speed_and_sprint.hpp): Speed, Auto Sprint, Fast Stop, No Slow Down, Inventory Move.
-  {static Module* sp=ModuleById("speed");static Module* as=ModuleById("auto_sprint");static Module* fs=ModuleById("fast_stop");static Module* ns=ModuleById("no_slow_down");static Module* im=ModuleById("inventory_move");
-   auto& s=game::MoveA();auto on=[](Module* x){return x&&x->enabled;};
-   s.speed=on(sp);if(s.speed){auto md=Find(*sp,"mode");s.speedMode=md&&md->text=="Air"?1:(md&&md->text=="Ground"?2:0);if(auto v=Find(*sp,"speed"))s.speedValue=(float)v->number;}
-   game::MoveASetAutoSprint(on(as));if(on(as)){auto md=Find(*as,"mode");s.sprintMode=md&&md->text=="Omni"?1:0;s.fwd=Flag(*as,"forward",true);s.back=Flag(*as,"backwards",true);s.left=Flag(*as,"left",true);s.right=Flag(*as,"right",true);}
-   s.fastStop=on(fs);
-   s.noSlow=on(ns);if(s.noSlow){s.blocks=Flag(*ns,"blocks",true);s.all=Flag(*ns,"all",false);s.food=Flag(*ns,"food",false);s.charge=Flag(*ns,"chargeables",false);}
-   game::MoveASetInventory(on(im));
-   if(on(sp))game::InstallSpeedHooks(WriteLog);
-   if(on(ns)&&game::InstallItemUseSlowdownHook(WriteLog)!=1)WriteLog("No Slow Down: item use hook unavailable, only Blocks is active");
-   if(on(ns)||on(fs)){game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;}
-   if(on(as)||on(im)){if(game::InstallFreeCameraHooks(WriteLog)==1){game::sprintAutoSprint=game::MoveAAutoSprint;game::sprintAutoRestore=game::MoveAAutoSprintRestore;game::sprintInventory=game::InventorySprint;}}
-   if(on(im)&&game::InstallSendHook(WriteLog)==1)game::sendMovement=game::MoveASendAll;}
-  // Movement group B (movement/air_jump_and_parkour.hpp): Air Jump, Long Jump (tick + jump hook), Reverse Step (SprintIntent), Safe Walk, Jesus.
-  {auto& m=game::MoveB();static Module* aj=ModuleById("air_jump");static Module* lj=ModuleById("long_jump");static Module* rs=ModuleById("reverse_step");static Module* sw=ModuleById("safe_walk");static Module* je=ModuleById("jesus");static Module* pk=ModuleById("parkour");
-   auto on=[](Module* x){return x&&x->enabled;};auto num2=[](Module* x,const char* id,float d){auto v=Find(*x,id);return v?(float)v->number:d;};
-   m.log=WriteLog;m.airJump=on(aj);m.longJump=on(lj);m.safeWalk=on(sw);m.jesus=on(je);
-   {std::lock_guard<std::mutex> lock(m.guard);
-    if(on(lj)){m.ljSpeed=num2(lj,"speed",.6f);m.ljHeight=num2(lj,"height",0);m.ljRetention=num2(lj,"retention",98);m.ljAirTicks=(int)num2(lj,"air_ticks",10);m.ljAutoJump=Flag(*lj,"auto_jump",false);}
-    if(on(rs)){m.rsHeight=num2(rs,"height",1);auto md=Find(*rs,"mode");m.rsPosition=md&&md->text=="Position";}}
-   {static bool wasReverse=false;const bool now=on(rs);m.reverseStep=now;if(wasReverse&&!now)game::ReverseStepRelease();wasReverse=now;}
-   // Level tick (Air Jump, Long Jump, client thread for Jesus). MoveBNeedsTick keeps it while a Long Jump state must still be cleared.
-   if(game::MoveBNeedsTick()){game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;}
-   // Jump hook #16 (Long Jump), same wiring as No Jump Delay / High Jump. Auto Jump uses the jump request consumed on SprintIntent.
-   if(on(lj)){if(game::InstallFreeCameraHooks(WriteLog)==1){game::jumpPre=JumpPreAll;game::jumpPost=JumpPostAll;game::sprintUtility=game::JumpInput;}}
-   // SprintIntent (Reverse Step).
-   if(on(rs)){if(game::InstallFreeCameraHooks(WriteLog)==1)game::sprintMovement=game::MovementSprintB;}
-   // Parkour (SprintIntent + jump request consumed by JumpInput on the next SprintIntent).
-   {static bool wasParkour=false;const bool now=on(pk);if(now){m.pkMinimumDrop=Flag(*pk,"minimum_drop",true);m.pkSprintOnly=Flag(*pk,"sprint_only",false);}m.parkour=now;if(wasParkour&&!now)game::ParkourRelease();wasParkour=now;
-    if(now&&game::InstallFreeCameraHooks(WriteLog)==1){game::sprintMovement=game::MovementSprintB;game::sprintUtility=game::JumpInput;}}
-   // New game hooks (installed once, refused on unexpected prologue bytes).
-   if(on(sw))game::InstallSafeWalkHook(WriteLog);
-   if(on(je)){game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;game::InstallJesusHook(WriteLog);}}
-  // Movement group C (movement/glide_and_vehicles.hpp): Glide, Jetpack, Boat Fly, Elytra Fly, Phase, Null Movement.
-  {auto& m=game::MoveC();static Module* gl=ModuleById("glide");static Module* jp=ModuleById("jetpack");static Module* bf=ModuleById("boat_fly");static Module* ef=ModuleById("elytra_fly");static Module* ph=ModuleById("phase");static Module* nm=ModuleById("null_movement");
-   auto on=[](Module* x){return x&&x->enabled;};auto num3=[](Module* x,const char* id,float d){auto v=Find(*x,id);return v?(float)v->number:d;};auto text3=[](Module* x,const char* id){auto v=Find(*x,id);return v?v->text:std::string();};
-   // Glide
-   m.glide=on(gl);if(on(gl))m.glideFall=num3(gl,"fall_speed",0.1f);
-   // Jetpack: held key (or enabled when no key is bound), as Zoom
-   {bool held=false;if(jp){auto bound=keycodes.find("jetpack");held=bound!=keycodes.end()?(GetAsyncKeyState(bound->second)&0x8000)!=0&&!opened&&KeysAllowed():jp->enabled;}
-    m.jetpack=held;if(jp)m.jetSpeed=num3(jp,"speed",0.5f);static Module* lift[9]={ModuleById("flight"),ModuleById("air_jump"),ModuleById("high_jump"),ModuleById("long_jump"),ModuleById("spider"),ModuleById("glide"),ModuleById("elytra_fly"),ModuleById("boat_fly"),ModuleById("look_tp")};
-    bool flying=held;for(Module* x:lift)flying|=x&&x->enabled;game::Move2().flyAssist=flying;}   // No Fall glides any descent near the ground while a module lifts the player
-   // Boat Fly
-   m.boat=on(bf);if(on(bf)){m.boatGlide=text3(bf,"mode")=="Glide";m.boatH=num3(bf,"horizontal_speed",0.5f);m.boatV=num3(bf,"vertical_speed",0.3f);m.boatGlideSpeed=num3(bf,"glide_speed",0.03f);m.boatAll=Flag(*bf,"all_rideables",false);}
-   // Elytra Fly (Mode Control / Boost / Bounce, Firework None / Auto)
-   game::MoveCElytraEdge(on(ef));m.elytra=on(ef);
-   if(on(ef)){const std::string md=text3(ef,"mode");m.elytraMode=md=="Boost"?1:(md=="Bounce"?2:0);m.elytraH=num3(ef,"horizontal_speed",1.f);m.elytraV=num3(ef,"vertical_speed",0.5f);m.elytraFall=num3(ef,"fall_speed",0.f);
-    m.pitchControl=Flag(*ef,"pitch_control",false);m.antiKick=Flag(*ef,"anti_kick",true);m.boost=num3(ef,"boost_acceleration",0.05f);m.maxSpeed=num3(ef,"max_speed",2.5f);
-    m.fireworkAuto=text3(ef,"firework")=="Auto";m.fireworkSpeed=num3(ef,"firework_speed",1.f);m.fireworkDelay=(int)num3(ef,"firework_delay",1000);m.fromInventory=Flag(*ef,"from_inventory",false);m.silent=Flag(*ef,"silent",true);
-    m.takeoff=Flag(*ef,"auto_takeoff",true);m.redeploy=Flag(*ef,"auto_redeploy",true);m.redeployDelay=(int)num3(ef,"redeploy_delay",2);}
-   // Phase (Mode All / Horizontal / Vertical)
-   m.phase=on(ph);if(on(ph)){const std::string md=text3(ph,"mode");m.phaseMode=md=="Horizontal"?1:(md=="Vertical"?2:0);}
-   // Null Movement (Mode Last Input / First Input)
-   game::MoveCNullEdge(on(nm));m.nullOn=on(nm);if(on(nm)){m.nullMode=text3(nm,"mode")=="First Input"?1:0;m.nullForward=Flag(*nm,"forward",true);m.nullStrafe=Flag(*nm,"strafe",true);}
-   // Hooks (each install function attempts once and verifies the game bytes first)
-   if(on(gl)||on(nm)){if(game::InstallFreeLookHooks(WriteLog)==1)game::combatGameUpdate=CombatGameUpdates;}
-   if(m.jetpack||on(bf)||on(ef)||on(gl)){game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;}   // (Glide does not need the tick; harmless)
-   if(on(bf))game::InstallBoatDismountHook(WriteLog);
-   if(on(ph))game::InstallPhaseHook(WriteLog);
-   if(on(ef)||on(nm)){if(game::InstallFreeCameraHooks(WriteLog)==1)game::sprintMoveC=game::MoveCSprint;
-    if(game::InstallSendHook(WriteLog)==1){game::moveSendC=game::MoveCSend;game::sendMovement=game::MoveASendAll;}}
-   if(on(ef)&&game::InstallScreenHook(WriteLog)==1)game::combatScreen=CombatScreens;
-   if(on(ef)&&game::InstallEvents(WriteLog)==1&&game::InstallReceiveHooks(WriteLog)==1)game::receiveUtility=game::UtilityReceive;}   // inventory scheduler needs the ContainerOpen answer (as Replenish)
-  // Path Finder and Pearl Chaser (movement/path_finder_and_pearl_chaser.hpp).
-  {static Module* pf=ModuleById("path_finder");auto& s=game::PathFinder();const bool on=pf&&pf->enabled;s.enabled=on;
-   if(on){auto num=[&](const char* id,float d){auto st=Find(*pf,id);return st?(float)st->number:d;};
-    auto list=[&](const char* id){auto st=Find(*pf,id);return st?SplitList(st->text):std::vector<std::string>{};};
-    auto col=[&](const char* id,float* out,ImVec4 d){ImVec4 v=d;auto st=Find(*pf,id);if(st&&st->kind=="color"&&st->text.size()==9)v=ParseColor(st->text);out[0]=v.x;out[1]=v.y;out[2]=v.z;out[3]=v.w;};
-    std::lock_guard<std::mutex> lock(s.guard);auto& c=s.cfg;
-    c.allowBreak=Flag(*pf,"allow_break",true);c.allowPlace=Flag(*pf,"allow_place",true);c.allowParkour=Flag(*pf,"allow_parkour",true);c.allowSprint=Flag(*pf,"allow_sprint",true);
-    c.avoidMobs=Flag(*pf,"avoid_mobs",true);c.pauseOnInput=Flag(*pf,"pause_on_input",true);c.maxFall=(int)num("max_fall",3);c.bucketClutch=Flag(*pf,"bucket_clutch",true);
-    c.maxClutchFall=(int)num("max_clutch_fall",40);c.throwaway=list("throwaway_blocks");c.protectedBlocks=list("protected_blocks");
-    {auto r=Find(*pf,"rotations");c.silentRotations=r&&r->text=="Silent";}
-    c.smoothing=num("smoothing",50);c.turnSpeed=num("turn_speed",45);c.searchTime=(int)num("search_time",2000);c.searchGreed=num("search_greed",1.25f);c.cacheRadius=(int)num("cache_radius",8);
-    c.mineBlocks=list("mine_blocks");c.fastMine=Flag(*pf,"fast_mine",false);c.junkItems=list("junk_items");
-    {auto r=Find(*pf,"junk_mode");c.junkMode=r&&r->text=="Always"?1:(r&&r->text=="Off"?2:0);}
-    c.stopWhenFull=Flag(*pf,"stop_when_full",true);c.saveTools=Flag(*pf,"save_tools",true);c.autoEat=Flag(*pf,"auto_eat",true);c.wanderRadius=(int)num("wander_radius",96);c.followDistance=num("follow_distance",3);
-    c.renderPath=Flag(*pf,"render_path",true);c.showThinking=Flag(*pf,"show_thinking",true);c.throughWalls=Flag(*pf,"through_walls",true);
-    {static Module* wpm=ModuleById("waypoints");c.waypoints.clear();if(wpm)if(auto st=Find(*wpm,"entries")){const std::string& all=st->text;size_t from=0;
-     while(from<all.size()){size_t to=all.find(',',from);if(to==std::string::npos)to=all.size();if(to>from)c.waypoints.push_back(all.substr(from,to-from));from=to+1;}}}
-    col("path_color",c.pathColor,ImVec4(.4f,.8f,1,1));col("thinking_color",c.thinkingColor,ImVec4(1,.8f,.3f,.6f));col("goal_color",c.goalColor,ImVec4(.4f,1,.502f,1));}
-   static bool was=false;
-   if(on){was=true;wantActions=true;wantRotations=true;game::pfSay=[](const std::string& t){game::ScSay(t);};
-    game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;
-    if(game::InstallFreeCameraHooks(WriteLog)==1){game::sprintPathFinder=game::PfSprint;game::sprintUtility=game::JumpInput;}
-    game::InstallScreenHook(WriteLog);game::InstallWorldHook(WriteLog);}
-   else if(was){was=false;}}
-  {static Module* pc=ModuleById("pearl_chaser");auto& s=game::PearlChaser();const bool on=pc&&pc->enabled;s.enabled=on;
-   if(on){auto num=[&](const char* id,float d){auto st=Find(*pc,id);return st?(float)st->number:d;};std::lock_guard<std::mutex> lock(s.guard);
-    s.maxDistance=num("max_distance",16);s.tolerance=num("tolerance",1.5f);s.reactionDelay=(int)num("reaction_delay",0);s.silentAim=Flag(*pc,"silent_aim",true);s.silentSwitch=Flag(*pc,"silent_switch",false);s.teammates=Flag(*pc,"teammates",false);}
-   if(on){wantActions=true;wantRotations=true;game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;
-    if(game::InstallEvents(WriteLog)==1&&game::InstallReceiveHooks(WriteLog)==1){game::receiveUtility=game::UtilityReceive;game::pearlChaserReceive=game::PearlChaserReceive;}}}
-  // Schematics (game_schematic.hpp): the .schem command is always available in a world; settings come from the
-  // SCHEMATICS section; placement uses the held right click.
-  {game::actionLog=WriteLog;auto& sc=game::Schematics();{std::lock_guard<std::recursive_mutex> lock(sc.guard);sc.hidePlaced=schematicOptions[0].value;sc.outline=schematicOptions[1].value;sc.info=schematicOptions[2].value;sc.autoPlace=schematicOptions[3].value;sc.ghost=schematicOptions[4].value;
-    sc.range=schematicRange;sc.delay=schematicDelay;sc.perTick=schematicPerTick;}
-   sc.rightHeld=!opened&&KeysAllowed()&&(GetAsyncKeyState(VK_RBUTTON)&0x8000)!=0;
-   {game::Context k{};if(game::Local(&k)){static bool wired=false;if(!wired&&game::InstallSendHook(WriteLog)==1&&game::InstallMapHooks(WriteLog)==1){wired=true;game::scriptSend=ScriptsSend;game::sendUtility=game::UtilitySend;game::utilityTick=game::UtilityTick;
-      game::schematicSetBlock=game::SchematicSetBlock;game::schematicPrep=game::ScRenderGuarded;if(game::InstallBlockActionHooks(WriteLog)==1)game::buildCancel=BuildCancels;game::InstallWorldHook(WriteLog);}}}}
-  // Base Finder (game_base_finder.hpp): level tick and changed sub-chunks.
-  {static Module* bf=ModuleById("base_finder");auto& s=game::BaseFinder();const bool on=bf&&bf->enabled;
-   {std::lock_guard<std::mutex> lock(s.guard);auto& c=s.cfg;c.enabled=on;
-    if(on){static const char* names[12]={"Storage","Amethyst","Light Sources","Utility Blocks","Building Blocks","Farms And Redstone","Valuables","Decoration","Portals And Obsidian","Underground","Out Of Place","Custom"};
-     auto sig=Find(*bf,"signals");const auto picked=SplitList(sig?sig->text:std::string());for(int i=0;i<12;++i)c.signals[i]=std::find(picked.begin(),picked.end(),names[i])!=picked.end();
-     {auto list=Find(*bf,"custom_blocks");c.custom.clear();if(list)for(auto& e:SplitList(list->text))if(!e.empty())c.custom.push_back(e.find(':')==std::string::npos?"minecraft:"+e:e);}
-     if(auto v=Find(*bf,"base_score"))c.baseScore=(int)v->number;if(auto v=Find(*bf,"stash_storage"))c.stash=(int)v->number;c.skipNatural=Flag(*bf,"skip_natural_structures",true);
-     c.notify=Flag(*bf,"notify",true);c.autoWaypoint=Flag(*bf,"auto_waypoint",false);c.chunkAges=Flag(*bf,"chunk_ages",false);c.trails=Flag(*bf,"trails",true);if(auto v=Find(*bf,"trail_length"))c.trailLength=(int)v->number;}}
-   if(on){game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;game::baseSetBlock=game::BaseFinderSetBlock;
-    // Auto Waypoint: appends a "Name x y z dimension" entry to the Waypoints module.
-    std::vector<std::array<int,4>> req;std::vector<std::string> names;{std::lock_guard<std::mutex> lock(s.guard);req.swap(s.waypointRequests);names.swap(s.waypointNames);}
-    if(!req.empty()){static Module* wp=ModuleById("waypoints");if(wp)for(auto& entrySetting:wp->settings)if(entrySetting.id=="entries"){auto* entries=&entrySetting;static const char* dims[3]={"overworld","nether","end"};
-      for(size_t i=0;i<req.size()&&i<names.size();++i){std::string line=names[i];for(auto& ch:line)if(ch==',')ch=' ';line+=" "+std::to_string(req[i][0])+" "+std::to_string(req[i][1])+" "+std::to_string(req[i][2])+" "+dims[std::clamp(req[i][3],0,2)];
-       if(!entries->text.empty())entries->text+=",";entries->text+=line;}Save(*wp,entries);Save(*wp);}}}}
-  // Death Pos: when the local player's health drops to 0, a "Death dd/mm hh:mm x y z dimension" entry is added to the
-  // Waypoints module (managed in its waypoint manager; Waypoints is turned on so the marker shows). Only the last
-  // "Keep Last" death entries are kept.
-  {static Module* dp=ModuleById("death_pos");static bool wasDead=true;game::Context c{};float h=1;
-   const bool dead=dp&&dp->enabled&&game::Local(&c)&&game::PlayerHealth(c,&h)&&h<=0;
-   if(dead&&!wasDead){float f[3];int dim=0;static Module* wp=ModuleById("waypoints");
-    if(wp&&game::ReadVisualFeet(c,f)){game::ReadDimension(&dim);static const char* dims[3]={"overworld","nether","end"};SYSTEMTIME t{};GetLocalTime(&t);char name[32];wsprintfA(name,"Death %02d/%02d %02d:%02d",t.wDay,t.wMonth,t.wHour,t.wMinute);
-     const int x=(int)std::floor(f[0]),y=(int)std::floor(f[1]),z=(int)std::floor(f[2]);
-     Setting* entries=nullptr;for(auto& st:wp->settings)if(st.id=="entries")entries=&st;
-     if(entries){std::vector<std::string> kept,deaths;for(auto& item:SplitList(entries->text))(item.rfind("Death ",0)==0?deaths:kept).push_back(item);
-      deaths.push_back(std::string(name)+" "+std::to_string(x)+" "+std::to_string(y)+" "+std::to_string(z)+" "+dims[std::clamp(dim,0,2)]+" #ff4d4d");
-      auto keep=Find(*dp,"keep_last");const size_t limit=(size_t)std::max(1.0,keep?keep->number:3.0);if(deaths.size()>limit)deaths.erase(deaths.begin(),deaths.end()-(ptrdiff_t)limit);
-      std::string all;for(auto& item:kept){if(!all.empty())all+=",";all+=item;}for(auto& item:deaths){if(!all.empty())all+=",";all+=item;}entries->text=all;
-      if(!wp->enabled)wp->enabled=true;Save(*wp,entries);Save(*wp);
-      if(Flag(*dp,"notify",true)&&notices.size()<16)notices.push_back({5,"Death Pos",std::to_string(x)+" "+std::to_string(y)+" "+std::to_string(z)});}}}
-   wasDead=dead||!dp||!dp->enabled;}
-  // Bed Breaker (game_bed_breaker.hpp): level tick, changed sub-chunks, action queue and rotations.
-  {static Module* bb=ModuleById("bed_breaker");auto& s=game::BedBreaker();const bool on=bb&&bb->enabled;game::Rotations().enabled[game::kRotBedBreaker]=on;
-   {std::lock_guard<std::mutex> lock(s.guard);auto& c=s.cfg;c.enabled=on;
-    if(on){if(auto v=Find(*bb,"range"))c.range=(float)v->number;c.beds=Flag(*bb,"beds",true);c.cakes=Flag(*bb,"cakes",false);c.eggs=Flag(*bb,"dragon_eggs",false);c.custom=Flag(*bb,"custom",false);
-     {auto list=Find(*bb,"custom_blocks");c.blocks.clear();if(list)for(auto& e:SplitList(list->text))if(!e.empty())c.blocks.push_back(e);}c.through=Flag(*bb,"break_through",true);if(auto v=Find(*bb,"max_layers"))c.maxLayers=(int)v->number;
-     {auto o=Find(*bb,"own_bed");const std::string t=o?o->text:"Both";c.ownBed=t=="Color"?1:t=="Spawn"?2:t=="Off"?3:0;}if(auto v=Find(*bb,"spawn_radius"))c.spawnRadius=(int)v->number;
-     c.rotate=Flag(*bb,"rotate",true);c.silent=Flag(*bb,"silent_rotations",true);c.throughWalls=Flag(*bb,"through_walls",false);c.ghost=Flag(*bb,"ghost_switch",true);c.swing=Flag(*bb,"swing",true);c.outline=Flag(*bb,"outline",true);
-     static Module* sc=ModuleById("scaffold");static Module* nk=ModuleById("nuker");static Module* rg=ModuleById("regen");c.othersOn=(sc&&sc->enabled)||(nk&&nk->enabled)||(rg&&rg->enabled);}}
-   if(on){wantActions=true;wantRotations=true;game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;game::bedSetBlock=game::BedBreakerSetBlock;}}
-  // Player batch C (player/pearls_fishing_and_regen.hpp): Pearl Aimbot, Faster Inventory, Auto Fish, Regen.
-  {static Module* pa=ModuleById("pearl_aimbot");static Module* fi=ModuleById("faster_inventory");static Module* af=ModuleById("auto_fish");static Module* rg=ModuleById("regen");
-   auto on=[](Module* m){return m&&m->enabled;};static bool paWas=false,fiWas=false,afWas=false;bool tick=false,update=false,send=false,receive=false;
-   game::playerCLog=WriteLog;
-   // Pearl Aimbot: send + receive + level tick (Snap) + GameUpdate (Track); rotation module 25.
-   {auto& s=game::PearlAim();const bool o=on(pa);game::Rotations().enabled[game::kRotPearlAimbot]=o;
-    if(o){std::lock_guard<std::mutex> lock(s.guard);auto& k=s.cfg;auto md=Find(*pa,"mode");k.mode=md&&md->text=="Track"?1:0;
-     if(auto v=Find(*pa,"tracking_duration"))k.duration=(int)v->number;if(auto v=Find(*pa,"smoothing"))k.smoothing=(float)v->number;k.vertical=Flag(*pa,"vertical",true);
-     k.closest=Flag(*pa,"closest_point",true);if(auto v=Find(*pa,"multipoint_horizontal"))k.mpH=(int)v->number;if(auto v=Find(*pa,"multipoint_vertical"))k.mpV=(int)v->number;
-     k.silent=Flag(*pa,"silent",false);if(auto v=Find(*pa,"max_distance"))k.maxDistance=(float)v->number;}
-    if(o!=paWas)game::PearlAimReset();paWas=o;s.enabled=o;if(o){tick=update=send=receive=true;wantRotations=true;}}
-   // Faster Inventory: send + receive + GameUpdate (the GameUpdate part keeps running after it is turned off).
-   {auto& s=game::FasterInv();const bool o=on(fi);if(o&&!fiWas)game::FasterInvActivate();fiWas=o;s.enabled=o;static bool used=false;if(o)used=true;
-    if(o){send=receive=true;}if(used)update=true;}
-   // Auto Fish: receive (ActorEvent) + level tick + GameUpdate; action module 25; suffix = catches.
-   {auto& s=game::AutoFish();const bool o=on(af);
-    if(o){std::lock_guard<std::mutex> lock(s.guard);auto& k=s.cfg;auto range=[&](const char* id,float* low,float* high){if(auto r=Find(*af,id)){*low=(float)r->number;*high=r->kind=="range"?(float)atof(r->text.c_str()):*low;}};
-     range("reel_delay",&k.reelLow,&k.reelHigh);k.recast=Flag(*af,"recast",true);range("recast_delay",&k.recastLow,&k.recastHigh);k.motion=Flag(*af,"motion_detection",true);
-     k.onGround=Flag(*af,"recast_on_ground",false);if(auto v=Find(*af,"ground_time"))k.groundTime=(int)v->number;k.onEntity=Flag(*af,"recast_on_entity",false);k.swap=Flag(*af,"swap_to_rod",false);}
-    if(o&&!afWas)game::AutoFishReset(false);if(!o&&afWas)game::AutoFishReset(true);afWas=o;s.enabled=o;if(o){tick=update=receive=true;wantActions=true;}}
-   // Regen: level tick (keeps running after it is turned off for the cleanup) + SubChunkSetBlock + receive (Steal)
-   // + action queue (module 26) + rotations (module 26).
-   {auto& s=game::Regen();const bool o=on(rg);game::Rotations().enabled[game::kRotRegen]=o;static bool used=false;if(o)used=true;
-    {std::lock_guard<std::mutex> lock(s.guard);auto& k=s.cfg;k.enabled=o;
-     if(o){if(auto v=Find(*rg,"range"))k.range=(float)v->number;auto tm=Find(*rg,"target_mode");k.targetMode=tm&&tm->text=="Switch"?1:0;k.uncover=Flag(*rg,"uncover",true);
-      if(auto v=Find(*rg,"uncover_range"))k.uncoverRange=(int)v->number;auto am=Find(*rg,"absorption_mode");k.absorptionMode=!am||am->text=="Stop"?0:(am->text=="Queue"?1:2);
-      if(auto v=Find(*rg,"queue_threshold"))k.queueThreshold=(float)v->number/100.f;if(auto v=Find(*rg,"absorption_cap"))k.absorptionCap=(int)v->number;
-      k.rotate=Flag(*rg,"rotate",true);k.silent=Flag(*rg,"silent_rotations",true);k.ghost=Flag(*rg,"ghost_switch",true);k.swing=Flag(*rg,"swing",true);k.outline=Flag(*rg,"outline",true);k.steal=Flag(*rg,"steal",false);
-      static Module* sc=ModuleById("scaffold");static Module* nk=ModuleById("nuker");k.othersOn=(sc&&sc->enabled)||(nk&&nk->enabled);
-      k.profiles.clear();for(auto& p:itemProfiles)if(p.customSpeed)k.profiles.push_back({p.name,p.items,p.blocks,p.speed});}}
-    if(o){receive=true;wantActions=true;wantRotations=true;}if(used){tick=true;game::InstallMapHooks(WriteLog);game::regenSetBlock=game::RegenSetBlock;}}
-   if(tick){game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;game::playerTickC=game::PlayerCTick;}
-   if(update&&game::InstallFreeLookHooks(WriteLog)==1)game::combatGameUpdate=CombatGameUpdates;
-   if(send&&game::InstallSendHook(WriteLog)==1){game::playerSendC=game::PlayerCSend;game::sendUtility=game::UtilitySend;}
-   if(receive){game::playerReceiveC=game::PlayerCReceive;if(game::InstallEvents(WriteLog)==1&&game::InstallReceiveHooks(WriteLog)==1)game::receiveUtility=game::UtilityReceive;}}
-  if(wantRotations||ScriptsWantRotations()||(game::AutoClicker().enabled&&game::AutoClicker().jitter))AttachRotations();
-  if(wantActions&&game::InstallScreenHook(WriteLog)==1){game::screenUtility=game::ActionGameUpdate;game::actionReceive=game::ActionReceive;}
-  // No Packet: subscriber of the shared packet-send hook.
-  {static Module* block=ModuleById("no_packet");auto& n=game::NoPacket();const bool on=block&&block->enabled&&!pauseTiming;AcquireSRWLockExclusive(&n.lock);n.enabled=on;
-   if(on){n.filter=Flag(*block,"filter",false);n.ids.clear();if(auto list=Find(*block,"blocked_ids"))for(auto& e:SplitList(list->text)){char* end{};const long v=strtol(e.c_str(),&end,10);if(end&&!*end&&!e.empty())n.ids.push_back((int)v);}}
-   ReleaseSRWLockExclusive(&n.lock);if(on&&game::InstallSendHook(WriteLog)==1)game::sendUtility=game::UtilitySend;}
-  // Packet Logger, Nick Hider, Auto Sign, Insta Break (game_utility_packets.hpp).
-  auto ids=[&](Module& m,const char* id){std::vector<int> out;if(auto list=Find(m,id))for(auto& e:SplitList(list->text)){char* end{};const long v=strtol(e.c_str(),&end,10);if(end&&!*end&&!e.empty())out.push_back((int)v);}return out;};
-  bool wantReceive=false;
-  {static Module* logger=ModuleById("packet_logger");auto& l=game::PacketLogger();const bool on=logger&&logger->enabled;{std::lock_guard<std::mutex> lock(l.guard);l.enabled=on;
-    if(on){l.receiveOnly=Flag(*logger,"receive_only",false);l.sendOnly=Flag(*logger,"send_only",false);l.white=Flag(*logger,"whitelist",false);l.black=Flag(*logger,"blacklist",false);l.whiteIds=ids(*logger,"whitelisted_ids");l.blackIds=ids(*logger,"blacklisted_ids");}}
-   if(on){wantReceive=true;if(game::InstallSendHook(WriteLog)==1)game::sendUtility=game::UtilitySend;}}
-  {static Module* nick=ModuleById("nick_hider");auto& n=game::NickHider();const bool on=nick&&nick->enabled;{std::lock_guard<std::mutex> lock(n.guard);n.enabled=on;if(on){auto name=Find(*nick,"name");n.name=name?name->text:"";n.scoreboard=Flag(*nick,"scoreboard",true);}}
-   if(on){wantReceive=true;if(game::InstallActorHooks(WriteLog)==1)game::tagRename=game::NickHiderTag;}}
-  {static Module* sign=ModuleById("auto_sign");auto& a=game::AutoSign();const bool on=sign&&sign->enabled;{std::lock_guard<std::mutex> lock(a.guard);a.enabled=on;if(on){auto text=Find(*sign,"text");a.lines=text?SplitList(text->text):std::vector<std::string>{};if(a.lines.size()>4)a.lines.resize(4);auto side=Find(*sign,"side");a.both=side&&side->text=="Both";}else a.spots.clear();}
-   if(on){wantReceive=true;game::InstallBlockActionHooks(WriteLog);}}
-  {static Module* insta=ModuleById("insta_break");auto& ib=game::InstaBreak();const bool on=insta&&insta->enabled;{std::lock_guard<std::mutex> lock(ib.guard);ib.enabled=on;
-    if(on){auto mode=Find(*insta,"mode");ib.client=!mode||mode->text!="Packet";{auto pk=Find(*insta,"packets");ib.packets=pk?(int)pk->number:10;}ib.haste=Flag(*insta,"haste",true);ib.white=Flag(*insta,"block_whitelist",false);auto list=Find(*insta,"whitelisted_blocks");ib.blocks=list?SplitList(list->text):std::vector<std::string>{};}}
-   if(on){game::InstallBlockActionHooks(WriteLog);if(game::InstallSendHook(WriteLog)==1)game::sendUtility=game::UtilitySend;}}
-  if(wantActions)wantReceive=true;
-  // Auto Clicker (game_combat.hpp): settings are read here, clicks happen in the screen render (ScreenViewRenderEvent).
-  {static Module* ac=ModuleById("auto_clicker");auto& s=game::AutoClicker();const bool on=ac&&ac->enabled;bool changed=false;
-   {std::lock_guard<std::mutex> lock(s.guard);changed=s.enabled!=on;s.enabled=on;
-    if(on){auto pick=[&](const char* id){auto st=Find(*ac,id);return st?st->text:std::string();};
-     s.hold=Flag(*ac,"hold",true);s.breakBlocks=Flag(*ac,"break_blocks",true);s.weaponsOnly=Flag(*ac,"weapons_only",false);s.inventory=Flag(*ac,"inventory",false);s.jitter=Flag(*ac,"jitter",false);
-     if(auto r=Find(*ac,"clicks_per_second")){s.low=(float)r->number;s.high=r->text.empty()?s.low:(float)atof(r->text.c_str());}if(auto j=Find(*ac,"jitter_strength"))s.jitterStrength=(float)j->number;
-     s.mode=pick("mode")=="Packet-Based"?1:0;const std::string rz=pick("randomization");s.randomization=rz=="Extra+"?2:rz=="Extra"?1:0;}
-    if(changed)game::AutoClickerReset(s);}
-   if(on){static double nextProfiles=0;if(ImGui::GetTime()>=nextProfiles){nextProfiles=ImGui::GetTime()+1;std::vector<std::string> weapons;for(auto& prof:itemProfiles)if(prof.weapon)for(auto& it:prof.items)weapons.push_back(it);
-     auto& cs=game::Combat();std::lock_guard<std::mutex> lock(cs.guard);cs.weaponItems=std::move(weapons);}
-    if(game::InstallScreenHook(WriteLog)==1){game::combatScreen=CombatScreens;wantRotations=true;}}}
-  // Right Clicker (game_combat.hpp): GameUpdate hook #30 plus the item-use delay reader (game function at RVA 0x65c0c40).
-  {static Module* rc=ModuleById("right_clicker");auto& s=game::RightClicker();const bool on=rc&&rc->enabled;
-   {std::lock_guard<std::mutex> lock(s.guard);if(s.enabled!=on)game::RightClickerReset(s);s.enabled=on;
-    if(on){auto pick=[&](const char* id){auto st=Find(*rc,id);return st?st->text:std::string();};
-     if(auto d=Find(*rc,"delay"))s.delayMs=(int)d->number;if(auto d=Find(*rc,"start_delay"))s.startDelay=(int)d->number;const std::string rz=pick("randomization");s.randomization=rz=="Extra+"?2:rz=="Extra"?1:0;
-     s.onlyHolding=Flag(*rc,"only_when_holding",true);s.blocksOnly=Flag(*rc,"blocks_only",true);s.useWhite=Flag(*rc,"item_whitelist",false);s.useBlack=Flag(*rc,"item_blacklist",false);
-     s.white=SplitList(pick("whitelist"));s.black=SplitList(pick("blacklist"));}}
-   if(on){if(game::InstallFreeLookHooks(WriteLog)==1)game::combatGameUpdate=CombatGameUpdates;if(game::InstallFastUseHook(WriteLog)==1)game::useDelayHook=game::RightClickerUseDelay;
-    if(game::InstallScreenHook(WriteLog)==1)game::combatScreen=CombatScreens;}}
-  // Auto Eat (movement/path_finder_and_pearl_chaser.hpp): GameUpdate hook #30; the screen hook tells it when an interface is open.
-  {static Module* ae=ModuleById("auto_eat");auto& s=game::AutoEat();const bool on=ae&&ae->enabled;
-   {std::lock_guard<std::mutex> lock(s.guard);s.enabled=on;
-    if(on){s.onHunger=Flag(*ae,"on_hunger",true);s.onHealth=Flag(*ae,"on_health",false);if(auto v=Find(*ae,"hunger"))s.hunger=(float)v->number;if(auto v=Find(*ae,"health"))s.health=(float)v->number;}}
-   if(on){if(game::InstallFreeLookHooks(WriteLog)==1)game::combatGameUpdate=CombatGameUpdates;if(game::InstallScreenHook(WriteLog)==1)game::combatScreen=CombatScreens;}}
-  // Click Assist (game_combat.hpp): GameUpdate hook #30.
-  {static Module* ca=ModuleById("click_assist");auto& s=game::ClickAssist();const bool on=ca&&ca->enabled;
-   {std::lock_guard<std::mutex> lock(s.guard);if(s.enabled!=on)game::ClickAssistReset(s);s.enabled=on;
-    if(on){if(auto v=Find(*ca,"chance"))s.chance=(int)v->number;if(auto v=Find(*ca,"extra_clicks"))s.extra=(int)v->number;
-     if(auto r=Find(*ca,"delay")){s.low=(float)r->number;s.high=r->text.empty()?s.low:(float)atof(r->text.c_str());}s.blocks=Flag(*ca,"blocks",false);}}
-   if(on){if(game::InstallFreeLookHooks(WriteLog)==1)game::combatGameUpdate=CombatGameUpdates;if(game::InstallScreenHook(WriteLog)==1)game::combatScreen=CombatScreens;}}
-  // Teams: the rules shared by every combat target filter (Kill Aura, Trigger Bot, Aim Assist, Hitbox, Piercing...).
-  {static Module* teamsM=ModuleById("teams");nickel::visual::TeamRules rules=TeamRulesOf(teamsM);
-   auto& t=game::CombatTargetRules();std::lock_guard<std::mutex> lock(t.guard);t.teams=std::move(rules);}
-  // Trigger Bot (game_combat.hpp): screen render (ScreenViewRenderEvent); Teams rules filter the target.
-  {static Module* tb=ModuleById("trigger_bot");auto& s=game::TriggerBot();const bool on=tb&&tb->enabled;
-   {std::lock_guard<std::mutex> lock(s.guard);if(s.enabled!=on)s.scheduled=false;s.enabled=on;
-    if(on){s.hold=Flag(*tb,"hold_click",false);s.weaponsOnly=Flag(*tb,"weapons_only",false);s.playersOnly=Flag(*tb,"players_only",true);
-     if(auto r=Find(*tb,"attacks_per_second")){s.low=(float)r->number;s.high=r->text.empty()?s.low:(float)atof(r->text.c_str());}}}
-   if(on&&game::InstallScreenHook(WriteLog)==1)game::combatScreen=CombatScreens;}
-  // Kill Aura (game_combat.hpp): GameUpdate hook #30, packet send (Teleport mode), rotation manager (Silent mode).
-  {static Module* ka=ModuleById("kill_aura");auto& s=game::KillAura();const bool on=ka&&ka->enabled;
-   {std::lock_guard<std::mutex> lock(s.guard);if(s.enabled!=on){if(on)game::KillAuraActivate(s);else game::RotRelease(game::kRotKillAura);}
-    if(on){auto& k=s.cfg;auto pick=[&](const char* id){auto st=Find(*ka,id);return st?st->text:std::string();};auto num=[&](const char* id,float d){auto st=Find(*ka,id);return st?(float)st->number:d;};
-     const std::string mode=pick("mode");k.mode=mode=="Teleport"?2:mode=="Silent"?1:0;
-     if(auto r=Find(*ka,"attacks_per_second")){k.low=(float)r->number;k.high=r->text.empty()?k.low:(float)atof(r->text.c_str());}
-     k.distance=num("distance",3);k.aimRange=num("aim_range",3);k.tpRange=num("teleport_range",8);k.boxSize=num("box_size",1);k.maxAngle=num("max_angle",90);
-     k.multi=Flag(*ka,"multi_targets",false);k.mouseDown=Flag(*ka,"require_mouse_down",false);k.weaponsOnly=Flag(*ka,"weapons_only",false);k.playersOnly=Flag(*ka,"players_only",false);}
-    s.enabled=on;}
-   game::Rotations().enabled[game::kRotKillAura]=on;
-   if(on){if(game::InstallFreeLookHooks(WriteLog)==1)game::combatGameUpdate=CombatGameUpdates;if(game::InstallSendHook(WriteLog)==1)game::sendCombat=game::CombatSend;
-    if(game::InstallScreenHook(WriteLog)==1)game::combatScreen=CombatScreens;wantRotations=true;}}
-  // Pack Switcher (game_pack_switcher.hpp, menu_packs.hpp): GameUpdate hook #30; turning it on from the menu opens the pack window.
-  {static Module* ps=ModuleById("pack_switcher");static bool was=false;auto& s=game::PackSwitcher();const bool on=ps&&ps->enabled;s.log=WriteLog;
-   if(on&&game::InstallFreeLookHooks(WriteLog)==1){
-    if(!was&&!s.busy)s.pathTried=false;
-    game::InstallPackHook(WriteLog);game::packGameUpdate=game::PackSwitcherGameUpdate;
-   }else if(on){s.status=5;s.pathTried=true;}
-   s.enabled=on;
-   if(on&&!was&&opened&&!waypointsOpen&&!mapOpen&&!hudEditing){packsReload=true;packsOpen=true;}was=on;}
-  // Discord Presence (game_discord.hpp): a background thread talks to Discord; text is refreshed on GameUpdate #30.
-  {static Module* dp=ModuleById("discord_presence");const bool on=dp&&dp->enabled;game::DiscordSetEnabled(on,WriteLog);
-   if(on&&game::InstallFreeLookHooks(WriteLog)==1)game::discordGameUpdate=game::DiscordGameUpdate;}
-  // Aim Assist (game_aim_assist.hpp): GameUpdate hook #30, packet send (Bypass), rotation manager.
-  {static Module* aa=ModuleById("aim_assist");auto& s=game::AimAssist();const bool on=aa&&aa->enabled&&(!silentPractice||practice);
-   {std::lock_guard<std::mutex> lock(s.guard);if(s.enabled!=on){if(on)game::AimAssistActivate(s);else game::AimAssistReset(s);}
-    if(on){auto& k=s.cfg;auto pick=[&](const char* id){auto st=Find(*aa,id);return st?st->text:std::string();};auto num=[&](const char* id,float d){auto st=Find(*aa,id);return st?(float)st->number:d;};
-     const std::string mode=pick("mode");k.mode=silentPractice?3:mode=="Lock On"?2:mode=="Interpolate"?1:0;
-     const std::string tm=pick("target_mode");k.targetMode=tm=="Switch"?1:0;
-     const std::string sb=pick("sort_by");k.sortBy=sb=="Aim Angle"?2:sb=="Hurt Time"?1:0;
-     k.fov=num("fov",40);k.distanceRange=Flag(*aa,"distance_range",true);k.distance=num("distance",6);k.increasedFov=Flag(*aa,"increased_fov_while_locked",false);
-     k.hSpeed=(int)std::lround(num("horizontal_speed",50));k.vSpeed=(int)std::lround(num("vertical_speed",50));k.smoothing=num("smoothing",0.1f);
-     k.multiPoint=Flag(*aa,"multi_point",false);k.mpH=(int)std::lround(num("multipoint_horizontal",100));k.mpV=(int)std::lround(num("multipoint_vertical",100));k.predict=(int)std::lround(num("predict",0));
-     k.stopAtHitbox=Flag(*aa,"stop_at_hitbox",false);k.holdClick=Flag(*aa,"hold_click",true);k.playersOnly=Flag(*aa,"players_only",true);k.vertical=Flag(*aa,"vertical",false);
-     k.weaponsOnly=Flag(*aa,"weapons_only",false);k.throughWalls=Flag(*aa,"through_walls",true);k.silent=silentPractice||Flag(*aa,"silent",false);s.bypass=!silentPractice&&Flag(*aa,"bypass",false);
-     if(silentPractice){k.responseMs=num("response",120);k.height=num("height",70)*.01f;}
-    }
-    s.enabled=on;}
-   game::Rotations().enabled[game::kRotAimAssist]=on;
-   if(on){if(game::InstallFreeLookHooks(WriteLog)==1)game::combatGameUpdate=CombatGameUpdates;if(game::InstallSendHook(WriteLog)==1)game::sendCombat=game::CombatSend;
-    if(game::InstallScreenHook(WriteLog)==1)game::combatScreen=CombatScreens;wantRotations=true;}}
-  // Auto Anchor (game_auto_anchor.hpp): placed respawn anchors charged with glowstone and detonated (action sequences)
-  {static Module* aa=ModuleById("auto_anchor");auto& s=game::AutoAnchor();const bool on=aa&&aa->enabled;
-   s.ghost=Flag(*aa,"ghost_use",true);if(auto d=Find(*aa,"switch_delay"))s.switchDelay=(int)std::lround(d->number);
-   if(s.enabled!=on){s.enabled=on;s.resetPending=true;}
-   if(on){if(game::InstallScreenHook(WriteLog)==1){game::screenUtility=game::ActionGameUpdate;game::actionCombatFrame=CombatActionFrames;game::actionReceive=game::ActionReceive;}
-    if(game::InstallBlockActionHooks(WriteLog)==1)game::buildObserve=game::AutoAnchorBuildGuarded;}}
-  // Auto Web (game_auto_web.hpp): a hotbar cobweb placed at the feet of nearby enemies (action sequences)
-  // Auto Crouch Reset: our attack seen on packet send, sneak written on the input update
-  {static Module* ac=ModuleById("auto_crouch_reset");auto& s=game::AutoCrouch();const bool on=ac&&ac->enabled;
-   if(ac){if(auto d=Find(*ac,"delay"))s.delay=(int)std::lround(d->number);if(auto d=Find(*ac,"duration"))s.duration=(int)std::lround(d->number);if(auto d=Find(*ac,"chance"))s.chance=(int)std::lround(d->number);}
-   if(on){if(game::InstallSendHook(WriteLog)==1){game::sendCombat=game::CombatSend;game::sendCrouch=game::AutoCrouchSend;}if(game::InstallFreeCameraHooks(WriteLog)==1)game::sprintCrouch=game::AutoCrouchInput;}
-   if(s.enabled!=on){s.enabled=on;if(!on)s.until=0;}}
-  // Zip Line: floor and roof placed from the action thread, jumps through the jump request
-  {static Module* zl=ModuleById("zip_line");auto& s=game::ZipLine();const bool on=zl&&zl->enabled;
-   if(zl){s.roof=Flag(*zl,"roof",true);s.autoJump=Flag(*zl,"auto_jump",true);s.ghost=Flag(*zl,"ghost_place",true);
-    if(auto d=Find(*zl,"extend"))s.extend=(int)std::lround(d->number);if(auto d=Find(*zl,"placements"))s.placements=(int)std::lround(d->number);if(auto d=Find(*zl,"delay"))s.delay=(int)std::lround(d->number);}
-   if(s.enabled!=on){s.enabled=on;s.resetPending=true;}
-   if(on){if(game::InstallScreenHook(WriteLog)==1){game::screenUtility=game::ActionGameUpdate;game::actionCombatFrame=CombatActionFrames;game::actionReceive=game::ActionReceive;}
-    if(game::InstallFreeCameraHooks(WriteLog)==1)game::sprintUtility=game::JumpInput;}}
-  {
-   auto& s=game::Lava();
-   if((s.finished.exchange(false)||!practice)&&activeModule(lava)){lava->enabled=false;Save(*lava);}
-   const bool wanted=practice&&activeModule(lava);
-   if(wanted){
-    s.playersOnly=Flag(*lava,"players_only",true);
-    if(auto r=Find(*lava,"range"))s.range=std::clamp(int(r->number),2,5);
-    if(auto d=Find(*lava,"delay"))s.delay=std::clamp(int(d->number),0,2000);
-    if(game::InstallScreenHook(WriteLog)==1){game::screenUtility=game::ActionGameUpdate;game::actionCombatFrame=CombatActionFrames;game::actionReceive=game::ActionReceive;}
-   }
-   if(s.enabled.exchange(wanted)!=wanted)s.reset=true;
-  }
-  {static Module* aw=ModuleById("auto_web");auto& s=game::AutoWeb();const bool on=aw&&aw->enabled;
-   if(aw){s.ghost=Flag(*aw,"ghost_place",true);s.doubleWeb=Flag(*aw,"double_web",false);s.playersOnly=Flag(*aw,"players_only",true);
-    if(auto r=Find(*aw,"range"))s.range=(float)r->number;if(auto d=Find(*aw,"delay"))s.delay=(int)std::lround(d->number);}
-   if(s.enabled!=on){s.enabled=on;s.resetPending=true;}
-   if(on){if(game::InstallScreenHook(WriteLog)==1){game::screenUtility=game::ActionGameUpdate;game::actionCombatFrame=CombatActionFrames;game::actionReceive=game::ActionReceive;}}}
-  // Auto Crossbow (game_auto_crossbow.hpp): charged hotbar crossbows fired once on enable, then off (action sequences)
-  {static Module* ac=ModuleById("auto_crossbow");static bool was=false;auto& s=game::AutoCrossbow();const bool on=ac&&ac->enabled;
-   if(ac){s.silent=Flag(*ac,"silent_use",true);if(auto d=Find(*ac,"delay"))s.delay=(int)std::lround(d->number);
-    if(auto d=Find(*ac,"switch_delay"))s.switchDelay=(int)std::lround(d->number);}
-   s.enabled=on;if(on&&!was){s.done=false;s.request=true;}if(!on&&was)s.cancel=true;was=on;
-   if(on){if(game::InstallScreenHook(WriteLog)==1){game::screenUtility=game::ActionGameUpdate;game::actionCombatFrame=CombatActionFrames;game::actionReceive=game::ActionReceive;}}
-   if(s.done.exchange(false)&&ac&&ac->enabled){ac->enabled=false;Save(*ac);was=false;s.enabled=false;s.cancel=true;}}
-  // Auto Crystal (game_auto_crystal.hpp): end crystals placed on / broken from bedrock and obsidian while right button held (action sequences)
-  {static Module* ay=ModuleById("auto_crystal");auto& s=game::AutoCrystal();const bool on=ay&&ay->enabled;
-   if(ay){if(auto d=Find(*ay,"place_delay"))s.placeDelay=(int)std::lround(d->number);if(auto d=Find(*ay,"break_delay"))s.breakDelay=(int)std::lround(d->number);
-    s.requireCrystal=Flag(*ay,"require_crystal",false);s.ghost=Flag(*ay,"ghost_switch",true);if(auto d=Find(*ay,"switch_delay"))s.switchDelay=(int)std::lround(d->number);}
-   if(s.enabled!=on){s.enabled=on;if(!on)s.resetPending=true;}   // reset only on disable, as the original
-   s.rightHeld=on&&!opened&&KeysAllowed()&&(GetAsyncKeyState(VK_RBUTTON)&0x8000)!=0;
-   if(on){if(game::InstallScreenHook(WriteLog)==1){game::screenUtility=game::ActionGameUpdate;game::actionCombatFrame=CombatActionFrames;game::actionReceive=game::ActionReceive;}
-    if(game::InstallBlockActionHooks(WriteLog)==1)game::buildCancel=BuildCancels;}}
-  // Auto Mace (game_auto_mace.hpp): falling player switches to a mace and hits a nearby target
-  {static Module* am=ModuleById("auto_mace");static bool was=false;auto& s=game::AutoMace();const bool on=am&&am->enabled;
-   if(am){auto num=[&](const char* id,float d){auto f=Find(*am,id);return f?(float)f->number:d;};
-    s.attackRange=num("attack_range",3.0f);s.targetRange=num("target_range",8.0f);s.minFall=num("minimum_fall_distance",2.0f);s.cooldown=num("attack_cooldown",1.0f);
-    {auto m=Find(*am,"target_mode");s.targetMode=m&&m->text=="Retarget"?1:0;}
-    s.targetOnly=Flag(*am,"target_only",false);s.silent=Flag(*am,"silent_rotations",true);s.onlyHeld=Flag(*am,"only_held",false);
-    s.swing=Flag(*am,"swing",true);s.playersOnly=Flag(*am,"players_only",true);}
-   if(on&&!was)s.enablePending=true;if(!on&&was)s.disablePending=true;   // enable: forget state; disable: put the original slot back (done on the next render)
-   was=on;s.enabled=on;game::Rotations().enabled[game::kRotAutoMace]=on;
-   if(on){if(game::InstallFreeLookHooks(WriteLog)==1)game::combatCamera=game::AutoMaceCamera;
-    if(game::InstallEvents(WriteLog)==1){game::combatCancel=CombatAttackCancel;if(game::InstallReceiveHooks(WriteLog)==1){game::combatReceiveCancel=game::AutoMaceReceive;game::receiveUtility=game::UtilityReceive;}}
-    if(game::InstallSendHook(WriteLog)==1)game::sendCombat=game::CombatSend;
-    if(game::InstallScreenHook(WriteLog)==1)game::combatScreen=CombatScreens;wantRotations=true;}}
-  // Bow Aimbot (game_bow_aimbot.hpp): GameUpdate hook #30 + ScreenViewRender, rotation manager (id 15), indicator drawn by DrawBowIndicator
-  {static Module* ba=ModuleById("bow_aimbot");auto& s=game::BowAimbot();const bool on=ba&&ba->enabled;
-   {std::lock_guard<std::mutex> lock(s.guard);
-    if(on){auto& k=s.cfg;auto pick=[&](const char* id){auto st=Find(*ba,id);return st?st->text:std::string();};auto num=[&](const char* id,float d){auto st=Find(*ba,id);return st?(float)st->number:d;};
-     k.targetMode=pick("target_mode")=="Distance"?1:0;k.fov=num("fov",40);k.distance=num("distance",64);k.playersOnly=Flag(*ba,"players_only",true);
-     k.silent=Flag(*ba,"silent",false);k.indicator=Flag(*ba,"target_indicator",true);k.predict=num("predict",100)/100.f;}}
-   // Throw Aimbot: same engine and rotation id, its own settings
-   static Module* ta=ModuleById("throw_aimbot");const bool thrown=ta&&ta->enabled;
-   {std::lock_guard<std::mutex> lock(s.guard);
-    if(thrown){auto& k=s.throwCfg;auto pick=[&](const char* id){auto st=Find(*ta,id);return st?st->text:std::string();};auto num=[&](const char* id,float d){auto st=Find(*ta,id);return st?(float)st->number:d;};
-     k.targetMode=pick("target_mode")=="Distance"?1:0;k.fov=num("fov",30);k.distance=num("distance",32);k.playersOnly=Flag(*ta,"players_only",true);
-     k.silent=Flag(*ta,"silent",false);k.indicator=Flag(*ta,"target_indicator",true);k.predict=num("predict",100)/100.f;
-     k.snowballs=Flag(*ta,"snowballs",true);k.eggs=Flag(*ta,"eggs",true);k.pearls=Flag(*ta,"ender_pearls",false);}}
-   if(s.enabled!=on||s.throwEnabled!=thrown){s.enabled=on;s.throwEnabled=thrown;game::BowAimbotActivate();}   // same handler for enable and disable: valid flag cleared, timer restarted, request released
-   game::Rotations().enabled[game::kRotBowAimbot]=on||thrown;
-   if(on||thrown){if(game::InstallFreeLookHooks(WriteLog)==1)game::combatGameUpdate=CombatGameUpdates;
-    if(game::InstallScreenHook(WriteLog)==1)game::combatScreen=CombatScreens;wantRotations=true;}}
-  // PvP Bot (game_pvp_bot.hpp): LevelTick (UtilityTick), GameUpdate clicker, SprintIntent input, SetActorMotion (Jump Reset),
-  // screen render (Refill Hotbar), action thread (item sequences), rotation manager (id 17).
-  {static Module* pb=ModuleById("pvp_bot");static bool was=false;auto& s=game::PvpBot();const bool on=pb&&pb->enabled;
-   if(on){game::PvpBotConfig k;auto pick=[&](const char* id){auto st=Find(*pb,id);return st?st->text:std::string();};auto num=[&](const char* id,float d){auto st=Find(*pb,id);return st?(float)st->number:d;};
-    k.noDebuff=pick("mode")=="No Debuff";k.lastHit=pick("target_mode")=="Last Hit";k.range=num("target_range",24);k.playersOnly=Flag(*pb,"players_only",true);k.chase=Flag(*pb,"chase",true);
-    k.silent=pick("rotations")=="Silent";
-    if(auto r=Find(*pb,"turn_speed")){k.turnLow=(float)r->number;k.turnHigh=r->text.empty()?k.turnLow:(float)atof(r->text.c_str());}
-    if(auto r=Find(*pb,"cps")){k.cpsLow=(float)r->number;k.cpsHigh=r->text.empty()?k.cpsLow:(float)atof(r->text.c_str());}
-    k.jumpReset=Flag(*pb,"jump_reset",true);k.edgeSafety=Flag(*pb,"edge_safety",true);k.comboJump=Flag(*pb,"combo_jump",true);
-    k.healThreshold=num("heal_threshold",10);k.potDown=pick("pot_mode")=="Down";k.potSpeed=std::max(0.1f,num("pot_speed",2));k.potComboed=Flag(*pb,"pot_while_comboed",false);
-    k.refill=Flag(*pb,"refill_hotbar",true);k.sidePearl=Flag(*pb,"side_pearl",true);k.pearlOut=Flag(*pb,"pearl_out",true);
-    k.comboThreshold=(int)std::lround(num("combo_threshold",1));k.pearlCooldownMs=(double)num("pearl_cooldown",15)*1000.0;
-    {std::lock_guard<std::mutex> lock(s.guard);s.cfg=k;}}
-   if(on&&!was)game::PvpBotActivate();if(!on&&was)game::PvpBotDeactivate();was=on;s.enabled=on;
-   game::Rotations().enabled[game::kRotPvpBot]=on;
-   if(on){wantRotations=true;game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;
-    AttachRotations();
-    if(game::InstallFreeLookHooks(WriteLog)==1)game::combatGameUpdate=CombatGameUpdates;
-    if(game::InstallFreeCameraHooks(WriteLog)==1){game::sprintPvpBot=game::PvpBotSprint;game::sprintUtility=game::JumpInput;}
-    if(game::InstallScreenHook(WriteLog)==1){game::combatScreen=CombatScreens;game::screenUtility=game::ActionGameUpdate;game::actionCombatFrame=CombatActionFrames;
-     game::actionReceive=game::ActionReceive;game::inventoryScreen=game::InventoryFrame;game::inventoryReceive=game::InventoryReceive;}
-    if(game::InstallEvents(WriteLog)==1&&game::InstallReceiveHooks(WriteLog)==1){game::receiveCombat=game::CombatReceive;game::receiveUtility=game::UtilityReceive;}}}
-  // Crystal Optimizer (game_crystal.hpp): attacked end crystals removed client-side at the next screen render
-  {static Module* co=ModuleById("crystal_optimizer");auto& s=game::CrystalOptimizer();const bool on=co&&co->enabled;
-   if(s.enabled!=on){s.enabled=on;game::CrystalClear();}
-   if(on){if(game::InstallSendHook(WriteLog)==1)game::sendCombat=game::CombatSend;if(game::InstallReceiveHooks(WriteLog)==1)game::receiveCombat=game::CombatReceive;
-    if(game::InstallScreenHook(WriteLog)==1)game::combatScreen=CombatScreens;}}
-  // Anchor Optimizer (game_anchor_optimizer.hpp): detonated respawn anchors removed client-side at the next screen render
-  {static Module* ao=ModuleById("anchor_optimizer");auto& s=game::AnchorOptimizer();const bool on=ao&&ao->enabled;
-   if(s.enabled!=on){s.enabled=on;game::AnchorOptimizerClear();}
-   if(on){if(game::InstallSendHook(WriteLog)==1){game::sendCombat=game::CombatSend;game::sendAnchorOptimizer=game::AnchorOptimizerSend;}
-    if(game::InstallScreenHook(WriteLog)==1){game::screenUtility=game::ActionGameUpdate;game::actionCombatFrame=CombatActionFrames;game::actionReceive=game::ActionReceive;}}}
-  // Anti Crystal (game_crystal.hpp): sent movement packets lowered by Offset
-  {static Module* ac=ModuleById("anti_crystal");auto& s=game::AntiCrystal();const bool on=ac&&ac->enabled;
-   if(auto o=Find(*ac,"offset"))s.offset=(float)o->number;s.safe=Flag(*ac,"safe",false);s.enabled=on;
-   if(on&&game::InstallSendHook(WriteLog)==1)game::sendCombat=game::CombatSend;}
-  // Sticky Aim (game_sticky_aim.hpp): GameUpdate lowers the sensitivity while the crosshair is on an entity
-  {static Module* sa=ModuleById("sticky_aim");auto& s=game::StickyAim();const bool on=sa&&sa->enabled;
-   if(auto r=Find(*sa,"reduction"))s.reduction=(int)std::lround(r->number);s.targetOnly=Flag(*sa,"target_only",false);
-   if(s.enabled!=on){s.enabled=on;s.resetPending=true;}
-   if(on&&game::InstallFreeLookHooks(WriteLog)==1){game::combatGameUpdate=CombatGameUpdates;game::InstallEvents(WriteLog);}}
-  // Movement group D (movement/knockback_and_landing.hpp): Knockback Desync, Auto Jump Reset, Look TP, Auto MLG.
-  {static Module* kd=ModuleById("knockback_desync");static Module* aj=ModuleById("auto_jump_reset");static Module* lt=ModuleById("look_tp");static Module* ml=ModuleById("auto_mlg");
-   auto on=[](Module* x){return x&&x->enabled;};auto num=[](Module* x,const char* id,float d){auto v=Find(*x,id);return v?(float)v->number:d;};
-   bool wantUpdate=false,wantPackets=false,wantTick=false;
-   // Knockback Desync: packets held in lots, released on GameUpdate (turning it off releases everything)
-   {auto& s=game::KnockbackDesync();const bool e=on(kd)&&!pauseDelays;
-    if(e){s.delay=(int)std::lround(num(kd,"delay",500));s.safe=Flag(*kd,"safe_mode",false);s.chance=Flag(*kd,"chance",false);s.amount=(int)std::lround(num(kd,"chance_amount",100));wantPackets=true;wantUpdate=true;}
-    if(s.enabled!=e){s.enabled=e;if(e)s.resetPending=true;else s.releasePending=true;}}
-   // Auto Jump Reset: Delay is a range (min in number, max in text, like Auto Armor / Wind Charge)
-   {auto& s=game::AutoJumpReset();const bool e=on(aj);
-    if(e){if(auto d=Find(*aj,"delay")){s.delayLow=(float)d->number;s.delayHigh=d->kind=="range"?(float)atof(d->text.c_str()):s.delayLow.load();if(s.delayHigh<s.delayLow)s.delayHigh=s.delayLow.load();}
-     s.chance=(int)std::lround(num(aj,"chance",100));s.requireTarget=Flag(*aj,"require_target",false);s.secondHit=Flag(*aj,"second_hit_only",false);s.face=Flag(*aj,"face_knockback",false);wantPackets=true;wantUpdate=true;}
-    if(s.enabled!=e){s.enabled=e;s.resetPending=true;}}
-   // Look TP: one-shot action, runs on the next GameUpdate then turns the module off
-   {auto& s=game::LookTp();static bool was=false;const bool e=on(lt);
-    if(e)s.range=num(lt,"range",128);
-    if(e&&!was)s.request=true;was=e;if(e)wantUpdate=true;
-    if(s.done.exchange(false)&&lt&&lt->enabled){lt->enabled=false;Save(*lt);was=false;}}
-   // Auto MLG: tick on LevelTick, sequences in the screen render (action planner), aim through the rotation manager
-   {auto& s=game::AutoMlg();const bool e=on(ml);
-    if(e){auto t=Find(*ml,"trigger");s.trigger=t&&(t->text=="MinDamage"||t->text=="Min Damage")?1:0;s.minDamage=num(ml,"min_damage",6);s.water=Flag(*ml,"water_bucket",true);s.cobweb=Flag(*ml,"cobweb",true);
-     s.pickUp=Flag(*ml,"pick_up_water",false);s.pull=Flag(*ml,"pull_from_inventory",false);s.silent=Flag(*ml,"silent",true);s.aim=num(ml,"aim_speed",100);s.highlight=Flag(*ml,"highlight",true);{static Module* nf=ModuleById("no_fall");s.noFall=nf&&nf->enabled;}
-     auto col=Find(*ml,"highlight_color");const ImVec4 c=col&&col->kind=="color"&&col->text.size()==9?ParseColor(col->text):ImVec4(.3f,.75f,1.f,.3f);
-     {std::lock_guard<std::mutex> lock(s.guard);s.color[0]=c.x;s.color[1]=c.y;s.color[2]=c.z;s.color[3]=c.w;}
-     wantTick=true;wantRotations=true;
-     if(game::InstallScreenHook(WriteLog)==1){game::screenUtility=game::ActionGameUpdate;game::actionReceive=game::ActionReceive;
-      if(s.pull){game::inventoryScreen=game::InventoryFrame;game::inventoryReceive=game::InventoryReceive;}}
-     wantReceive=true;}
-    if(s.enabled!=e){s.enabled=e;s.resetPending=true;}}
-   game::Rotations().enabled[game::kRotMovementD]=on(aj)||on(ml);
-   if(on(aj)&&Flag(*aj,"face_knockback",false))wantRotations=true;
-   if(wantTick){game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;}
-   if(wantUpdate&&game::InstallFreeLookHooks(WriteLog)==1)game::combatGameUpdate=CombatGameUpdates;
-   if(wantPackets&&game::InstallEvents(WriteLog)==1&&game::InstallReceiveHooks(WriteLog)==1)game::receiveMovementD=game::MovementDReceive;}
-  // Backtrack (game_backtrack.hpp): incoming movement of the attacked entity delayed (receive hook + replay), indicator box
-  {static Module* bt=ModuleById("backtrack");auto& s=game::Backtrack();const bool on=bt&&bt->enabled&&!pauseDelays;
-   if(on){auto md=Find(*bt,"mode");s.mode=md&&md->text=="Freeze"?1:0;if(auto d=Find(*bt,"delay"))s.delay=(int)std::lround(d->number);
-    s.playersOnly=Flag(*bt,"players_only",true);s.targetRequired=Flag(*bt,"target_required",true);s.positionsOnly=Flag(*bt,"positions_only",false);
-    if(auto d=Find(*bt,"cooldown"))s.cooldown=(float)d->number;s.indicator=Flag(*bt,"real_position_indicator",true);
-    auto col=Find(*bt,"indicator_color");const ImVec4 c=col&&col->kind=="color"&&col->text.size()==9?ParseColor(col->text):ImVec4(1,.35f,.35f,.25f);
-    {std::lock_guard<std::recursive_mutex> lock(s.guard);s.color[0]=c.x;s.color[1]=c.y;s.color[2]=c.z;s.color[3]=c.w;}}
-   if(s.enabled!=on){s.enabled=on;s.resetPending=true;}   // enable / disable: records and held packets cleared (held packets released on disable)
-   if(on){if(game::InstallFreeLookHooks(WriteLog)==1)game::combatGameUpdate=CombatGameUpdates;
-    if(game::InstallSendHook(WriteLog)==1)game::sendBacktrack=game::BacktrackSend;            // edit 3 (outgoing)
-    if(game::InstallReceiveHooks(WriteLog)==1)game::receiveBacktrack=game::BacktrackReceive;}}   // edit 2 (incoming)
-  // Hitbox and Piercing (game_hitbox.hpp): entity pick hook (RVA 0x3d281b0); Teams rules filter the targets like Trigger Bot.
-  {static Module* hb=ModuleById("hitbox");static Module* pr=ModuleById("piercing");auto& s=game::Hitbox();const bool on=hb&&hb->enabled;
-   const bool pierce=pr&&pr->enabled;game::Piercing().playersOnly=pr?Flag(*pr,"players_only",true):true;game::Piercing().enabled=pierce;
-   {std::lock_guard<std::mutex> lock(s.guard);auto& k=s.cfg;k.enabled=on;
-    if(on){auto num=[&](const char* id,float d){auto st=Find(*hb,id);return st?(float)st->number:d;};
-     k.width=num("width",.4f);k.height=num("height",.4f);k.playersOnly=Flag(*hb,"players_only",true);k.projectiles=Flag(*hb,"projectiles",false);k.render=Flag(*hb,"render",false);
-     auto color=Find(*hb,"color");const ImVec4 c=color&&color->kind=="color"&&color->text.size()==9?ParseColor(color->text):ImVec4(1,1,1,1);k.color[0]=c.x;k.color[1]=c.y;k.color[2]=c.z;k.color[3]=c.w;}}
-   // The enlarged boxes are still drawn when the pick hook was refused (the game function does not look as expected:
-   // another client changed it, or the game file is modified), so say once per activation that hits will not use them.
-   {static bool told=false;if(!on&&!pierce)told=false;else if(game::InstallHitboxHook(WriteLog)==-1&&!told&&notices.size()<16){told=true;
-     notices.push_back({5,on?"Hitbox":"Piercing","Not available in this game: another client or a modified game changed the function it needs"});}}
-   {static bool told=false;if(!on)told=false;else if(s.fault&&!told&&notices.size()<16){told=true;notices.push_back({5,"Hitbox","Stopped after an error. Restart the game to use it again"});}}
-   game::PiercingPatch(pierce,WriteLog);}   // through blocks: the game's block/entity choice is bypassed while Piercing is on
-  // Criticals (game_criticals.hpp): packet send listener (crafted or edited PlayerAuthInputPackets).
-  {static Module* cr=ModuleById("criticals");auto& s=game::Criticals();const bool on=cr&&cr->enabled;
-   {std::lock_guard<std::mutex> lock(s.guard);if(s.enabled!=on){if(on)game::CriticalsActivate(s);else game::CriticalsReset(s);}
-    if(on){auto& k=s.cfg;auto st=Find(*cr,"mode");const std::string mode=st?st->text:std::string();k.mode=mode=="Jump"?3:mode=="Sprint"?2:mode=="Levitate"?1:0;
-     k.weaponsOnly=Flag(*cr,"weapons_only",false);k.targetRequired=Flag(*cr,"target_required",false);}
-    s.enabled=on;}
-   if(on&&game::InstallSendHook(WriteLog)==1)game::sendCombat=game::CombatSend;
-   if(on&&s.cfg.mode==3){if(game::InstallFreeLookHooks(WriteLog)==1)game::combatGameUpdate=CombatGameUpdates;if(game::InstallFreeCameraHooks(WriteLog)==1)game::sprintUtility=game::JumpInput;}}
-  // Reach (Combat): attack reach drawn from the range on enable, after each attack and when the range changes; block reach
-  {static Module* rm=ModuleById("reach");auto& s=game::Reach();const bool on=rm&&rm->enabled;
-   {std::lock_guard<std::mutex> lock(s.guard);float low=s.low,high=s.high;
-    if(auto r=Find(*rm,"reach")){low=(float)r->number;high=r->text.empty()?low:(float)atof(r->text.c_str());}
-    s.blockReach=Flag(*rm,"block_reach",false);if(auto d=Find(*rm,"block_reach_distance"))s.blockDistance=(float)d->number;
-    const bool changed=low!=s.low||high!=s.high;s.low=low;s.high=high;
-    if(on&&(!s.enabled||changed||s.reroll.exchange(false)))game::ReachDraw(s);
-    s.enabled=on;game::ReachData().enabled=on?1:0;}
-   if(on){game::InstallReachHook(WriteLog);game::InstallPickRangeHook(WriteLog);if(game::InstallEvents(WriteLog)==1)game::combatAttack=game::ReachAfterAttack;}}
-  // Hit Select (Combat): attack hook, skips hits while the target is immune
-  {static Module* hs=ModuleById("hit_select");auto& s=game::HitSelect();const bool on=hs&&hs->enabled;s.enabled=on;
-   if(auto d=Find(*hs,"tick_delay"))s.delay=(int)d->number;
-   if(on&&game::InstallEvents(WriteLog)==1)game::combatCancel=CombatAttackCancel;}
-  // Misplace (Combat): incoming movement packets pulled towards the player
-  {static Module* mp=ModuleById("misplace");auto& s=game::Misplace();const bool on=mp&&mp->enabled;s.enabled=on;s.playersOnly=Flag(*mp,"players_only",true);
-   if(auto o=Find(*mp,"offset_factor"))s.offset=(float)o->number;
-   if(on&&game::InstallReceiveHooks(WriteLog)==1)game::receiveCombat=game::CombatReceive;}
-  if(wantRotations)AttachRotations();   // Combat modules below this point ask for it too
-  // Air Place (game_air_place.hpp): level tick; right click is read here on the render thread.
-  {static Module* ap=ModuleById("air_place");auto& s=game::AirPlace();const bool on=ap&&ap->enabled;{std::lock_guard<std::mutex> lock(s.guard);s.enabled=on;
-    if(on){if(auto r=Find(*ap,"range"))s.range=(float)r->number;if(auto dl=Find(*ap,"delay"))s.delay=(int)dl->number;s.support=Flag(*ap,"prefer_support",true);s.preview=Flag(*ap,"preview",true);}}
-   s.rightHeld=on&&!opened&&KeysAllowed()&&(GetAsyncKeyState(VK_RBUTTON)&0x8000)!=0;if(on){game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;}}
-  // Auto Block (game_auto_block.hpp): level tick; right click is read here on the render thread.
-  {static Module* ab=ModuleById("auto_block");auto& s=game::AutoBlock();const bool on=ab&&ab->enabled;{std::lock_guard<std::mutex> lock(s.guard);s.enabled=on;
-    if(on){if(auto dl=Find(*ab,"delay"))s.delay=(int)dl->number;s.switchBack=Flag(*ab,"switch_back",true);auto bl=Find(*ab,"blocks");s.blocks=bl?SplitList(bl->text):std::vector<std::string>{};}}
-   s.rightHeld=on&&!opened&&KeysAllowed()&&(GetAsyncKeyState(VK_RBUTTON)&0x8000)!=0;if(on){game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;}}
-  // Item Physics (game_item_physics.hpp): uses the shared actor-render detour (hook #0).
-  {static Module* ip=ModuleById("item_physics");auto& s=game::Physics();const bool on=ip&&ip->enabled;{std::lock_guard<std::mutex> lock(s.guard);if(!on&&s.enabled)s.items.clear();s.enabled=on;
-    if(on){if(auto v=Find(*ip,"spin_speed"))s.spin=(float)v->number;if(auto v=Find(*ip,"settle_speed"))s.settle=(float)v->number;s.randomYaw=Flag(*ip,"random_yaw",true);s.blockItems=Flag(*ip,"block_items",true);}}
-   if(on&&game::InstallActorHooks(WriteLog)==1){game::actorPhysicsPre=game::PhysicsPre;game::actorPhysicsPost=game::PhysicsPost;}}
-  // Strafe (game_movement.hpp): SprintIntent hook plus incoming SetActorMotion.
-  {static Module* st=ModuleById("strafe");auto& s=game::Strafe();const bool on=st&&st->enabled;
-   {std::lock_guard<std::mutex> lock(s.guard);if(!on&&s.enabled)s.knocked=false;s.enabled=on;if(on){auto mode=Find(*st,"mode"),sm=Find(*st,"speed_mode");s.always=mode&&mode->text=="Always";s.fixed=sm&&sm->text=="Fixed";
-     s.stop=Flag(*st,"stop_without_input",false);if(auto a=Find(*st,"acceleration"))s.acceleration=(float)a->number;if(auto sp=Find(*st,"speed"))s.speed=(float)sp->number;if(auto kp=Find(*st,"knockback_pause"))s.pause=(int)kp->number;}}
-   if(on&&game::InstallFreeCameraHooks(WriteLog)==1){game::sprintMovement=game::MovementSprintB;game::movementReceive=game::MovementReceive;wantReceive=true;}}
-  // Luau scripts: game tick, outgoing commands and packets, incoming events (chat, packets, containers), attacks.
-  if(ScriptsAnyRunning()){using nickel::script::Bit;const ScriptEventMask want=ScriptsWantedEvents();
-   game::InstallMapHooks(WriteLog);game::scriptTick=ScriptsTick;game::utilityTick=game::UtilityTick;
-    if(game::InstallSendHook(WriteLog)==1){game::scriptSend=ScriptsSend;game::sendUtility=game::UtilitySend;}
-    if(want&(Bit(ScriptEvent::Chat)|Bit(ScriptEvent::PacketReceive)|Bit(ScriptEvent::ContainerOpen)|Bit(ScriptEvent::ContainerClose)|Bit(ScriptEvent::Teleport))){wantReceive=true;game::scriptReceive=ScriptsReceive;}
-    if(want&(Bit(ScriptEvent::Jump)|Bit(ScriptEvent::Move))){if(game::InstallFreeCameraHooks(WriteLog)==1){game::jumpPre=JumpPreAll;game::jumpPost=JumpPostAll;game::jumpCancel=ScriptsJumpCancel;game::sprintScript=ScriptsMoveGuarded;}}
-    if(ScriptsWantRotations())wantRotations=true;
-    if((want&Bit(ScriptEvent::Attack))&&game::InstallEvents(WriteLog)==1)game::scriptAttack=ScriptsAttack;}
-  if(game::Replenish().enabled)wantReceive=true;
-  if(wantReceive&&game::InstallEvents(WriteLog)==1&&game::InstallReceiveHooks(WriteLog)==1)game::receiveUtility=game::UtilityReceive;
-  const bool lit=bright&&bright->enabled;if(lit){game::InstallLightHooks(WriteLog);float intensity=100;for(auto& setting:bright->settings)if(setting.kind=="number")intensity=(float)setting.number;camera.brightness=intensity/100;
-   // Keep the last known renderer across transient option read failures during world changes.
-   static double next=0;const double now=ImGui::GetTime();if(!camera.fullBright||now>=next){
-    int mode=0;if(game::OptionValue(0x2bf,&mode)){InterlockedExchange(&camera.vibrant,mode==2?1:0);next=now+2;}
-    else next=now+.25;}}InterlockedExchange(&camera.fullBright,lit?1:0);
-  const bool timed=clock&&clock->enabled;if(timed){game::InstallTimeHook(WriteLog);camera.time=num(*clock,"time",0);}InterlockedExchange(&camera.timeChanger,timed?1:0);
-  const bool still=bob&&bob->enabled;if(still)game::InstallBobHook(WriteLog);InterlockedExchange(&camera.noBob,still?1:0);
-  const bool tinted=hurt&&hurt->enabled;if(tinted){game::InstallHurtHooks(WriteLog);auto setting=Find(*hurt,"color");const ImVec4 color=setting&&setting->kind=="color"&&setting->text.size()==9?ParseColor(setting->text):ImVec4(1,0,0,.6f);camera.hurt[0]=color.x;camera.hurt[1]=color.y;camera.hurt[2]=color.z;camera.hurt[3]=color.w;}InterlockedExchange(&camera.hurtColor,tinted?1:0);
-  static bool told[5]{};auto once=[&](int i,bool when,const char* text){if(when&&!told[i]){told[i]=true;if(WriteLog)WriteLog(text);}};
-  once(0,camera.fault!=0,"Camera modules: a fault was caught in a game hook; Zoom, Full Bright and Hurt Color are disabled until the game restarts");once(1,camera.fovSeen!=0,"Zoom: first field of view changed");once(2,camera.lightSeen!=0,"Full Bright: first light block changed");once(3,camera.timeSeen!=0,"Time Changer: first time value replaced");once(4,camera.hurtSeen!=0,"Hurt Color: first hurt colour replaced");}
+ runtime::ApplyModuleFrame(options);
  // ---- Visuals: No Particle, No Render, Optimizations (game_filter.hpp).
  // Particles defaults to Critical Hit + Sharpness.
  {static Module* particle=ModuleById("no_particle");static Module* hidden=ModuleById("no_render");static Module* lighter=ModuleById("optimizations");auto& filter=game::Filter();game::effectHidden=game::EffectHidden;game::actorVerdict=game::ActorVerdict;
@@ -2316,8 +1460,8 @@ void DrawHud(ImTextureID logo){
   static Module* jumpCircles=ModuleById("jump_circles");const bool useJumps=jumpCircles&&jumpCircles->enabled;
   static Module* airPlaceM=ModuleById("air_place");const bool useAir=airPlaceM&&airPlaceM->enabled&&Flag(*airPlaceM,"preview",true);static Module* bedBreakerM=ModuleById("bed_breaker");const bool useBed=bedBreakerM&&bedBreakerM->enabled&&Flag(*bedBreakerM,"outline",true);static Module* regenM=ModuleById("regen");const bool useRegen=regenM&&regenM->enabled&&Flag(*regenM,"outline",true);static Module* baseFinderM=ModuleById("base_finder");const bool useBase=baseFinderM&&baseFinderM->enabled;const bool useSchem=[]{auto& sc=game::Schematics();std::lock_guard<std::recursive_mutex> l(sc.guard);return !sc.list.empty();}();
   static Module* hitboxM=ModuleById("hitbox");const bool useHitbox=hitboxM&&hitboxM->enabled&&Flag(*hitboxM,"render",false);
-  static Module* backtrackM=ModuleById("backtrack");const bool useBacktrackBox=!pauseDelays&&backtrackM&&backtrackM->enabled&&Flag(*backtrackM,"real_position_indicator",true);
-  const bool useOres=activeModule(oreMap)&&localScope==nickel::trials::Scope::Solo;
+  static Module* backtrackM=ModuleById("backtrack");const bool useBacktrackBox=!options.pauseDelays&&backtrackM&&backtrackM->enabled&&Flag(*backtrackM,"real_position_indicator",true);
+  const bool useOres=ModuleEnabled(oreMap)&&options.localScope==nickel::trials::Scope::Solo;
   game::OreFrame ores;ImVec4 oreColors[10]{};
   {
    game::OreOptions opt;opt.enabled=useOres;

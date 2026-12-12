@@ -5,7 +5,7 @@
 #include "local_presence.hpp"
 #include "menu_fit.hpp"
 #include "pack_selection.hpp"
-#include "generated_catalog.hpp"
+#include "catalog/module_catalog.hpp"
 #include <filesystem>
 #include <iostream>
 

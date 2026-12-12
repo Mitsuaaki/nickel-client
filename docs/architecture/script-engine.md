@@ -9,7 +9,7 @@ and configs, an assistant that manages modules and scripts) can use modules and 
 | Layer | Files | Knows about |
 | --- | --- | --- |
 | Module data | `generated_catalog.hpp` (`Module`, `Setting`) | nothing |
-| Module registry interface | `module_registry.hpp` (`ModuleRegistry`) | module data |
+| Module registry interface | `catalog/module_registry.hpp` (`ModuleRegistry`) | module data |
 | Script host interface | `script_host.hpp` (`ScriptHost` : `ModuleRegistry`) | the registry, plus keys, notifications, log |
 | Script module rules | `script_modules.hpp` | a `ModuleRegistry`; no Lua, no Windows, no menu |
 | Event names | `script_events.hpp` | nothing |

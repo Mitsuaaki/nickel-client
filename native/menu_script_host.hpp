@@ -40,17 +40,7 @@ public:
         return found;
     }
 
-    // Pointers into `modules` are kept (ModuleById caches them), so the list only grows within the capacity reserved
-    // in InitializeMenu and is never reallocated.
-    int Add(const std::string& id) override {
-        if (modules.size() >= modules.capacity()) {
-            return -1;
-        }
-        Module fresh{};
-        fresh.id = id;
-        modules.push_back(fresh);
-        return Count() - 1;
-    }
+    int Add(const std::string& id) override { return AppendScriptModule(id); }
 
     void SaveModule(int index, const Setting* changed) override { Save(modules[index], changed); }
 

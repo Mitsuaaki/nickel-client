@@ -7,7 +7,7 @@
 // Layers and what remains: docs/architecture/script-engine.md.
 #include <string>
 
-#include "module_registry.hpp"
+#include "catalog/module_registry.hpp"
 #include "script_canvas.hpp"
 
 namespace overlay {
