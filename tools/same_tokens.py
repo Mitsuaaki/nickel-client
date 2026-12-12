@@ -21,7 +21,7 @@ change the compiled DLL (see docs/contributing/refactoring.md, then run tools/co
    /MT and /GR (they set _CPPUNWIND, _MT and _CPPRTTI), and the include folders native, vendor/imgui,
    vendor/minhook/include and the Luau VM, Compiler and Common include folders. No generated header from the build
    folder is included by these units (it only holds the resource script), so no build is needed.
-   cl.exe is found through vswhere and vcvars64.bat: the vcvars64 environment is captured once with
+   cl.exe is found in an active x64 developer prompt or through vswhere and vcvars64.bat. The latter is captured with
    cmd /c call vcvars64.bat && set, then cl runs in it with its output written to a file.
    /E is used instead of /EP: it is the same output plus #line directives, which are dropped from the comparison
    but give the source file and line of a difference.
@@ -99,6 +99,11 @@ def submodule_pointers(commit):
 
 
 def msvc_environment():
+    # A configured x64 prompt also works with toolchains that vswhere does not list.
+    if os.environ.get('VSCMD_ARG_TGT_ARCH') == 'x64':
+        cl = shutil.which('cl.exe')
+        if cl:
+            return dict(os.environ), cl
     base = os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)')
     vswhere = Path(base) / 'Microsoft Visual Studio' / 'Installer' / 'vswhere.exe'
     if not vswhere.is_file():
