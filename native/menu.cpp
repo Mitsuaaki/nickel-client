@@ -8,11 +8,14 @@
 // In-game menu (toggled with Right Shift): module list, settings panel, Home/Settings/Configs screens and the HUD.
 // Layout sizes below are in menu units (1012 x 578 at scale 1). Setting definitions come from generated_catalog.hpp.
 #include "menu.hpp"
+#include "local_trials.hpp"
+#include "pack_selection.hpp"
 #include "menu_fit.hpp"   // the menu's scale, size and place for the game window's size
 #include "crosshair_pattern.hpp"
 #include <shellapi.h>
 #include <winhttp.h>
 #include <thread>
+#include <sstream>
 #include <memory>
 #include <mutex>
 #include "lua.h"
@@ -404,7 +407,7 @@ void InitializeMenu(HMODULE module){
  // Script modules are appended later without reallocation, since pointers into `modules` are kept (ModuleById caches them).
  // InitializeMenu can run again when the renderer is recreated, so the capacity is reserved only once.
  if(modules.capacity()<modules.size()+256)modules.reserve(modules.size()+1024);
- defaults=modules;ReadPreferences();if(!keycodes.count("item_inspect")){keybinds["item_inspect"]="V";keycodes["item_inspect"]='V';}
+ if(defaults.empty())defaults=modules;ReadPreferences();if(!keycodes.count("item_inspect")){keybinds["item_inspect"]="V";keycodes["item_inspect"]='V';}
  LoadMenuSettings();ThemeLoad();{wchar_t name[128]{};GetPrivateProfileStringW(L"menu",L"current-config",L"",name,128,configPath.c_str());currentConfig=Utf8(name);}
  // Offline review (probe only): tab and module to display.
  if(OwnProbe()){char value[64]{};
@@ -488,6 +491,8 @@ void HandleKey(unsigned vk,long long lparam){
  // "Panic key": turns off every module at once.
  if(menuKeys[0].code==(int)vk){for(auto& item:modules)if(item.enabled){item.enabled=false;Save(item);}return;}
  for(auto& bound:configKeys)if(bound.second==(int)vk){LoadConfig(std::string(bound.first));return;}   // config keys take precedence over module keys
+ // Click Gui is a shortcut for the same menu, never a persistent toggle.
+ if(auto key=keycodes.find("click_gui");key!=keycodes.end()&&key->second==(int)vk&&gameWindowForKeys){ToggleMenu(gameWindowForKeys);return;}
  for(auto& item:modules){auto bound=keycodes.find(item.id);if(bound!=keycodes.end()&&bound->second==(int)vk&&item.id!="player_list"&&item.id!="zoom"&&item.id!="jetpack"){item.enabled=!item.enabled;Save(item);if(item.id!="item_inspect"&&notices.size()<16)notices.push_back({5,item.name,item.enabled?"Enabled":"Disabled"});}}   // Player List is shown while its key is held (see DrawHud)
 }
 // Mouse release is handled by the GameInput / ClipCursor detours in overlay.cpp; calling the game's own cursor
@@ -540,7 +545,7 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
  d->PushClipRect(P(15,0),P(208,40),true);Label(d,bold,18*s,P(15,13),m.name.c_str(),Rgba(255,255,255,opacity));d->PopClipRect();
  Label(d,regular,13*s,P(15,44),Fit(regular,13,m.description,267).c_str(),Rgba(130,130,142,opacity));
  const bool profile=m.id=="@profile";
- if(!profile){Toggle(d,P(216,13),s,Animate("panel"+m.id,m.enabled?1:0,io.DeltaTime),opacity);if(Hit("##panelToggle",P(216,13),ImVec2(34*s,18*s))){m.enabled=!m.enabled;Save(m);}}
+ if(!profile){Toggle(d,P(216,13),s,Animate("panel"+m.id,m.enabled?1:0,io.DeltaTime),opacity);if(Hit("##panelToggle",P(216,13),ImVec2(34*s,18*s))){if(m.id=="click_gui"){listening=(int)(&m-&modules[0]);}else{m.enabled=!m.enabled;Save(m);}}}
  const float cross=Hover(P(262,12),ImVec2(20*s,20*s))?1.f:.75f;if(!DrawGlyph(d,nicons::k_x,P(262,12),20*s,Rgba(235,235,240,cross*opacity))){d->AddLine(P(267,17),P(277,27),Rgba(235,235,240,cross*opacity),1.6f*s);d->AddLine(P(277,17),P(267,27),Rgba(235,235,240,cross*opacity),1.6f*s);}
  if(Hit("##panelClose",P(262,12),ImVec2(20*s,20*s))){if(profile)profileOpen=-1;else selected=-1;listening=-1;}
  d->AddLine(P(0,76),P(297,76),Rgba(255,255,255,.07f*opacity),1);
@@ -562,6 +567,18 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
   float w=pill(waiting?"...":bound==keybinds.end()?"None":bound->second.c_str(),Rgba(255,255,255,(waiting?.16f:.08f)*opacity),muted,48);
   if(Hit("##keybind",R(273-w,-1),ImVec2(w*s,20*s)))listening=waiting?-1:(int)(&m-&modules[0]);
   y+=33;}
+ if(!profile&&(m.id=="spoofer"||m.id=="edition_faker"||m.id=="disabler")){
+  const auto& trial=nickel::trials::Current();
+  auto hint=[&](const std::string& line){Label(d,regular,12*s,R(24,0),Fit(regular,12,line,245).c_str(),muted);y+=21;};
+  if(m.id=="disabler")hint(!m.enabled?"Off":trial.paused?"Local delays paused":"Waiting for a local world");
+  else{hint("Local simulation only. Login unchanged.");
+   if(!m.enabled)hint("Off");
+   else if(m.id=="spoofer"&&!trial.fields)hint("Select a field to simulate.");
+   else if(!trial.active)hint("Join a world or localhost to test.");
+   else{hint(trial.preview);
+    std::istringstream labels(trial.labels);std::string row;while(std::getline(labels,row))hint(row);
+    hint(trial.saved?"Profile ready for /test network":"Local preview only");}}
+  y+=8;}
  // Visibility condition (e.g. Kill Aura shows "Aim Range" only in Silent mode).
  auto shown=[&](const Setting& setting){
   if(setting.dependsOn<0||setting.dependsOn>=(int)m.settings.size())return true;const auto& other=m.settings[setting.dependsOn];int value;
@@ -753,15 +770,6 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
 namespace {
 const Setting* Find(const Module& item,const char* id){for(auto& setting:item.settings)if(setting.id==id)return &setting;return nullptr;}
 Module* ModuleById(const char* id){for(auto& item:modules)if(item.id==id)return &item;return nullptr;}
-// Modules listed in the catalogue but not available in Nickel: shown as "Soon" cards (blurred, greyed), never enabled,
-// whether from the card, a keybind or a saved config.
-// Pack Switcher is on hold (inside a world only blocks, items and tints follow a pack change; held items, interface and
-// entities keep the previous pack): "Soon" too, unless the file dev-pack-switcher sits next to the settings file.
-bool PackSwitcherHeld(){static int held=-1;if(held<0){if(configPath.empty())return true;const size_t slash=configPath.find_last_of(L"\\/");
-  held=GetFileAttributesW((configPath.substr(0,slash==std::wstring::npos?0:slash+1)+L"dev-pack-switcher").c_str())==INVALID_FILE_ATTRIBUTES?1:0;}return held==1;}
-bool SoonModule(const std::string& id){return id=="disabler"||id=="spoofer"||id=="edition_faker"||(id=="pack_switcher"&&PackSwitcherHeld());}
-void KeepSoonModulesOff(){if(PackSwitcherHeld())if(Module* m=ModuleById("pack_switcher"))if(m->enabled){m->enabled=false;Save(*m);}
- for(const char* id:{"disabler","spoofer","edition_faker"})if(Module* m=ModuleById(id))if(m->enabled){m->enabled=false;Save(*m);}}
 bool Flag(const Module& item,const char* id,bool fallback){auto setting=Find(item,id);return setting&&setting->kind=="bool"?setting->number!=0:fallback;}
 // Teams rules from the Teams module, rebuilt only when a setting changed (they were rebuilt by 5 modules every frame)
 const nickel::visual::TeamRules& TeamRulesOf(const Module* teams){static nickel::visual::TeamRules rules;static unsigned seen=0;static const Module* who=nullptr;static bool was=false;const bool on=teams&&teams->enabled;
@@ -855,7 +863,7 @@ std::string ExtraInfo(const Module& item){
  auto real=[&](const char* id,int precision,const char* suffix=""){auto setting=Find(item,id);return setting?ExtraNumber(setting->number,precision,suffix):std::string();};
  auto whole=[&](const char* id,const char* suffix=""){auto setting=Find(item,id);return setting?std::to_string((int)std::lround(setting->number))+suffix:std::string();};
  auto range=[&](const char* id,int precision){auto setting=Find(item,id);if(!setting)return std::string();const std::string low=ExtraNumber(setting->number,precision),high=ExtraNumber(atof(setting->text.c_str()),precision);return setting->kind!="range"||low==high?low:low+"-"+high;};
- static const char* modes[]={"aim_assist","auto_360","criticals","kill_aura","pvp_bot","auto_jump_reset","auto_sprint","flight","null_movement","phase","derp","disabler","chams","custom_sky"};
+ static const char* modes[]={"aim_assist","auto_360","criticals","kill_aura","pvp_bot","auto_jump_reset","auto_sprint","flight","null_movement","phase","derp","chams","custom_sky"};
  for(auto id:modes)if(item.id==id)return text("mode");
  if(item.id=="base_finder"){auto& s=game::BaseFinder();std::lock_guard<std::mutex> lock(s.guard);return std::to_string(s.analysed)+"/"+std::to_string(s.tracked);}
  if(item.id=="bed_breaker"){auto& s=game::BedBreaker();std::lock_guard<std::mutex> lock(s.guard);return s.snap.state==0?std::string():s.snap.uncover?std::string("Uncovering"):std::string("Breaking");}
@@ -882,11 +890,30 @@ static void Port70Sweep(){
     const bool on=word[0]!='-';if(Module* m=ModuleById(word.c_str()+(on?0:1))){m->enabled=on;if(WriteLog)WriteLog(("Set: "+word).c_str());}}}DeleteFileW(set.c_str());}}
  if(index<0){const std::wstring flag=NickelDataFolder()+L"\\port70-sweep";if(GetFileAttributesW(flag.c_str())==INVALID_FILE_ATTRIBUTES)return;DeleteFileW(flag.c_str());index=0;if(WriteLog)WriteLog("Sweep: start");}
  if(current){current->enabled=false;current=nullptr;}
- while(index<(int)modules.size()){Module& m=modules[index++];if(m.enabled||SoonModule(m.id)||m.id=="auto_disconnect")continue;m.enabled=true;current=&m;if(WriteLog)WriteLog(("Sweep: "+m.id).c_str());return;}
+ while(index<(int)modules.size()){Module& m=modules[index++];if(m.enabled||m.id=="auto_disconnect")continue;m.enabled=true;current=&m;if(WriteLog)WriteLog(("Sweep: "+m.id).c_str());return;}
  index=-1;if(WriteLog)WriteLog("Sweep: done");}
 void DrawHud(ImTextureID logo){
- KeepSoonModulesOff();   // before any module code runs this frame
  Port70Sweep();
+ if(static Module* gui=ModuleById("click_gui");gui&&gui->enabled){gui->enabled=false;Save(*gui);}
+ static Module* localMode=ModuleById("disabler");
+ static Module* simIds=ModuleById("spoofer");
+ static Module* simEdition=ModuleById("edition_faker");
+ auto& trial=nickel::trials::Current();
+ const bool localOn=localMode&&localMode->enabled,idsOn=simIds&&simIds->enabled,editionOn=simEdition&&simEdition->enabled;
+ if(localOn||idsOn||editionOn||trial.active){
+  game::Server endpoint{};
+  const bool known=game::ReadServer(&endpoint);
+  const auto scope=nickel::trials::ScopeOf(known,endpoint.singleplayer,endpoint.address);
+  trial.paused=nickel::trials::Pause(scope,localOn,localOn&&Flag(*localMode,"include_loopback",false));
+  const auto platform=editionOn?Find(*simEdition,"platform"):nullptr;
+  const unsigned fields=idsOn?((Flag(*simIds,"device_id",true)?1u:0u)|(Flag(*simIds,"self_signed_id",true)?2u:0u)|
+    (Flag(*simIds,"client_random_id",true)?4u:0u)|(Flag(*simIds,"device_model",true)?8u:0u)):0u;
+  static const std::wstring folder=NickelDataFolder();
+  trial.Update(scope,endpoint.port,fields,platform?platform->text:"",folder,GetTickCount64());
+ }else trial.paused=false;
+ const bool pauseLag=trial.paused;
+ const bool pauseDelays=pauseLag&&Flag(*localMode,"pause_delays",true);
+ const bool pauseTiming=pauseLag&&Flag(*localMode,"pause_timing",true);
  UpdateHudShown();ImDrawList* const worldList=ImGui::GetBackgroundDrawList();
  auto& io=ImGui::GetIO();ImDrawList* d=HudList();float stack=10;std::vector<std::string> drawn;ScriptsFrame(drawn);DrawCrosshair();lyricsLog=WriteLog;DrawSubtitles(drawn);
  // Motion Blur pixel shader: reprojection between adjacent camera frames.
@@ -945,11 +972,20 @@ void DrawHud(ImTextureID logo){
  }
  static Module* clock=ModuleById("clock");
  if(clock&&clock->enabled){
-  // "System" source only; "In-Game" would need the world time.
-  SYSTEMTIME now{};GetLocalTime(&now);auto format=Find(*clock,"format");const bool twelve=format&&format->text=="12 Hour",seconds=Flag(*clock,"show_seconds",false);int hour=now.wHour;const char* suffix="";
+  SYSTEMTIME now{};bool available=true;
+  const auto* source=Find(*clock,"source");
+  if(source&&source->text=="In-Game"){
+   auto& cameraTime=game::Camera();
+   game::Context world{};
+   const int tick=cameraTime.timeTick;
+   available=game::InstallTimeHook(WriteLog)==1&&game::Local(&world)&&tick>=0&&GetTickCount64()-cameraTime.lastClockSample.load()<3000;
+   if(available){const int secondsOfDay=nickel::menu::WorldSeconds(tick);
+    now.wHour=WORD(secondsOfDay/3600);now.wMinute=WORD(secondsOfDay/60%60);now.wSecond=WORD(secondsOfDay%60);}
+  }else GetLocalTime(&now);
+  auto format=Find(*clock,"format");const bool twelve=format&&format->text=="12 Hour",seconds=Flag(*clock,"show_seconds",false);int hour=now.wHour;const char* suffix="";
   if(twelve){suffix=hour>=12?" PM":" AM";hour%=12;if(!hour)hour=12;}char text[32]{};
   if(seconds)snprintf(text,sizeof(text),twelve?"%d:%02d:%02d%s":"%02d:%02d:%02d%s",hour,now.wMinute,now.wSecond,suffix);else snprintf(text,sizeof(text),twelve?"%d:%02d%s":"%02d:%02d%s",hour,now.wMinute,suffix);
-  textBox("clock",*clock,{std::string(text)},10,stack);   // same text box as Coordinates
+  textBox("clock",*clock,{available?std::string(text):std::string("--:--")},10,stack);   // same text box as Coordinates
  }
  static Module* coordinates=ModuleById("coordinates");static Module* speedometer=ModuleById("speedometer");
  if((coordinates&&coordinates->enabled)||(speedometer&&speedometer->enabled)){
@@ -1400,7 +1436,7 @@ void DrawHud(ImTextureID logo){
   // Timer: the tick rate is written every level tick; the previous value is restored on the tick after disabling.
   bool useTick=false;
   game::utilityLog=WriteLog;game::actionLog=WriteLog;game::faultLog=WriteLog;game::instaLog=WriteLog;game::rotationLog=WriteLog;
-  {static Module* timer=ModuleById("timer");auto& t=game::Timer();const bool on=timer&&timer->enabled;if(on){auto rate=Find(*timer,"tick_rate");t.rate=rate?(float)rate->number:20.f;}
+  {static Module* timer=ModuleById("timer");auto& t=game::Timer();const bool on=timer&&timer->enabled&&!pauseTiming;if(on){auto rate=Find(*timer,"tick_rate");t.rate=rate?(float)rate->number:20.f;}
    t.enabled=on;if(on||t.has)useTick=true;}
   // Visual Range, Spammer, Auto Disconnect (game_utility.hpp): level tick subscribers.
   {static Module* range=ModuleById("visual_range");auto& v=game::VisualRange();const bool on=range&&range->enabled;v.enabled=on;if(on){v.leave=Flag(*range,"leave_messages",true);useTick=true;}}
@@ -1473,7 +1509,7 @@ void DrawHud(ImTextureID logo){
       // one-shot module: say why it switched itself off when it placed nothing
       if(why&&notices.size()<16)notices.push_back({5,"Auto Block Reset",why==2?"No spot under you: press the key, then jump":why==3?"No blocks in your hotbar":why==4?"Interrupted before it could place":"You cannot place blocks right now"});}}}
     {static Module* pearl=ModuleById("pearl_catch");static bool pwas=false;const bool pon=pearl&&pearl->enabled;game::Rotations().enabled[game::kRotPearlCatch]=pon;
-     if(pon){std::lock_guard<std::mutex> lock(am.guard);if(!pwas){am.pearl.request=true;auto md=Find(*pearl,"aim_mode");am.pearl.upward=!md||md->text!="CurrentAim";am.pearl.silentUse=Flag(*pearl,"silent_use",false);
+     if(pon){std::lock_guard<std::mutex> lock(am.guard);if(!pwas){am.pearl.request=true;auto md=Find(*pearl,"aim_mode");am.pearl.upward=!md||md->text!="Current Aim";am.pearl.silentUse=Flag(*pearl,"silent_use",false);
        auto cd=Find(*pearl,"charge_delay");am.pearl.chargeDelay=cd?(int)cd->number:0;}am.pearl.silentAim=Flag(*pearl,"silent_aim",true);auto a=Find(*pearl,"aim_speed");am.pearl.aim=a?(float)a->number/100.f:1.f;}
      if(!pon&&pwas){am.pearlActive=false;game::ActionCancelRequest(game::kPearlCatch);}
      pwas=pon;if(pon){wantActions=true;wantRotations=true;}if(am.pearlDone.exchange(false)){const bool mine=pearl&&pearl->enabled;ended(game::kPearlCatch,"Pearl Catch","Needs an ender pearl and a wind charge in your hotbar","",mine);
@@ -1482,14 +1518,14 @@ void DrawHud(ImTextureID logo){
      if(mine){wind->enabled=false;Save(*wind);was=false;am.windAiming=false;game::ActionCancelRequest(game::kWindCharge);}}}}
 
   // Blink, Fake Lag (game_lag.hpp): hold outgoing packets and release them later.
-  {static Module* bl=ModuleById("blink");static bool was=false;auto& b=game::Blink();const bool on=bl&&bl->enabled;
+  {static Module* bl=ModuleById("blink");static bool was=false;auto& b=game::Blink();const bool on=bl&&bl->enabled&&!pauseLag;
    if(on){auto t=Find(*bl,"type");b.movementOnly=t&&t->text=="Movement Only";{auto dir=Find(*bl,"direction");b.bothWays=dir&&dir->text=="Bi-directional";}b.autoSend=Flag(*bl,"auto_send",false);auto th=Find(*bl,"send_threshold");b.threshold=th?(int)th->number:40;}
-   if(on&&!was)b.hasReal=false;if(!on&&was)game::LagRelease(1);b.enabled=on;was=on;}
-  {static Module* fl=ModuleById("fake_lag");static Module* teamsM=ModuleById("teams");static bool was=false;auto& f=game::FakeLag();const bool on=fl&&fl->enabled;
+   if(on&&!was)b.hasReal=false;b.enabled=on;if(!on&&was)game::LagRelease(1);was=on;}
+  {static Module* fl=ModuleById("fake_lag");static Module* teamsM=ModuleById("teams");static bool was=false;auto& f=game::FakeLag();const bool on=fl&&fl->enabled&&!pauseLag;
    if(on){auto md=Find(*fl,"mode");f.freezeMode=md&&md->text=="Freeze";auto mx=Find(*fl,"max_freeze");f.maxFreeze=mx?(int)mx->number:400;auto cd=Find(*fl,"cooldown");f.cooldown=cd?(int)cd->number:100;
     f.onlyTarget=Flag(*fl,"only_when_target",false);auto tr=Find(*fl,"target_range");f.range=tr?(float)tr->number:6.f;
     nickel::visual::TeamRules rules=TeamRulesOf(teamsM);rules.names.clear();f.teams=rules;}
-   if(!on&&was)game::LagRelease(0);f.enabled=on;was=on;}
+   f.enabled=on;if(!on&&was)game::LagRelease(0);was=on;}
   if(game::LagAnyActive()){static bool ready=false;if(!ready){ready=game::InstallFreeLookHooks(WriteLog)==1&&game::InstallLagHooks(WriteLog)==1;
     if(ready){game::Lag().active=game::LagAnyActive;game::lagBlinkEvent=game::BlinkEvent;game::lagFakeEvent=game::FakeLagEvent;game::lagFakePass=game::FakeLagPass;game::lagGameUpdate=game::LagGameUpdate;}}
    if(ready&&(game::Blink().bothWays||game::FakeLag().freezeMode)&&game::InstallReceiveHooks(WriteLog)==1)game::receiveLag=game::LagReceive;}   // incoming packets held too
@@ -1549,7 +1585,7 @@ void DrawHud(ImTextureID logo){
   // (game_actions.hpp, DescriptorBuild); every subscriber inside tests its own module flag.
   if(game::InstallMapHooks(WriteLog)==1)game::utilityTick=game::UtilityTick;
   game::RakNetFallback(connectionOptions[0].value,WriteLog);game::ForceRakNet(connectionOptions[1].value,WriteLog);   // Settings > Connection
-  game::InstallTransportDetection(WriteLog);game::PollTransport(WriteLog);game::screenNameLog=WriteLog;game::InstallScreenHook(WriteLog);MenuFollowScreens(gameWindowForKeys);KeepSoonModulesOff();filedialog::Pump();   // current server transport (RakNet / NetherNet), for transport-specific module code
+  game::InstallTransportDetection(WriteLog);game::PollTransport(WriteLog);game::screenNameLog=WriteLog;game::InstallScreenHook(WriteLog);MenuFollowScreens(gameWindowForKeys);filedialog::Pump();   // current server transport (RakNet / NetherNet), for transport-specific module code
   // Movement (game_movement2.hpp): No Jump Delay, High Jump (jump hook #16), Anti Immobile (tick), No Fall (send).
   {auto& m=game::Move2();static Module* nj=ModuleById("no_jump_delay");static Module* hj=ModuleById("high_jump");static Module* ai=ModuleById("anti_immobile");static Module* nf=ModuleById("no_fall");
    auto on=[](Module* x){return x&&x->enabled;};m.noJumpDelay=on(nj);m.highJump=on(hj);if(m.highJump)if(auto v=Find(*hj,"strength"))m.strength=(float)v->number;m.antiImmobile=on(ai);m.noFall=on(nf);if(m.noFall){m.fallingOnly=Flag(*nf,"falling_only",false);auto md=Find(*nf,"mode");m.noFallMode=md&&md->text=="Packet"?1:0;}
@@ -1743,7 +1779,7 @@ void DrawHud(ImTextureID logo){
   if(wantRotations||ScriptsWantRotations()||(game::AutoClicker().enabled&&game::AutoClicker().jitter))AttachRotations();
   if(wantActions&&game::InstallScreenHook(WriteLog)==1){game::screenUtility=game::ActionGameUpdate;game::actionReceive=game::ActionReceive;}
   // No Packet: subscriber of the shared packet-send hook.
-  {static Module* block=ModuleById("no_packet");auto& n=game::NoPacket();const bool on=block&&block->enabled;AcquireSRWLockExclusive(&n.lock);n.enabled=on;
+  {static Module* block=ModuleById("no_packet");auto& n=game::NoPacket();const bool on=block&&block->enabled&&!pauseTiming;AcquireSRWLockExclusive(&n.lock);n.enabled=on;
    if(on){n.filter=Flag(*block,"filter",false);n.ids.clear();if(auto list=Find(*block,"blocked_ids"))for(auto& e:SplitList(list->text)){char* end{};const long v=strtol(e.c_str(),&end,10);if(end&&!*end&&!e.empty())n.ids.push_back((int)v);}}
    ReleaseSRWLockExclusive(&n.lock);if(on&&game::InstallSendHook(WriteLog)==1)game::sendUtility=game::UtilitySend;}
   // Packet Logger, Nick Hider, Auto Sign, Insta Break (game_utility_packets.hpp).
@@ -1814,7 +1850,11 @@ void DrawHud(ImTextureID logo){
     if(game::InstallScreenHook(WriteLog)==1)game::combatScreen=CombatScreens;wantRotations=true;}}
   // Pack Switcher (game_pack_switcher.hpp, menu_packs.hpp): GameUpdate hook #30; turning it on from the menu opens the pack window.
   {static Module* ps=ModuleById("pack_switcher");static bool was=false;auto& s=game::PackSwitcher();const bool on=ps&&ps->enabled;s.log=WriteLog;
-   if(on&&game::InstallFreeLookHooks(WriteLog)==1){game::InstallPackHook(WriteLog);game::packGameUpdate=game::PackSwitcherGameUpdate;}s.enabled=on;
+   if(on&&game::InstallFreeLookHooks(WriteLog)==1){
+    if(!was&&!s.busy)s.pathTried=false;
+    game::InstallPackHook(WriteLog);game::packGameUpdate=game::PackSwitcherGameUpdate;
+   }else if(on){s.status=5;s.pathTried=true;}
+   s.enabled=on;
    if(on&&!was&&opened&&!waypointsOpen&&!mapOpen&&!hudEditing){packsReload=true;packsOpen=true;}was=on;}
   // Discord Presence (game_discord.hpp): a background thread talks to Discord; text is refreshed on GameUpdate #30.
   {static Module* dp=ModuleById("discord_presence");const bool on=dp&&dp->enabled;game::DiscordSetEnabled(on,WriteLog);
@@ -1950,7 +1990,7 @@ void DrawHud(ImTextureID logo){
    auto on=[](Module* x){return x&&x->enabled;};auto num=[](Module* x,const char* id,float d){auto v=Find(*x,id);return v?(float)v->number:d;};
    bool wantUpdate=false,wantPackets=false,wantTick=false;
    // Knockback Desync: packets held in lots, released on GameUpdate (turning it off releases everything)
-   {auto& s=game::KnockbackDesync();const bool e=on(kd);
+   {auto& s=game::KnockbackDesync();const bool e=on(kd)&&!pauseDelays;
     if(e){s.delay=(int)std::lround(num(kd,"delay",500));s.safe=Flag(*kd,"safe_mode",false);s.chance=Flag(*kd,"chance",false);s.amount=(int)std::lround(num(kd,"chance_amount",100));wantPackets=true;wantUpdate=true;}
     if(s.enabled!=e){s.enabled=e;if(e)s.resetPending=true;else s.releasePending=true;}}
    // Auto Jump Reset: Delay is a range (min in number, max in text, like Auto Armor / Wind Charge)
@@ -1980,7 +2020,7 @@ void DrawHud(ImTextureID logo){
    if(wantUpdate&&game::InstallFreeLookHooks(WriteLog)==1)game::combatGameUpdate=CombatGameUpdates;
    if(wantPackets&&game::InstallEvents(WriteLog)==1&&game::InstallReceiveHooks(WriteLog)==1)game::receiveMovementD=game::MovementDReceive;}
   // Backtrack (game_backtrack.hpp): incoming movement of the attacked entity delayed (receive hook + replay), indicator box
-  {static Module* bt=ModuleById("backtrack");auto& s=game::Backtrack();const bool on=bt&&bt->enabled;
+  {static Module* bt=ModuleById("backtrack");auto& s=game::Backtrack();const bool on=bt&&bt->enabled&&!pauseDelays;
    if(on){auto md=Find(*bt,"mode");s.mode=md&&md->text=="Freeze"?1:0;if(auto d=Find(*bt,"delay"))s.delay=(int)std::lround(d->number);
     s.playersOnly=Flag(*bt,"players_only",true);s.targetRequired=Flag(*bt,"target_required",true);s.positionsOnly=Flag(*bt,"positions_only",false);
     if(auto d=Find(*bt,"cooldown"))s.cooldown=(float)d->number;s.indicator=Flag(*bt,"real_position_indicator",true);
@@ -2208,7 +2248,7 @@ void DrawHud(ImTextureID logo){
   static Module* jumpCircles=ModuleById("jump_circles");const bool useJumps=jumpCircles&&jumpCircles->enabled;
   static Module* airPlaceM=ModuleById("air_place");const bool useAir=airPlaceM&&airPlaceM->enabled&&Flag(*airPlaceM,"preview",true);static Module* bedBreakerM=ModuleById("bed_breaker");const bool useBed=bedBreakerM&&bedBreakerM->enabled&&Flag(*bedBreakerM,"outline",true);static Module* regenM=ModuleById("regen");const bool useRegen=regenM&&regenM->enabled&&Flag(*regenM,"outline",true);static Module* baseFinderM=ModuleById("base_finder");const bool useBase=baseFinderM&&baseFinderM->enabled;const bool useSchem=[]{auto& sc=game::Schematics();std::lock_guard<std::recursive_mutex> l(sc.guard);return !sc.list.empty();}();
   static Module* hitboxM=ModuleById("hitbox");const bool useHitbox=hitboxM&&hitboxM->enabled&&Flag(*hitboxM,"render",false);
-  static Module* backtrackM=ModuleById("backtrack");const bool useBacktrackBox=backtrackM&&backtrackM->enabled&&Flag(*backtrackM,"real_position_indicator",true);
+  static Module* backtrackM=ModuleById("backtrack");const bool useBacktrackBox=!pauseDelays&&backtrackM&&backtrackM->enabled&&Flag(*backtrackM,"real_position_indicator",true);
   static Module* mlgM=ModuleById("auto_mlg");const bool useMlgBox=mlgM&&mlgM->enabled&&Flag(*mlgM,"highlight",true);static Module* pfm=ModuleById("path_finder");const bool usePf=pfm&&pfm->enabled;
   static Module* locatorM=ModuleById("player_locator");const bool useLocator=locatorM&&locatorM->enabled;   // Player Locator: far players from the server's locator bar packets
   {auto& lc=game::Locator();InterlockedExchange(&lc.enabled,useLocator?1:0);if(useLocator){if(game::InstallEvents(WriteLog)==1&&game::InstallReceiveHooks(WriteLog)==1)game::receiveUtility=game::UtilityReceive;}
@@ -2704,7 +2744,7 @@ void DrawHud(ImTextureID logo){
   const bool extras=Flag(*list,"show_extra_info",false);auto style=Find(*list,"extra_info_style");const char first=style&&!style->text.empty()?style->text[0]:'N';std::vector<std::string> banned;
   if(Flag(*list,"module_blacklist",false))if(auto words=Find(*list,"blacklisted_modules")){size_t from=0;const std::string& all=words->text;while(from<all.size()){size_t to=all.find(',',from);if(to==std::string::npos)to=all.size();if(to>from){std::string word=all.substr(from,to-from);std::transform(word.begin(),word.end(),word.begin(),[](unsigned char ch){return (char)std::tolower(ch);});banned.push_back(word);}from=to+1;}}
   static std::map<const Module*,float> target;
-  for(auto& item:modules){if(&item==list||item.name=="ClickGUI")continue;bool listed=item.enabled;
+  for(auto& item:modules){if(&item==list||item.id=="click_gui")continue;bool listed=item.enabled;
    if(listed&&!banned.empty()){std::string plain=item.name;std::transform(plain.begin(),plain.end(),plain.begin(),[](unsigned char ch){return (char)std::tolower(ch);});for(auto& word:banned)if(plain.find(word)!=std::string::npos)listed=false;}
    target[&item]=listed?1.f:0.f;if(!listed){auto found=state.find(&item);if(found==state.end())continue;if(found->second.x<.01f){state.erase(found);continue;}}
    std::string name=lowered(item.name),extra;if(extras){std::string value=ExtraInfo(item);if(!value.empty())extra+=lowered(first=='('?" ("+value+")":first=='['?" ["+value+"]":first=='-'?" - "+value:" "+value);}
@@ -3242,7 +3282,7 @@ const bool modulesTab=tab<6;const float panelTop=64.f;const std::string crumb=st
   // only the rows in view (plus 2 above and below) are built; the scroll range still counts every row
   const float viewH=(menuH-12-panelTop-20)*s,scrollY=ImGui::GetScrollY();const int firstRow=std::max(0,(int)(scrollY/(rowH*s))-2),lastRow=(int)((scrollY+viewH)/(rowH*s))+2;
   for(int n=firstRow*2;n<std::min((int)list.size(),(lastRow+1)*2);++n){
-   auto index=list[n];auto& m=modules[index];ImVec2 p(start.x+(n%2)*(colW+14)*s,start.y+(n/2)*rowH*s);ImVec2 size(colW*s,(rowH-4)*s);auto id="card"+m.id;const bool soon=SoonModule(m.id);if(soon&&selected==index)selected=-1;float hover=Animate(id,!soon&&Hover(p,size)?1:0,io.DeltaTime);const float chosen=Animate("chosen"+m.id,index==selected?1:0,io.DeltaTime,14);
+   auto index=list[n];auto& m=modules[index];ImVec2 p(start.x+(n%2)*(colW+14)*s,start.y+(n/2)*rowH*s);ImVec2 size(colW*s,(rowH-4)*s);auto id="card"+m.id;float hover=Animate(id,Hover(p,size)?1:0,io.DeltaTime);const float chosen=Animate("chosen"+m.id,index==selected?1:0,io.DeltaTime,14);
    const float lit=Animate("lit"+m.id,m.enabled?1.f:0.f,io.DeltaTime);d=ImGui::GetWindowDrawList();
    const float back=std::max(hover,chosen);if(back>.001f)d->AddRectFilled(p,ImVec2(p.x+size.x,p.y+size.y),Rgba(20,20,27,back*opacity),0);
    if(n/2<rows-1&&back<.5f)d->AddLine(ImVec2(p.x+12*s,p.y+(rowH-2)*s),ImVec2(p.x+size.x-12*s,p.y+(rowH-2)*s),Rgba(26,26,33,(1-back)*opacity),1*s);
@@ -3254,19 +3294,9 @@ const bool modulesTab=tab<6;const float panelTop=64.f;const std::string crumb=st
    d->PushClipRect(ImVec2(p.x+56*s,p.y),ImVec2(p.x+right*s,p.y+size.y),true);const bool described=interfaceOptions[1].value;   // "Module descriptions" option
    Label(d,semibold,14.5f*s,ImVec2(p.x+56*s,p.y+(described?10:19)*s),m.name.c_str(),Rgba(255,255,255,opacity));if(described)Label(d,regular,12*s,ImVec2(p.x+56*s,p.y+30*s),Fit(regular,12,m.description,right-56-8).c_str(),Rgba(148,148,160,opacity));d->PopClipRect();
    if(bound!=keybinds.end()){const float w=std::max(22.f,TextWidth(semibold,11,bound->second.c_str())+12);d->AddRectFilled(ImVec2(p.x+(colW-58-w)*s,p.y+17*s),ImVec2(p.x+(colW-58)*s,p.y+39*s),Rgba(35,35,44,opacity),0);Label(d,semibold,11*s,ImVec2(p.x+(colW-58-w+(w-TextWidth(semibold,11,bound->second.c_str()))/2)*s,p.y+22*s),bound->second.c_str(),Rgba(170,170,180,opacity));}
-   if(!soon&&Hit(id.c_str(),p,ImVec2((colW-55)*s,(rowH-4)*s))){selected=selected==index?-1:index;listening=-1;}
-   auto toggleId="toggle"+m.id;ImVec2 t(p.x+(colW-46)*s,p.y+19*s);Toggle(d,t,s,Animate(toggleId,m.enabled?1:0,io.DeltaTime),opacity);if(!soon&&Hit(toggleId.c_str(),ImVec2(t.x-4*s,t.y-8*s),ImVec2(42*s,34*s))){m.enabled=!m.enabled;Save(m);}
-   if(soon){   // "Soon": the card is covered and redrawn greyed and blurred (each text drawn 9 times around its place at low
-    // opacity), with a pill in the theme accent; the game frame blur is too strong at this size and would erase it
-    const ImVec2 hi(p.x+size.x,p.y+size.y);d->AddRectFilled(p,ImVec2(hi.x,hi.y-2*s),Rgba(15,15,20,opacity),0);
-    d->AddRectFilled(ImVec2(p.x+11*s,p.y+11*s),ImVec2(p.x+45*s,p.y+45*s),Rgba(23,23,29,.7f*opacity),0);
-    const bool described=interfaceOptions[1].value;const std::string desc=Fit(regular,12,m.description,colW-56-8-56);
-    for(int gx=-1;gx<=1;++gx)for(int gy=-1;gy<=1;++gy){const float ox=gx*1.6f*s,oy=gy*1.6f*s;
-     DrawGlyph(d,nicons::ModuleIconOf(m.id.c_str()),ImVec2(p.x+19*s+ox,p.y+19*s+oy),18*s,Rgba(148,148,160,.07f*opacity));
-     Label(d,semibold,14.5f*s,ImVec2(p.x+56*s+ox,p.y+(described?10:19)*s+oy),m.name.c_str(),Rgba(170,170,182,.13f*opacity));
-     if(described)Label(d,regular,12*s,ImVec2(p.x+56*s+ox,p.y+30*s+oy),desc.c_str(),Rgba(148,148,160,.08f*opacity));}
-    const char* tag="SOON";const float w=TextWidth(semibold,11.5f,tag)+18,h=22,x=p.x+(size.x-w*s)/2,y=p.y+(size.y-h*s)/2;
-    d->AddRectFilled(ImVec2(x,y),ImVec2(x+w*s,y+h*s),Acc(opacity),0);Label(d,semibold,11.5f*s,ImVec2(x+9*s,y+4.5f*s),tag,Rgba(255,255,255,opacity));}
+   if(Hit(id.c_str(),p,ImVec2((colW-55)*s,(rowH-4)*s))){selected=selected==index?-1:index;listening=-1;}
+   auto toggleId="toggle"+m.id;ImVec2 t(p.x+(colW-46)*s,p.y+19*s);Toggle(d,t,s,Animate(toggleId,m.enabled?1:0,io.DeltaTime),opacity);if(Hit(toggleId.c_str(),ImVec2(t.x-4*s,t.y-8*s),ImVec2(42*s,34*s))){if(m.id=="click_gui"){selected=index;listening=index;}else{m.enabled=!m.enabled;Save(m);}}
+
   }
   ImGui::SetCursorPosY(rows*rowH*s+6*s);ImGui::Dummy(ImVec2(1,1));const float listScroll=ImGui::GetScrollY(),listLimit=ImGui::GetScrollMaxY();FadeEdges(s,opacity);ImGui::EndChild();
   // scrollbar to the right of the list, only when it overflows (theme accent colour)

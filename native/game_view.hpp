@@ -15,9 +15,11 @@
 // 1.26.70: Time Changer's function is the overworld's (Dimension vtable +0xf8); one Dimension class has its own copy there.
 #pragma once
 #include "game_hand.hpp"
+#include <atomic>
 
 namespace game {
 struct ViewShared{
+ std::atomic<ULONGLONG> lastClockSample{0};
  volatile long zoom=0,zoomAnimation=1,fullBright=0,vibrant=0,timeChanger=0,noBob=0,hurtColor=0,fault=0,fovSeen=0,lightSeen=0,timeSeen=0,hurtSeen=0;
  float zoomAmount=.5f,brightness=1,time=0,hurt[4]{1,0,0,.6f},lastFov=0;volatile long timeTick=-1;   // last field of view and tick seen (Debug Overlay)
 };
@@ -45,7 +47,7 @@ inline bool (*effectHidden)(void*)=nullptr;   // game_filter.hpp filter (No Part
 inline uint64_t VisionDetour(void* a,void* b,void* c,void* d){if(effectHidden&&effectHidden(b))return 0;if(!Camera().fault)VisionGuarded(b);return visionOriginal(a,b,c,d);}
 
 using TimeFunction=float(*)(void*,int,float);inline TimeFunction timeOriginal=nullptr;
-inline float TimeDetour(void* self,int time,float alpha){const float value=timeOriginal(self,time,alpha);auto& shared=Camera();InterlockedExchange(&shared.timeTick,time);if(!shared.timeChanger)return value;InterlockedExchange(&shared.timeSeen,1);return shared.time;}
+inline float TimeDetour(void* self,int time,float alpha){const float value=timeOriginal(self,time,alpha);auto& shared=Camera();InterlockedExchange(&shared.timeTick,time);shared.lastClockSample=GetTickCount64();if(!shared.timeChanger)return value;InterlockedExchange(&shared.timeSeen,1);return shared.time;}
 using BobFunction=void(*)(void*,void*,void*);inline BobFunction bobOriginal=nullptr;
 inline void BobDetour(void* a,void* b,void* c){if(Camera().noBob)return;bobOriginal(a,b,c);}
 using AddFunction=bool(*)(void*,void*,void*,bool);inline AddFunction addOriginal=nullptr;

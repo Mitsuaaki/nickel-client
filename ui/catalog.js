@@ -9678,34 +9678,29 @@ window.NICKEL_CATALOG = {
   {
    "id": "disabler",
    "name": "Disabler",
-   "description": "Bypasses server anticheats",
+   "description": "Pauses Blink and Fake Lag in local worlds",
    "category": "Utility",
    "settings": [
     {
-     "id": "mode",
-     "name": "Mode",
-     "description": "Which server to use the disabler for, or Local World to stop rubberbanding in your own worlds",
-     "kind": "enum",
+     "id": "include_loopback",
+     "name": "Local Server",
+     "description": "Also apply to a server on this PC",
+     "kind": "bool",
      "minimum": 0,
      "maximum": 1,
-     "step": 0.01,
+     "step": 1,
      "number": 0,
-     "text": "Lifeboat",
-     "options": [
-      "Lifeboat",
-      "Lumine",
-      "Local World",
-      "Hive"
-     ],
+     "text": "",
+     "options": [],
      "unit": "",
      "dependsOn": -1,
      "dependsEqual": true,
      "dependsValue": 0
     },
     {
-     "id": "reach",
-     "name": "Reach",
-     "description": "Spoofs your position on long range hits",
+     "id": "pause_delays",
+     "name": "Other Delays",
+     "description": "Also pause Backtrack and Knockback Desync",
      "kind": "bool",
      "minimum": 0,
      "maximum": 1,
@@ -9714,14 +9709,14 @@ window.NICKEL_CATALOG = {
      "text": "",
      "options": [],
      "unit": "",
-     "dependsOn": 0,
+     "dependsOn": -1,
      "dependsEqual": true,
-     "dependsValue": 1
+     "dependsValue": 0
     },
     {
-     "id": "movement",
-     "name": "Movement",
-     "description": "Sends a fake block use every tick",
+     "id": "pause_timing",
+     "name": "Timing and Filters",
+     "description": "Also pause Timer and No Packet",
      "kind": "bool",
      "minimum": 0,
      "maximum": 1,
@@ -9730,9 +9725,9 @@ window.NICKEL_CATALOG = {
      "text": "",
      "options": [],
      "unit": "",
-     "dependsOn": 0,
+     "dependsOn": -1,
      "dependsEqual": true,
-     "dependsValue": 1
+     "dependsValue": 0
     }
    ]
   },
@@ -9875,7 +9870,7 @@ window.NICKEL_CATALOG = {
      "name": "Height",
      "description": "How many layers to break above or below you",
      "kind": "number",
-     "minimum": 4294967286,
+     "minimum": -10,
      "maximum": 10,
      "step": 1,
      "number": 1,
@@ -10800,13 +10795,13 @@ window.NICKEL_CATALOG = {
   {
    "id": "spoofer",
    "name": "Spoofer",
-   "description": "Randomizes your login IDs",
+   "description": "Simulates IDs for local tests only",
    "category": "Utility",
    "settings": [
     {
      "id": "device_id",
      "name": "Device ID",
-     "description": "Randomize the device ID sent on login",
+     "description": "Simulate a device ID in the local profile",
      "kind": "bool",
      "minimum": 0,
      "maximum": 1,
@@ -10822,7 +10817,7 @@ window.NICKEL_CATALOG = {
     {
      "id": "self_signed_id",
      "name": "Self Signed ID",
-     "description": "Randomize the self-signed ID sent on login",
+     "description": "Simulate a self-signed ID in the local profile",
      "kind": "bool",
      "minimum": 0,
      "maximum": 1,
@@ -10838,7 +10833,7 @@ window.NICKEL_CATALOG = {
     {
      "id": "client_random_id",
      "name": "Client Random ID",
-     "description": "Randomize the client random ID sent on login",
+     "description": "Simulate a client random ID in the local profile",
      "kind": "bool",
      "minimum": 0,
      "maximum": 1,
@@ -10854,7 +10849,7 @@ window.NICKEL_CATALOG = {
     {
      "id": "device_model",
      "name": "Device Model",
-     "description": "Send a random Windows device model on login",
+     "description": "Generate a model for the local profile",
      "kind": "bool",
      "minimum": 0,
      "maximum": 1,
@@ -10872,13 +10867,13 @@ window.NICKEL_CATALOG = {
   {
    "id": "edition_faker",
    "name": "Edition Faker",
-   "description": "Spoofs your device edition on servers",
+   "description": "Simulates a platform for local tests only",
    "category": "Utility",
    "settings": [
     {
      "id": "platform",
      "name": "Platform",
-     "description": "Which device to pretend to be on when joining servers",
+     "description": "Platform in the local test profile",
      "kind": "enum",
      "minimum": 0,
      "maximum": 1,
@@ -15431,10 +15426,10 @@ window.NICKEL_CATALOG = {
      "name": "Age Overlay Offset",
      "description": "",
      "kind": "number",
-     "minimum": 4294967232,
+     "minimum": -64,
      "maximum": 64,
      "step": 1,
-     "number": 4294967295,
+     "number": -1,
      "text": "",
      "options": [],
      "unit": " blocks",
@@ -16418,7 +16413,7 @@ window.NICKEL_CATALOG = {
      "name": "Offset",
      "description": "Shift the lyrics earlier or later in milliseconds",
      "kind": "number",
-     "minimum": 4294964296,
+     "minimum": -3000,
      "maximum": 3000,
      "step": 50,
      "number": 0,

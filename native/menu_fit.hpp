@@ -25,6 +25,9 @@
 
 namespace nickel::menu {
 
+// One day is 24,000 ticks. Tick zero is 06:00.
+constexpr int WorldSeconds(int tick) { return ((tick % 24000 + 6000) % 24000) * 86400 / 24000; }
+
 constexpr float kDefaultW = 1012, kDefaultH = 578;   // units (pixels at scale 1)
 constexpr float kMinW = 820, kMinH = 430, kMaxW = 1600, kMaxH = 1000;
 constexpr float kPanelGap = 19, kPanelW = 297;       // a side panel right of the menu
