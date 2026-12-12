@@ -24,6 +24,7 @@
 #include "game_rotation.hpp"
 #include "game_hand.hpp"
 #include "game_inventory.hpp"
+#include "afk_input.hpp"
 #include <cctype>
 #include <mutex>
 #include <set>
@@ -38,8 +39,15 @@ struct PlayerShared{std::mutex guard;bool fastUse=false,respawn=false,fastEat=fa
  bool deathSeen=false,sent=false;int64_t deathAt=0,sentAt=0;int64_t afkAt=0;bool afkSense=false;int toolPrevious=-1;bool toolChosen=false;bool wasTool=false,wasAfk=false,wasRespawn=false;};
 inline PlayerShared& Players(){static auto* s=new PlayerShared;return *s;}
 inline bool PbGameFocused(){DWORD pid=0;const HWND w=GetForegroundWindow();if(!w)return false;GetWindowThreadProcessId(w,&pid);return pid==GetCurrentProcessId();}
-// Anti AFK: milliseconds without keyboard or mouse input; the game in the background is always idle.
-inline double AfkIdleMs(){LASTINPUTINFO li{sizeof(li)};if(!PbGameFocused()||!GetLastInputInfo(&li))return 1e300;return (double)(DWORD)(GetTickCount()-li.dwTime);}
+// A stationary held button (e.g. mining) does not keep advancing the last input time.
+inline bool AfkIdle(double delayMs){
+ if(!PbGameFocused())return true;
+ LASTINPUTINFO li{sizeof(li)};
+ const bool sampled=GetLastInputInfo(&li)!=0;
+ const bool held=((GetAsyncKeyState(VK_LBUTTON)|GetAsyncKeyState(VK_RBUTTON)|GetAsyncKeyState(VK_MBUTTON)|
+                   GetAsyncKeyState(VK_SHIFT)|GetAsyncKeyState(VK_CONTROL)|GetAsyncKeyState(VK_SPACE))&0x8000)!=0;
+ return AfkInputIdle(sampled,GetTickCount(),li.dwTime,delayMs,held);
+}
 
 // ---- Fast Use
 using UseDelayFunction=uint64_t*(*)(void*,uint64_t*);inline UseDelayFunction useDelayOriginal=nullptr;
@@ -92,7 +100,7 @@ inline void PlayerTickWork(){auto& s=Players();std::lock_guard<std::mutex> l(s.g
    if(f&&reinterpret_cast<bool(*)(uint64_t)>(f)(item)){int32_t* left=(int32_t*)(comp+8);int32_t v{};if(Read((uintptr_t)left,&v)){if(v>=s.eatSpeed)*left=v-s.eatSpeed;else if(v>=1)*left=v-1;}}}}
  // Anti AFK
  if(s.afk!=s.wasAfk){s.afkAt=ActionNs();s.afkSense=false;s.wasAfk=s.afk;}
- if(s.afk&&ActionMs(s.afkAt)>s.afkDelay*1000.0&&AfkIdleMs()>s.afkDelay*1000.0){s.afkAt=ActionNs();if(s.afkSwing)ActionSwing(c,c.actor,4);if(s.afkJump)JumpRequest(c.actor);
+ if(s.afk&&ActionMs(s.afkAt)>s.afkDelay*1000.0&&AfkIdle(s.afkDelay*1000.0)){s.afkAt=ActionNs();if(s.afkSwing)ActionSwing(c,c.actor,4);if(s.afkJump)JumpRequest(c.actor);
   if(s.afkRotate){RotRequest r;r.module=kRotAntiAfk;r.yaw=s.afkSense?25.f:-25.f;r.pitch=0;r.relative=true;r.mode=0;r.priority=0;RotSubmit(std::move(r));s.afkSense=!s.afkSense;}}
  // Auto Tool: switch back once the player stops breaking
  if(s.wasTool&&!s.tool){AutoToolStop(s,&c);}s.wasTool=s.tool;
