@@ -2,6 +2,7 @@
 // In-process DXGI/ImGui renderer: hooks the game's swap chain, draws the Nickel menu and HUD, and routes input.
 #include <Windows.h>
 #include <d3d11.h>
+#include "suggestion_rules.hpp"
 #include <d3d12.h>
 #include <dxgi1_4.h>
 #include <wincodec.h>
@@ -75,6 +76,16 @@ void DecodeLogo(){
 struct InputMessage{HWND hwnd;UINT message;WPARAM wparam;LPARAM lparam;};std::mutex inputQueueMutex;std::vector<InputMessage> inputQueue;
 bool InputForMenu(UINT message){return (message>=WM_MOUSEFIRST&&message<=WM_MOUSELAST)||(message>=WM_KEYFIRST&&message<=WM_KEYLAST)||message==WM_MOUSELEAVE||message==WM_SETFOCUS||message==WM_KILLFOCUS||message==WM_INPUTLANGCHANGE;}
 LRESULT CALLBACK WindowProc(HWND hwnd,UINT message,WPARAM wparam,LPARAM lparam){
+ auto& input=nickel::practice::Input();
+ if(input.window){
+  if(message==WM_KILLFOCUS||message==WM_DESTROY)input.Reset();
+  if(message==WM_INPUT&&GET_RAWINPUT_CODE_WPARAM(wparam)==RIM_INPUT&&!overlay::MenuIsOpen()&&overlay::Playing()){
+   RAWINPUT data{};UINT size=sizeof(data);
+   if(GetRawInputData((HRAWINPUT)lparam,RID_INPUT,&data,&size,sizeof(RAWINPUTHEADER))==sizeof(data)
+     &&data.header.dwType==RIM_TYPEMOUSE&&(data.data.mouse.usButtonFlags&15))
+    input.Feed(data.data.mouse.usButtonFlags,GetTickCount64());
+  }
+ }
  const bool menuKey=(message==WM_KEYDOWN||message==WM_SYSKEYDOWN)&&!(lparam&(1LL<<30))&&overlay::MenuKeyMatches(wparam,lparam);
  if(menuKey&&!overlay::RecordingKey()&&overlay::CanToggleNow()){toggleRequested.store(true);return 0;}
  if(message==WM_KILLFOCUS||message==WM_DESTROY)closeRequested.store(true);
@@ -414,7 +425,11 @@ void FilterMouse(void* self,GameInputMouse* state){
  std::lock_guard<std::mutex> lock(inputMutex);const bool known=inputStreams.count(device)!=0;auto& stream=inputStreams[device];
  if(!known&&inputStreams.size()<=6)Log(("GameInput: mouse stream "+std::to_string(inputStreams.size())+(device?" (device)":" (no device)")).c_str());
  int64_t raw[4]={state->positionX,state->positionY,state->wheelX,state->wheelY};
- if(overlay::MenuIsOpen()){if(!stream.frozen){stream.frozen=true;for(int i=0;i<4;++i)stream.held[i]=raw[i]-stream.offset[i];}for(int i=0;i<4;++i)stream.offset[i]=raw[i]-stream.held[i];state->buttons=0;}else{stream.frozen=false;state->buttons=overlay::SyntheticButtons(state->buttons);if(!overlay::Playing())for(int i=0;i<4;++i)stream.offset[i]=0;}   // a game screen with a cursor reads absolute positions: no offset left from the menu
+ if(overlay::MenuIsOpen()){if(!stream.frozen){stream.frozen=true;for(int i=0;i<4;++i)stream.held[i]=raw[i]-stream.offset[i];}for(int i=0;i<4;++i)stream.offset[i]=raw[i]-stream.held[i];state->buttons=0;}else{stream.frozen=false;
+  auto& input=nickel::practice::Input();
+  if(input.window&&overlay::Playing()&&GetForegroundWindow()==GetAncestor(gameWindow,GA_ROOT))
+   state->buttons=input.Sample(state->buttons,GetTickCount64());
+  state->buttons=overlay::SyntheticButtons(state->buttons);if(!overlay::Playing())for(int i=0;i<4;++i)stream.offset[i]=0;}   // a game screen with a cursor reads absolute positions: no offset left from the menu
  state->positionX=raw[0]-stream.offset[0];state->positionY=raw[1]-stream.offset[1];state->wheelX=raw[2]-stream.offset[2];state->wheelY=raw[3]-stream.offset[3];
 }
 #define NICKEL_INPUT_SLOT(n) \

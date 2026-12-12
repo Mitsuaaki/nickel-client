@@ -1,5 +1,8 @@
 // Check the local-only profile handoff and pack selection in a temporary directory.
 #include "local_trials.hpp"
+#include "suggestion_rules.hpp"
+#include "ore_reference.hpp"
+#include "local_presence.hpp"
 #include "menu_fit.hpp"
 #include "pack_selection.hpp"
 #include "generated_catalog.hpp"
@@ -10,6 +13,63 @@
 
 int main(int argc, char** argv) {
     namespace fs=std::filesystem;
+    using namespace nickel::practice;
+    CHECK(BowExtra(0,100,3)==0 && BowExtra(19,100,8)==1 && BowExtra(20,100,10)==0);
+    CHECK(BowExtra(5,2,10)==1 && BowExtra(4,100,3)==2 && BowExtra(6,0,4)==0);
+    CHECK(Equip(false,false,0,1) && !Equip(true,false,0,1));
+    CHECK(!Equip(false,false,-1,1) && !Equip(false,false,1,0) && !Equip(false,true,1,1));
+
+    Dwell target;
+    CHECK(!target.Ready(1,100,250) && !target.Ready(2,340,250));
+    CHECK(!target.Ready(2,589,250) && target.Ready(2,590,250));
+    CHECK(!target.Ready(0,600,0) && !target.Ready(2,610,250) && target.Ready(2,610,0));
+    CHECK(Turn(40,0,120,.1f)==0 && Turn(40,.5f,120,.1f)<=9.f);
+    CHECK(Turn(-10,.5f,120,.016f)<0 && Turn(-10,.5f,120,.016f)>-10.f);
+    CHECK(Turn(5,1,40,.016f)>Turn(5,1,400,.016f));
+    float error=90.f;
+    for(int i=0;i<120;i++){error-=Turn(error,.5f,120,1.f/60.f);CHECK(error>=0);}
+    CHECK(error<.01f);
+
+    MouseBuffer input;
+    input.Configure(30);
+    input.Feed(1,100);input.Feed(2,105);
+    CHECK(input.Sample(0,109)==1 && input.Sample(0,109)==0);
+    input.Feed(4,200);CHECK(input.Sample(2,201)==2);input.Feed(8,202);
+    CHECK(input.Sample(0,203)==0);
+    input.Feed(15,300);CHECK(input.Sample(4,301)==7 && input.Sample(4,302)==4);
+    input.Feed(3,400);CHECK(input.Sample(0,431)==0);
+    input.Feed(3,500);input.Reset();CHECK(input.Sample(0,501)==0);
+    input.Configure(0);input.Feed(3,600);CHECK(input.Sample(0,601)==0 && input.Sample(3,602)==3);
+
+    using namespace nickel::ores;
+    CHECK(Kind("minecraft:deepslate_diamond_ore")==0 && Kind("diamond_block")==-1);
+    CHECK(Kind("lit_deepslate_redstone_ore")==7 && Kind("ancient_debris")==8);
+    CHECK(Kind("nether_gold_ore")==2 && Kind("quartz_ore")==9 && Kind("stone")==-1);
+    Reference ref;
+    Key ore{1234,0,{-10,-60,14}};
+    CHECK(ref.Observe(ore,0,true,true)==0 && ref.entries.size()==1);
+    CHECK(ref.Observe(ore,-1,false,true)==-1 && ref.Observe(ore,-1,false,false)==0);
+    CHECK(ref.Observe({1234,1,{-10,-60,14}},-1,false,false)==-1);
+    CHECK(ref.Observe({1235,0,{-10,-60,14}},-1,false,false)==-1);
+    CHECK(ref.Observe(ore,0,false,true,true)==0 && ref.Observe(ore,1,false,true,true)==-1);
+    CHECK(ref.Observe(ore,-1,false,false,true)==0);
+    CHECK(ref.Observe({9999,0,{-10,-60,14}},0,false,true,true)==-1);
+    CHECK(ref.Observe(ore,-1,true,false)==-1 && ref.entries.empty());
+    CHECK(Distance2({-1,-1,0},{2,3,0})==25 && Distance2({30000000,0,0},{-30000000,0,0})>24*24);
+
+    const std::string alias="qa-"+std::to_string(GetCurrentProcessId());
+    CHECK(Marker(0,alias).empty() && Marker(29152,"").empty());
+    {
+        Presence owner;
+        owner.Share(29152,alias,false);CHECK(!Presence::Visible(29152,alias));
+        owner.Share(29152,alias,true);CHECK(Presence::Visible(29152,alias));
+        CHECK(!Presence::Visible(29153,alias) && !Presence::Visible(29152,"different"));
+        owner.Share(29153,alias,true);CHECK(!Presence::Visible(29152,alias));
+        owner.Share(29153,alias,false);CHECK(!Presence::Visible(29153,alias));
+        owner.Share(29152,alias,true);
+    }
+    CHECK(!Presence::Visible(29152,alias));
+
     using namespace nickel::trials;
     using namespace nickel::packs;
     CHECK(nickel::menu::WorldSeconds(0)==21600 && nickel::menu::WorldSeconds(18000)==0 && nickel::menu::WorldSeconds(30000)==43200);

@@ -1,0 +1,85 @@
+// Input and practice rules shared by the game callbacks and offline checks.
+#pragma once
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <mutex>
+
+namespace nickel::practice {
+inline int BowExtra(int duration,int remaining,int speed) {
+    if(duration<=0 || duration>=20 || remaining<=1 || speed<=1) return 0;
+    int extra=speed-1;
+    if(extra>20-duration) extra=20-duration;
+    return extra>=remaining ? remaining-1 : extra;
+}
+
+inline bool Equip(bool equipped,bool busy,int slot,int count) {
+    return !equipped && !busy && slot>=0 && count>0;
+}
+
+inline float Turn(float error,float speed,float responseMs,float dt) {
+    if(!(dt>0 && speed>0 && responseMs>0)) return 0;
+    if(dt>.05f) dt=.05f;
+    const float step=error*(1.f-std::exp(-1000.f*dt/responseMs));
+    const float limit=360.f*speed*dt;
+    return std::fabs(step)>limit?std::copysign(limit,step):step;
+}
+
+// Only consecutive time on a single target counts toward a placement.
+struct Dwell {
+    uint64_t id=0,since=0;
+    bool Ready(uint64_t next,uint64_t now,unsigned delay) {
+        if(id!=next){id=next;since=now;}
+        return id!=0&&now-since>=delay;
+    }
+};
+
+// Recover a complete press/release pair only if GameInput missed the press.
+// One pending pulse per button. Motion, held buttons and wheel are never queued.
+struct Button {
+    bool down=false,seen=false,held=false,pending=false;
+    uint64_t pressed=0,lastSample=0;
+    void Edge(bool push,uint64_t now,unsigned window) {
+        if(push==down)return;
+        down=push;
+        if(push) {
+            pressed=now;
+            seen=held || (lastSample && now-lastSample<=window);
+            pending=false;
+        } else pending=!seen && now-pressed<=window;
+    }
+    bool Read(bool physical,uint64_t now,unsigned window) {
+        held=physical;
+        if(physical){seen=true;pending=false;lastSample=now;return true;}
+        if(!pending)return false;
+        pending=false;
+        return now-pressed<=window;
+    }
+};
+
+struct MouseBuffer {
+    std::mutex guard;
+    std::atomic<unsigned> window{0};
+    Button buttons[2];
+    void Reset() {
+        std::lock_guard<std::mutex> lock(guard);
+        for(auto& b:buttons)b={};
+    }
+    void Configure(unsigned ms) {
+        if(window.exchange(ms)!=ms)Reset();
+    }
+    void Feed(unsigned edges,uint64_t now) {
+        std::lock_guard<std::mutex> lock(guard);
+        const unsigned ms=window.load();
+        if(!ms)return;
+        for(int i=0;i<4;i++)if(edges&(1u<<i))buttons[i/2].Edge((i&1)==0,now,ms);
+    }
+    unsigned Sample(unsigned raw,uint64_t now) {
+        std::lock_guard<std::mutex> lock(guard);
+        const unsigned ms=window.load();
+        if(ms)for(int i=0;i<2;i++)if(buttons[i].Read((raw&(1u<<i))!=0,now,ms))raw|=1u<<i;
+        return raw;
+    }
+};
+inline MouseBuffer& Input(){static auto* buffer=new MouseBuffer;return *buffer;}
+}

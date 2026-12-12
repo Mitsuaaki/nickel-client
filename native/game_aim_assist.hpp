@@ -20,6 +20,7 @@
 // 1.26.70: timer chain client+0x1e0 -> +0xf8 (+0x1d0 / +0xe8 before), GuiData client+0x678 (+0x668), clip slot +0x1a0
 // (+0x198), sensitivity layer options+0xc88 (+0xc78); input mode 5 (gamepad and mouse) is new, 1 and 3 are unchanged.
 #pragma once
+#include "game_practice.hpp"
 #include "game_combat.hpp"
 #include "game_free_look.hpp"
 #include "game_view.hpp"
@@ -30,6 +31,7 @@
 namespace game {
 constexpr int kRotAimAssist=13;
 struct AimAssistConfig{int mode=0;float fov=40;bool distanceRange=true;float distance=6;int targetMode=0;bool increasedFov=false;int sortBy=0;
+ float responseMs=120,height=.7f;
  int hSpeed=50,vSpeed=50;float smoothing=0.1f;bool multiPoint=false;int mpH=100,mpV=100,predict=0;
  bool stopAtHitbox=false,holdClick=true,playersOnly=true,vertical=false,weaponsOnly=false,throughWalls=true,silent=false;};
 // Per-module state: locked target, last target, smoothed velocity and the sensitivity remainder.
@@ -63,7 +65,7 @@ inline bool AimPoint(const AimAssistConfig& k,const AimView& v,uintptr_t target,
  const float minX=b[0]+ox,minY=b[1]+oy,minZ=b[2]+oz,maxX=ox+b[3],maxY=oy+b[4],maxZ=oz+b[5];
  h=std::min(1.0f,std::max(0.0f,h));w=std::min(1.0f,std::max(0.0f,w));
  const float cx=std::min(maxX,std::max(minX,v.eye[0])),cy=std::min(maxY,std::max(minY,v.eye[1])),cz=std::min(maxZ,std::max(minZ,v.eye[2]));
- out[0]=(minX+maxX)*0.5f*(1.0f-h)+cx*h;out[1]=((maxY-minY)*0.9f+minY)*(1.0f-w)+cy*w;out[2]=(minZ+maxZ)*0.5f*(1.0f-h)+cz*h;return true;}
+ out[0]=(minX+maxX)*0.5f*(1.0f-h)+cx*h;out[1]=((maxY-minY)*(k.mode==3?k.height:.9f)+minY)*(1.0f-w)+cy*w;out[2]=(minZ+maxZ)*0.5f*(1.0f-h)+cz*h;return true;}
 inline void AimAngles(const AimView& v,const float* p,float* yaw,float* pitch){const float dx=p[0]-v.eye[0],dy=p[1]-v.eye[1],dz=p[2]-v.eye[2];
  *pitch=atan2f(dy,hypotf(dx,dz))*-57.295780181884766f;*yaw=atan2f(-dx,dz)*57.295780181884766f;}
 // Line of sight from the player position to the point (BlockSource::clip, region->vtable[0x198]); true without a region.
@@ -137,7 +139,7 @@ inline bool AimSilentLike(const AimAssistConfig& k){auto& fl=FreeLookState();ret
 // Hold Click: the attack button is down, or was down less than 350 ms ago. Without that delay the help stopped between
 // two clicks, so it only worked part of the time for a player who clicks instead of holding.
 inline bool AimClickHeld(){static std::atomic<uint64_t> last{0};const uint64_t now=GetTickCount64();if(GetAsyncKeyState(VK_LBUTTON)&0x8000){last=now;return true;}const uint64_t was=last.load();return was&&now-was<=350;}
-inline bool AimGates(const Context& c,const AimAssistConfig& k){if(k.holdClick&&(!overlay::GameplayInputAllowed()||!AimClickHeld()))return false;return !k.weaponsOnly||IsWeapon(c);}
+inline bool AimGates(const Context& c,const AimAssistConfig& k){if(k.mode==3&&!PracticeAllowed())return false;if(k.holdClick&&(!overlay::GameplayInputAllowed()||!AimClickHeld()))return false;return !k.weaponsOnly||IsWeapon(c);}
 
 // GameUpdate: picks the target and submits the relative rotation request.
 inline void AimAssistWork(){auto& s=AimAssist();if(!s.enabled)return;AimAssistState& st=s.st;if(s.resetPending.exchange(false))st=AimAssistState{};
@@ -162,6 +164,10 @@ inline void AimAssistWork(){auto& s=AimAssist();if(!s.enabled)return;AimAssistSt
  float p[3],yawT{},pitchT{};if(!AimPoint(k,v,target,st.vel,p))return;AimAngles(v,p,&yawT,&pitchT);
  const float d[2]={remainderf(yawT-v.yaw,360.0f),pitchT-v.pitch};const float hs=AimPercent(k.hSpeed),vs=AimPercent(k.vSpeed),t60=dt*60.0f;float out[2]={0.0f,0.0f};
  if(k.mode==0||k.mode==1){out[0]=AimStep(k.mode,d[0],hs,180.0f,t60);out[1]=AimStep(k.mode,d[1],vs,90.0f,t60);}
+ else if(k.mode==3){
+  out[0]=nickel::practice::Turn(d[0],hs,k.responseMs,dt);
+  out[1]=nickel::practice::Turn(d[1],vs,k.responseMs,dt);
+ }
  else if(k.mode==2){const float kk=AimLockK(k.smoothing);out[0]=AimExp(hs*kk*6.0f,dt)*d[0];out[1]=AimExp(vs*kk*6.0f,dt)*d[1];}
  for(int i=0;i<2;++i)out[i]=copysignf(std::min(std::fabs(d[i]),std::fabs(out[i])),out[i]);   // never past the target
  AimQuantize(c,st,out);

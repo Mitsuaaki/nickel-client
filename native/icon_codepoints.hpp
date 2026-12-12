@@ -27,12 +27,14 @@ inline constexpr uint16_t k_brand_spotify = 0xF102;
 struct ModuleIcon { const char* id; uint16_t code; };
 inline constexpr ModuleIcon kModuleIcons[] = {
   {"aim_assist", 0xE0AC},   // crosshair
+  {"raw_input_buffer", 0xE120},   // mouse-pointer-click
   {"auto_clicker", 0xE120},   // mouse-pointer-click
   {"kill_aura", 0xE2B4},   // swords
   {"reach", 0xE14B},   // ruler
   {"trigger_bot", 0xE180},   // target
   {"hitbox", 0xE257},   // scan
   {"criticals", 0xE1B4},   // zap
+  {"fast_bow", 0xE65E},   // bow-arrow
   {"bow_aimbot", 0xE65E},   // bow-arrow
   {"throw_aimbot", 0xE65E},   // bow-arrow
   {"anti_bot", 0xE5E0},   // bot-off
@@ -44,6 +46,7 @@ inline constexpr ModuleIcon kModuleIcons[] = {
   {"backtrack", 0xE1F5},   // history
   {"auto_anchor", 0xE03F},   // anchor
   {"anchor_optimizer", 0xE03F},   // anchor
+  {"auto_lava", 0xE0D2},   // flame
   {"auto_web", 0xE0E9},   // grid-3x3
   {"crystal_optimizer", 0xE242},   // gem
   {"anti_crystal", 0xE200},   // shield-x
@@ -90,6 +93,7 @@ inline constexpr ModuleIcon kModuleIcons[] = {
   {"pearl_chaser", 0xE345},   // circle-dot
   {"reverse_step", 0xE455},   // arrow-down-to-line
   {"strafe", 0xE121},   // move
+  {"quick_totem", 0xE36E},   // heart-pulse
   {"auto_totem", 0xE36E},   // heart-pulse
   {"auto_armor", 0xE158},   // shield
   {"chest_stealer", 0xE2CC},   // package-open
@@ -133,6 +137,7 @@ inline constexpr ModuleIcon kModuleIcons[] = {
   {"no_camera_bob", 0xE065},   // camera-off
   {"time_changer", 0xE087},   // clock
   {"custom_sky", 0xE216},   // cloud-sun
+  {"seed_ore_esp", 0xE2D0},   // boxes
   {"block_esp", 0xE2D0},   // boxes
   {"arrows", 0xE123},   // navigation
   {"damage_indicators", 0xE2D6},   // heart-crack
@@ -203,6 +208,7 @@ inline constexpr ModuleIcon kModuleIcons[] = {
   {"scoreboard", 0xE373},   // trophy
   {"chat", 0xE117},   // message-square
   {"item_name", 0xE198},   // type
+  {"nickel_users", 0xE46E},   // users-round
   {"player_list", 0xE46E},   // users-round
   {"minimap", 0xE110},   // map
   {"paperdoll", 0xE21E},   // person-standing

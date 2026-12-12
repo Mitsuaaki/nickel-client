@@ -9,6 +9,7 @@
 // Layout sizes below are in menu units (1012 x 578 at scale 1). Setting definitions come from generated_catalog.hpp.
 #include "menu.hpp"
 #include "local_trials.hpp"
+#include "local_presence.hpp"
 #include "pack_selection.hpp"
 #include "menu_fit.hpp"   // the menu's scale, size and place for the game window's size
 #include "crosshair_pattern.hpp"
@@ -62,6 +63,7 @@
 #include "game_crystal.hpp"
 #include "game_auto_anchor.hpp"
 #include "game_auto_web.hpp"
+#include "game_auto_lava.hpp"
 #include "game_auto_crouch.hpp"
 #include "game_anchor_optimizer.hpp"
 #include "game_zip_line.hpp"
@@ -109,7 +111,7 @@
 static void AttachRotations(){static bool ready=false;if(ready)return;ready=game::InstallFreeLookHooks(overlay::WriteLog)==1&&game::InstallMapHooks(overlay::WriteLog)==1&&game::InstallScreenHook(overlay::WriteLog)==1&&game::InstallSendHook(overlay::WriteLog)==1;
  if(ready){game::RotInstall();game::rotationGameUpdate=game::DerpTick;game::utilityTick=game::UtilityTick;game::sprintUtility=game::JumpInput;game::InstallFreeCameraHooks(overlay::WriteLog);if(overlay::WriteLog)overlay::WriteLog("Rotations: rotation manager attached (GameUpdate, LevelTick, screen, camera, PlayerAuthInput)");}}
 // Combat modules that submit action sequences, run on the action thread before the planner
-static void CombatActionFrames(){game::AutoAnchorTick();game::AutoWebTick();game::AnchorOptimizerTick();game::ZipLineTick();game::AutoCrossbowTick();game::AutoCrystalTick();game::PvpBotFrame();}
+static void CombatActionFrames(){game::AutoAnchorTick();game::AutoWebTick();game::LavaTick();game::AnchorOptimizerTick();game::ZipLineTick();game::AutoCrossbowTick();game::AutoCrystalTick();game::PvpBotFrame();}
 // BuildBlock cancel shared by Schematics (auto place) and Auto Crystal (busy)
 // Attack event subscribers: Hit Select can cancel; Auto Mace records the hit
 static bool CombatAttackCancel(uintptr_t local,uintptr_t target){const bool cancel=game::HitSelectCancel(local,target);if(!cancel)game::AutoMaceAttack(target);return cancel;}
@@ -482,6 +484,11 @@ void HandleKey(unsigned vk,long long lparam){
   else{wchar_t name[64]{};if(!GetKeyNameTextW((LONG)lparam,name,64))swprintf(name,64,L"Key %u",vk);keybinds[item.id]=Utf8(name);keycodes[item.id]=(int)vk;WritePrivateProfileStringW(section.c_str(),L"keybind",name,configPath.c_str());WritePrivateProfileStringW(section.c_str(),L"keycode",std::to_wstring(vk).c_str(),configPath.c_str());}
   listening=-1;return;
  }
+ // currentScreen is only valid inside ScreenDetour. The key is processed later.
+ if(!opened&&game::RecentInventory())for(auto& item:modules)
+  if(item.id=="quick_totem"&&item.enabled&&SettingKey(item,"equip_key")==int(vk)){
+   game::quickTotemUntil=GetTickCount64()+250;return;
+  }
  if(!KeysAllowed())return;ScriptsKey(vk);   // chat, pause, inventory...: no client key acts
  for(auto& item:modules)if(item.id=="minimap"&&item.enabled&&gameWindowForKeys&&SettingKey(item,"world_map_key")==(int)vk){mapOpen=true;ToggleMenu(gameWindowForKeys);return;}
  for(auto& item:modules)if(item.id=="waypoints"&&item.enabled&&gameWindowForKeys&&SettingKey(item,"manager_key")==(int)vk){waypointsOpen=true;ToggleMenu(gameWindowForKeys);return;}   // Waypoints Manager Key; World Map Key opens a full-screen map with input captured like the menu
@@ -567,6 +574,12 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
   float w=pill(waiting?"...":bound==keybinds.end()?"None":bound->second.c_str(),Rgba(255,255,255,(waiting?.16f:.08f)*opacity),muted,48);
   if(Hit("##keybind",R(273-w,-1),ImVec2(w*s,20*s)))listening=waiting?-1:(int)(&m-&modules[0]);
   y+=33;}
+ if(!profile&&m.id=="seed_ore_esp"){
+  std::string status;
+  {auto& s=game::Survey();std::lock_guard<std::mutex> lock(s.guard);status=s.frame.status;}
+  if(status.empty())status=m.enabled?"Waiting for a solo world":"Local surveys only";
+  Label(d,regular,12*s,R(24,0),Fit(regular,12,status,245).c_str(),muted);y+=25;
+ }
  if(!profile&&(m.id=="spoofer"||m.id=="edition_faker"||m.id=="disabler")){
   const auto& trial=nickel::trials::Current();
   auto hint=[&](const std::string& line){Label(d,regular,12*s,R(24,0),Fit(regular,12,line,245).c_str(),muted);y+=21;};
@@ -900,10 +913,20 @@ void DrawHud(ImTextureID logo){
  static Module* simEdition=ModuleById("edition_faker");
  auto& trial=nickel::trials::Current();
  const bool localOn=localMode&&localMode->enabled,idsOn=simIds&&simIds->enabled,editionOn=simEdition&&simEdition->enabled;
- if(localOn||idsOn||editionOn||trial.active){
-  game::Server endpoint{};
+ static Module* bow=ModuleById("fast_bow");
+ static Module* lava=ModuleById("auto_lava");
+ static Module* users=ModuleById("nickel_users");
+ static Module* oreMap=ModuleById("seed_ore_esp");
+ static Module* mouseBuffer=ModuleById("raw_input_buffer");
+ static Module* assist=ModuleById("aim_assist");
+ auto activeModule=[](Module* m){return m&&m->enabled;};
+ const bool silentPractice=activeModule(assist)&&Find(*assist,"mode")&&Find(*assist,"mode")->text=="Silent Natural";
+ game::Server endpoint{};
+ auto localScope=nickel::trials::Scope::Other;
+ if(localOn||idsOn||editionOn||trial.active||silentPractice||activeModule(bow)||activeModule(lava)||activeModule(users)||activeModule(oreMap)||activeModule(mouseBuffer)){
   const bool known=game::ReadServer(&endpoint);
   const auto scope=nickel::trials::ScopeOf(known,endpoint.singleplayer,endpoint.address);
+  localScope=scope;
   trial.paused=nickel::trials::Pause(scope,localOn,localOn&&Flag(*localMode,"include_loopback",false));
   const auto platform=editionOn?Find(*simEdition,"platform"):nullptr;
   const unsigned fields=idsOn?((Flag(*simIds,"device_id",true)?1u:0u)|(Flag(*simIds,"self_signed_id",true)?2u:0u)|
@@ -911,6 +934,9 @@ void DrawHud(ImTextureID logo){
   static const std::wstring folder=NickelDataFolder();
   trial.Update(scope,endpoint.port,fields,platform?platform->text:"",folder,GetTickCount64());
  }else trial.paused=false;
+ const bool practice=localScope!=nickel::trials::Scope::Other;
+ const auto window=activeModule(mouseBuffer)?Find(*mouseBuffer,"window"):nullptr;
+ nickel::practice::Input().Configure(window&&practice&&GameplayInputAllowed()?std::clamp(int(window->number),5,80):0);
  const bool pauseLag=trial.paused;
  const bool pauseDelays=pauseLag&&Flag(*localMode,"pause_delays",true);
  const bool pauseTiming=pauseLag&&Flag(*localMode,"pause_timing",true);
@@ -1006,6 +1032,27 @@ void DrawHud(ImTextureID logo){
   }
  }
  // ---- Server IP: one line, "Singleplayer", "Unknown", address or address:port; preview "play.example.net"
+ {
+  static nickel::practice::Presence presence;
+  static std::vector<std::string> roster;
+  static ULONGLONG refresh=0;static unsigned port=0;
+  const unsigned next=activeModule(users)&&localScope==nickel::trials::Scope::Loopback?endpoint.port:0;
+  if(port!=next){port=next;roster.clear();refresh=0;}
+  if(!port||!Flag(*users,"share",false))presence.Share(0,{},false);
+  if(port&&GetTickCount64()>=refresh){
+   refresh=GetTickCount64()+500;roster.clear();
+   uint64_t id{};char self[96]{};
+   bool local=game::LocalIdentity(&id,self,sizeof(self));
+   presence.Share(port,self,local&&Flag(*users,"share",false));
+   game::PlayerNames names{};uint64_t rva{};
+   if(game::ReadPlayerNames(&names,&rva)==1)
+    for(int i=0;i<names.count;i++)if(nickel::practice::Presence::Visible(port,names.names[i]))roster.emplace_back(names.names[i]);
+  }
+  if(activeModule(users)&&(port||hudEditing)){
+   auto rows=roster;rows.insert(rows.begin(),"Nickel ("+std::to_string(roster.size())+")");
+   textBox("nickel_users",*users,rows,10,stack);
+  }
+ }
  static Module* serverIp=ModuleById("server_ip");
  if(serverIp&&serverIp->enabled){
   game::Server server{};const bool live=game::ReadServer(&server);std::string line;
@@ -1543,6 +1590,11 @@ void DrawHud(ImTextureID logo){
    static Module* afk=ModuleById("anti_afk");static Module* nr=ModuleById("no_server_rotation");static Module* ad=ModuleById("anti_debuff");static Module* at=ModuleById("auto_tool");
    auto on=[](Module* m){return m&&m->enabled;};bool tick=false;
    {std::lock_guard<std::mutex> lock(s.guard);s.fastUse=on(fu);s.respawn=on(ar);if(s.respawn){if(auto v=Find(*ar,"delay"))s.respawnDelay=(float)v->number;tick=true;}
+    s.bowSpeed=0;
+    if(practice&&on(bow)&&!opened&&GameplayInputAllowed()){
+     if(auto v=Find(*bow,"speed"))s.bowSpeed=std::clamp(int(v->number),2,10);
+     tick=true;
+    }
     s.fastEat=on(fe);if(s.fastEat){if(auto v=Find(*fe,"speed"))s.eatSpeed=(int)v->number;tick=true;}
     s.afk=on(afk);if(s.afk){if(auto v=Find(*afk,"delay"))s.afkDelay=(float)v->number;s.afkJump=Flag(*afk,"jump",true);s.afkSwing=Flag(*afk,"swing",true);s.afkRotate=Flag(*afk,"rotate",false);tick=true;}
     s.noRotation=on(nr);s.debuff=on(ad);if(s.debuff){static const char* names[14]={"Blindness","Nausea","Slowness","Wither","Mining Fatigue","Instant Damage","Darkness","Poison","Fatal Poison","Weakness","Hunger","Levitation","Slow Falling","Bad Omen"};
@@ -1558,7 +1610,9 @@ void DrawHud(ImTextureID logo){
   {auto& m=game::InvMods();static Module* tt=ModuleById("auto_totem");static Module* aa=ModuleById("auto_armor");const bool t=tt&&tt->enabled,a=aa&&aa->enabled;
    {std::lock_guard<std::mutex> lock(m.guard);m.totem=t;m.armor=a;if(t){if(auto v=Find(*tt,"delay"))m.totemDelay=(int)v->number;m.spoof=Flag(*tt,"spoof_inventory",true);}
     if(a){if(auto v=Find(*aa,"delay")){m.armorLow=(float)v->number;m.armorHigh=(float)atof(v->text.c_str());if(m.armorHigh<m.armorLow)m.armorHigh=m.armorLow;}auto md=Find(*aa,"mode");m.armorMode=md&&md->text=="Always"?1:0;}}
-   if(t||a){game::inventoryModulesFrame=PlayerInventoryFrames;if(game::InstallScreenHook(WriteLog)==1){game::inventoryScreen=game::InventoryFrame;game::screenUtility=game::ActionGameUpdate;game::actionReceive=game::ActionReceive;}
+   static Module* quick=ModuleById("quick_totem");
+   if(!activeModule(quick)||opened)game::quickTotemUntil=0;
+   if(t||a||activeModule(quick)){game::inventoryModulesFrame=PlayerInventoryFrames;if(game::InstallScreenHook(WriteLog)==1){game::inventoryScreen=game::InventoryFrame;game::screenUtility=game::ActionGameUpdate;game::actionReceive=game::ActionReceive;}
     game::inventoryReceive=game::InventoryReceive;if(game::InstallEvents(WriteLog)==1&&game::InstallReceiveHooks(WriteLog)==1)game::receiveUtility=game::UtilityReceive;}}
   // Player group B (game_player_b.hpp): Chest Stealer, Chest Filler, Inventory Manager, Auto Refill.
   {auto& s=game::PlayerB();static Module* cs=ModuleById("chest_stealer");static Module* cf=ModuleById("chest_filler");static Module* im=ModuleById("inventory_manager");static Module* ar=ModuleById("auto_refill");
@@ -1860,17 +1914,19 @@ void DrawHud(ImTextureID logo){
   {static Module* dp=ModuleById("discord_presence");const bool on=dp&&dp->enabled;game::DiscordSetEnabled(on,WriteLog);
    if(on&&game::InstallFreeLookHooks(WriteLog)==1)game::discordGameUpdate=game::DiscordGameUpdate;}
   // Aim Assist (game_aim_assist.hpp): GameUpdate hook #30, packet send (Bypass), rotation manager.
-  {static Module* aa=ModuleById("aim_assist");auto& s=game::AimAssist();const bool on=aa&&aa->enabled;
+  {static Module* aa=ModuleById("aim_assist");auto& s=game::AimAssist();const bool on=aa&&aa->enabled&&(!silentPractice||practice);
    {std::lock_guard<std::mutex> lock(s.guard);if(s.enabled!=on){if(on)game::AimAssistActivate(s);else game::AimAssistReset(s);}
     if(on){auto& k=s.cfg;auto pick=[&](const char* id){auto st=Find(*aa,id);return st?st->text:std::string();};auto num=[&](const char* id,float d){auto st=Find(*aa,id);return st?(float)st->number:d;};
-     const std::string mode=pick("mode");k.mode=mode=="Lock On"?2:mode=="Interpolate"?1:0;
+     const std::string mode=pick("mode");k.mode=silentPractice?3:mode=="Lock On"?2:mode=="Interpolate"?1:0;
      const std::string tm=pick("target_mode");k.targetMode=tm=="Switch"?1:0;
      const std::string sb=pick("sort_by");k.sortBy=sb=="Aim Angle"?2:sb=="Hurt Time"?1:0;
      k.fov=num("fov",40);k.distanceRange=Flag(*aa,"distance_range",true);k.distance=num("distance",6);k.increasedFov=Flag(*aa,"increased_fov_while_locked",false);
      k.hSpeed=(int)std::lround(num("horizontal_speed",50));k.vSpeed=(int)std::lround(num("vertical_speed",50));k.smoothing=num("smoothing",0.1f);
      k.multiPoint=Flag(*aa,"multi_point",false);k.mpH=(int)std::lround(num("multipoint_horizontal",100));k.mpV=(int)std::lround(num("multipoint_vertical",100));k.predict=(int)std::lround(num("predict",0));
      k.stopAtHitbox=Flag(*aa,"stop_at_hitbox",false);k.holdClick=Flag(*aa,"hold_click",true);k.playersOnly=Flag(*aa,"players_only",true);k.vertical=Flag(*aa,"vertical",false);
-     k.weaponsOnly=Flag(*aa,"weapons_only",false);k.throughWalls=Flag(*aa,"through_walls",true);k.silent=Flag(*aa,"silent",false);s.bypass=Flag(*aa,"bypass",false);}
+     k.weaponsOnly=Flag(*aa,"weapons_only",false);k.throughWalls=Flag(*aa,"through_walls",true);k.silent=silentPractice||Flag(*aa,"silent",false);s.bypass=!silentPractice&&Flag(*aa,"bypass",false);
+     if(silentPractice){k.responseMs=num("response",120);k.height=num("height",70)*.01f;}
+    }
     s.enabled=on;}
    game::Rotations().enabled[game::kRotAimAssist]=on;
    if(on){if(game::InstallFreeLookHooks(WriteLog)==1)game::combatGameUpdate=CombatGameUpdates;if(game::InstallSendHook(WriteLog)==1)game::sendCombat=game::CombatSend;
@@ -1894,6 +1950,18 @@ void DrawHud(ImTextureID logo){
    if(s.enabled!=on){s.enabled=on;s.resetPending=true;}
    if(on){if(game::InstallScreenHook(WriteLog)==1){game::screenUtility=game::ActionGameUpdate;game::actionCombatFrame=CombatActionFrames;game::actionReceive=game::ActionReceive;}
     if(game::InstallFreeCameraHooks(WriteLog)==1)game::sprintUtility=game::JumpInput;}}
+  {
+   auto& s=game::Lava();
+   if((s.finished.exchange(false)||!practice)&&activeModule(lava)){lava->enabled=false;Save(*lava);}
+   const bool wanted=practice&&activeModule(lava);
+   if(wanted){
+    s.playersOnly=Flag(*lava,"players_only",true);
+    if(auto r=Find(*lava,"range"))s.range=std::clamp(int(r->number),2,5);
+    if(auto d=Find(*lava,"delay"))s.delay=std::clamp(int(d->number),0,2000);
+    if(game::InstallScreenHook(WriteLog)==1){game::screenUtility=game::ActionGameUpdate;game::actionCombatFrame=CombatActionFrames;game::actionReceive=game::ActionReceive;}
+   }
+   if(s.enabled.exchange(wanted)!=wanted)s.reset=true;
+  }
   {static Module* aw=ModuleById("auto_web");auto& s=game::AutoWeb();const bool on=aw&&aw->enabled;
    if(aw){s.ghost=Flag(*aw,"ghost_place",true);s.doubleWeb=Flag(*aw,"double_web",false);s.playersOnly=Flag(*aw,"players_only",true);
     if(auto r=Find(*aw,"range"))s.range=(float)r->number;if(auto d=Find(*aw,"delay"))s.delay=(int)std::lround(d->number);}
@@ -2249,6 +2317,24 @@ void DrawHud(ImTextureID logo){
   static Module* airPlaceM=ModuleById("air_place");const bool useAir=airPlaceM&&airPlaceM->enabled&&Flag(*airPlaceM,"preview",true);static Module* bedBreakerM=ModuleById("bed_breaker");const bool useBed=bedBreakerM&&bedBreakerM->enabled&&Flag(*bedBreakerM,"outline",true);static Module* regenM=ModuleById("regen");const bool useRegen=regenM&&regenM->enabled&&Flag(*regenM,"outline",true);static Module* baseFinderM=ModuleById("base_finder");const bool useBase=baseFinderM&&baseFinderM->enabled;const bool useSchem=[]{auto& sc=game::Schematics();std::lock_guard<std::recursive_mutex> l(sc.guard);return !sc.list.empty();}();
   static Module* hitboxM=ModuleById("hitbox");const bool useHitbox=hitboxM&&hitboxM->enabled&&Flag(*hitboxM,"render",false);
   static Module* backtrackM=ModuleById("backtrack");const bool useBacktrackBox=!pauseDelays&&backtrackM&&backtrackM->enabled&&Flag(*backtrackM,"real_position_indicator",true);
+  const bool useOres=activeModule(oreMap)&&localScope==nickel::trials::Scope::Solo;
+  game::OreFrame ores;ImVec4 oreColors[10]{};
+  {
+   game::OreOptions opt;opt.enabled=useOres;
+   if(useOres){
+    game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;
+    opt.record=Flag(*oreMap,"record",false);opt.referenceOnly=Flag(*oreMap,"reference_only",false);opt.hideMined=Flag(*oreMap,"mined",true);
+    if(auto r=Find(*oreMap,"range"))opt.radius=std::clamp(int(r->number),4,24);
+    if(auto n=Find(*oreMap,"limit"))opt.limit=std::clamp(int(n->number),1,256);
+    for(int i=0;i<10;++i){
+     auto id=nickel::ores::filters[i];if(Flag(*oreMap,id,false))opt.mask|=1u<<i;
+     if(auto col=Find(*oreMap,(std::string(id)+"_color").c_str()))oreColors[i]=ParseColor(col->text);
+    }
+   }
+   auto& survey=game::Survey();std::lock_guard<std::mutex> lock(survey.guard);
+   if(useOres)ores=survey.frame;else if(survey.options.enabled)survey.frame={};
+   survey.options=opt;
+  }
   static Module* mlgM=ModuleById("auto_mlg");const bool useMlgBox=mlgM&&mlgM->enabled&&Flag(*mlgM,"highlight",true);static Module* pfm=ModuleById("path_finder");const bool usePf=pfm&&pfm->enabled;
   static Module* locatorM=ModuleById("player_locator");const bool useLocator=locatorM&&locatorM->enabled;   // Player Locator: far players from the server's locator bar packets
   {auto& lc=game::Locator();InterlockedExchange(&lc.enabled,useLocator?1:0);if(useLocator){if(game::InstallEvents(WriteLog)==1&&game::InstallReceiveHooks(WriteLog)==1)game::receiveUtility=game::UtilityReceive;}
@@ -2256,19 +2342,19 @@ void DrawHud(ImTextureID logo){
   static Module* soundEsp=ModuleById("sound_esp");const bool useSounds=soundEsp&&soundEsp->enabled;InterlockedExchange(&game::Sounds().enabled,useSounds?1:0);if(useSounds)game::InstallSoundHook(WriteLog);
   static Module* beTracerModule=ModuleById("block_esp");const bool useBeTracers=beTracerModule&&beTracerModule->enabled&&Flag(*beTracerModule,"tracers",false);
   const bool any=(crumbs&&crumbs->enabled)||(borders&&borders->enabled)||(waypoints&&waypoints->enabled)||(damage&&damage->enabled)||useLocator;auto& view=game::View();static Module* subtitlesM=ModuleById("subtitles");const Setting* subMode=subtitlesM?Find(*subtitlesM,"mode"):nullptr;const bool useSubtitlesSky=subtitlesM&&subtitlesM->enabled&&!(subMode&&subMode->text=="HUD");   // Subtitles in Sky / Both mode: text is placed in the sky
-  InterlockedExchange(&view.wanted,any||useChests||useSus||useBeTracers||useItems||useJumps||useSounds||useAir||useBed||useRegen||useBase||useSchem||useHitbox||useBacktrackBox||useMlgBox||usePf||worldCameraWanted||ScriptsWantCamera()||useSubtitlesSky?1:0);
+  InterlockedExchange(&view.wanted,any||useChests||useSus||useBeTracers||useItems||useJumps||useSounds||useAir||useBed||useRegen||useBase||useSchem||useHitbox||useBacktrackBox||useMlgBox||usePf||useOres||worldCameraWanted||ScriptsWantCamera()||useSubtitlesSky?1:0);
   InterlockedExchange(&game::Chests().range,useChests?(long)num(*chestEsp,"range",128):128);InterlockedExchange(&game::Chests().enabled,useChests?1:0);if(useChests)game::InstallMapHooks(WriteLog);
   {static Module* paths=ModuleById("trajectories");const bool usePaths=paths&&paths->enabled;auto& shared=game::Trajectory();
    if(usePaths){ImVec4 c(.298f,.8f,1,1);{auto setting=Find(*paths,"color");if(setting&&setting->kind=="color"&&setting->text.size()==9)c=ParseColor(setting->text);}AcquireSRWLockExclusive(&shared.lock);shared.color[0]=c.x;shared.color[1]=c.y;shared.color[2]=c.z;shared.color[3]=c.w;shared.thickness=num(*paths,"thickness",1.5f);shared.impact=Flag(*paths,"impact",true);shared.others=Flag(*paths,"other_players",false);ReleaseSRWLockExclusive(&shared.lock);game::InstallWorldHook(WriteLog);}
    InterlockedExchange(&shared.enabled,usePaths?1:0);}
   {static bool told=false;if(useChests&&game::Chests().fault&&!told){told=true;if(WriteLog)WriteLog("Chest ESP: a fault was caught while scanning chunks; Chest ESP is disabled until the game restarts");}}
-  const bool useReach=reachRange&&reachRange->enabled,worldDraw=(crumbs&&crumbs->enabled)||(borders&&borders->enabled)||(waypoints&&waypoints->enabled)||useReach||useChests||useItems||useJumps||useSounds||useAir||useBed||useRegen||useBase||useSchem||useHitbox||useBacktrackBox||useMlgBox||usePf;
+  const bool useReach=reachRange&&reachRange->enabled,worldDraw=(crumbs&&crumbs->enabled)||(borders&&borders->enabled)||(waypoints&&waypoints->enabled)||useReach||useChests||useItems||useJumps||useSounds||useAir||useBed||useRegen||useBase||useSchem||useHitbox||useBacktrackBox||useMlgBox||usePf||useOres;
   if(worldDraw){game::InstallWorldHook(WriteLog);game::InstallEvents(WriteLog);}
   InterlockedExchange(&game::WorldReach().enabled,useReach?1:0);InterlockedExchange(&game::WorldReach().cancel,useReach&&Flag(*reachRange,"cancel_attacks",false)?1:0);game::cancelAttack=game::CancelOutOfReach;
   struct Crumb{float x,y,z;double time;};static std::deque<Crumb> trail;static uintptr_t crumbActor=0;static uint32_t crumbSerial=0;static int crumbDimension=-1;
   if(!crumbs||!crumbs->enabled||!nickel::visual::same_world(crumbActor,worldFrame.actor,crumbSerial,worldFrame.worldSerial,crumbDimension,worldFrame.dimension))trail.clear();
   crumbActor=worldFrame.actor;crumbSerial=worldFrame.worldSerial;crumbDimension=worldFrame.dimension;
-  if(any||useChests||useSus||useBeTracers||useItems||useJumps||useSounds||useAir||useBed||useRegen||useBase||useSchem||useHitbox||useBacktrackBox||useMlgBox||usePf||useSubtitlesSky){game::InstallScreenHook(WriteLog);static bool told=false,first=false;if(view.fault&&!told){told=true;if(WriteLog)WriteLog("World drawing: a fault was caught while reading the camera; world drawing is disabled until the game restarts");}if(view.seen&&!first){first=true;if(WriteLog)WriteLog("World drawing: first camera matrices read");}
+  if(any||useChests||useSus||useBeTracers||useItems||useJumps||useSounds||useAir||useBed||useRegen||useBase||useSchem||useHitbox||useBacktrackBox||useMlgBox||usePf||useOres||useSubtitlesSky){game::InstallScreenHook(WriteLog);static bool told=false,first=false;if(view.fault&&!told){told=true;if(WriteLog)WriteLog("World drawing: a fault was caught while reading the camera; world drawing is disabled until the game restarts");}if(view.seen&&!first){first=true;if(WriteLog)WriteLog("World drawing: first camera matrices read");}
    float m[16],origin[3];uint64_t tick;AcquireSRWLockShared(&view.lock);memcpy(m,view.m,sizeof(m));memcpy(origin,view.origin,sizeof(origin));tick=view.tick;ReleaseSRWLockShared(&view.lock);
    game::Context selfContext{};float feet[3]{};const bool hasFeet=game::Local(&selfContext)&&game::ReadVisualFeet(selfContext,feet);const bool live=hasFeet&&tick&&GetTickCount64()-tick<250&&!view.fault;const float W=io.DisplaySize.x,H=io.DisplaySize.y;const double now=ImGui::GetTime();
    struct Clip{float x,y,w;};
@@ -2307,6 +2393,17 @@ void DrawHud(ImTextureID logo){
   if(useBacktrackBox&&live){std::vector<game::WorldLine> ghost;if(game::BacktrackLines(origin,ghost))worldFrame.lines.insert(worldFrame.lines.end(),ghost.begin(),ghost.end());}
   if(useMlgBox&&live){std::vector<game::WorldLine> rescue;if(game::AutoMlgLines(origin,rescue))worldFrame.lines.insert(worldFrame.lines.end(),rescue.begin(),rescue.end());}
   if(usePf&&live)game::PfDraw(worldFrame.lines,worldFrame.boxes,worldFrame.quads);
+   if(useOres&&live&&ores.actor==worldFrame.actor&&ores.serial==worldFrame.worldSerial&&ores.dimension==worldFrame.dimension
+      &&GetTickCount64()-ores.updated<500){
+    for(const auto& marker:ores.points){
+     const auto edge=rgba(oreColors[marker.kind],1.f);
+     const auto& p=marker.pos;
+     for(int corner=0;corner<8;corner++)for(int axis=1;axis<=4;axis*=2)if(!(corner&axis)){
+      const float x=float(p[0]+(corner&1)),y=float(p[1]+((corner>>1)&1)),z=float(p[2]+((corner>>2)&1));
+      line(x,y,z,x+(axis==1),y+(axis==2),z+(axis==4),edge,1.3f,false);
+     }
+    }
+   }
    if(useChests&&live){std::vector<std::array<float,6>> chests;{auto& shared=game::Chests();AcquireSRWLockShared(&shared.lock);chests=shared.boxes;ReleaseSRWLockShared(&shared.lock);}
     const ImVec4 fill=colorOf(chestEsp,"fill",ImVec4(1,1,0,.25f)),ink=colorOf(chestEsp,"outline",ImVec4(1,1,0,1));const bool outline=Flag(*chestEsp,"draw_outline",true);const float thickness=num(*chestEsp,"thickness",1.5f);const auto edge=rgba(ink,1);
     for(const auto& c:chests){game::WorldBox box{};box.low[0]=c[0];box.low[1]=c[1];box.low[2]=c[2];box.high[0]=c[3];box.high[1]=c[4];box.high[2]=c[5];box.color[0]=fill.x;box.color[1]=fill.y;box.color[2]=fill.z;box.color[3]=fill.w;box.depth=false;worldFrame.boxes.push_back(box);

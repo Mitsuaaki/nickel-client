@@ -25,6 +25,7 @@
 #include "game_hand.hpp"
 #include "game_inventory.hpp"
 #include "afk_input.hpp"
+#include "game_practice.hpp"
 #include <cctype>
 #include <mutex>
 #include <set>
@@ -34,7 +35,7 @@
 namespace game {
 enum{kRotAntiAfk=10};
 struct PlayerProfile{std::string name;std::vector<std::string> items,blocks;float speed=8;};
-struct PlayerShared{std::mutex guard;bool fastUse=false,respawn=false,fastEat=false,afk=false,noRotation=false,debuff=false,tool=false;
+struct PlayerShared{int bowSpeed=0;std::mutex guard;bool fastUse=false,respawn=false,fastEat=false,afk=false,noRotation=false,debuff=false,tool=false;
  float respawnDelay=.5f;int eatSpeed=4;float afkDelay=20;bool afkJump=true,afkSwing=true,afkRotate=false;std::set<int> effects;float toolMin=0;bool toolBack=true;std::vector<PlayerProfile> profiles;
  bool deathSeen=false,sent=false;int64_t deathAt=0,sentAt=0;int64_t afkAt=0;bool afkSense=false;int toolPrevious=-1;bool toolChosen=false;bool wasTool=false,wasAfk=false,wasRespawn=false;};
 inline PlayerShared& Players(){static auto* s=new PlayerShared;return *s;}
@@ -95,6 +96,17 @@ inline void PlayerTickWork(){auto& s=Players();std::lock_guard<std::mutex> l(s.g
    if(ActionMs(s.deathAt)>s.respawnDelay*1000.0&&(!s.sent||ActionMs(s.sentAt)>1000.0)&&RuntimeId(c.actor,&id)){GamePacket p=CreatePacket(c,0x2d);
     if(p.object){*(uint64_t*)(p.object+0x30)=0;*(int32_t*)(p.object+0x38)=0;*(uint8_t*)(p.object+0x3c)=2;*(uint64_t*)(p.object+0x40)=id;SendPacket(c,p.object);s.sent=true;s.sentAt=ActionNs();}ReleasePacket(p);}}}
  if(!have)return;
+ // Limit the extra local draw to the first twenty ticks of the same bow.
+ if(s.bowSpeed>1&&!menuPause&&PracticeAllowed()){
+  const auto held=ActionHeld(c,c.actor);uintptr_t comp{};uint64_t ref{},item{};int left{};
+  if(ActionNameIs(held,"bow")&&Element(c.registry,c.entity,"ItemInUseComponent",0x10,&comp)
+     &&Read(comp,&ref)&&ref&&Read(ref,&item)&&item&&item==ActionItem(held)&&Read(comp+8,&left)){
+   const auto get=Virtual(c,c.actor,VT_ACTOR(0x498));
+   if(get){const int duration=reinterpret_cast<int(*)(uint64_t)>(get)(c.actor);
+    const int extra=nickel::practice::BowExtra(duration,left,s.bowSpeed);
+    if(extra)*(int32_t*)(comp+8)=left-extra;}
+  }
+ }
  // Fast Eat
  if(s.fastEat){uintptr_t comp{};uint64_t p{},item{};if(Element(c.registry,c.entity,"ItemInUseComponent",0x10,&comp)&&Read(comp,&p)&&p&&Read(p,&item)&&item){const uint64_t f=Virtual0(c,item,VT_ITEM(0x98));
    if(f&&reinterpret_cast<bool(*)(uint64_t)>(f)(item)){int32_t* left=(int32_t*)(comp+8);int32_t v{};if(Read((uintptr_t)left,&v)){if(v>=s.eatSpeed)*left=v-s.eatSpeed;else if(v>=1)*left=v-1;}}}}
@@ -119,6 +131,15 @@ inline bool PlayerReceiveWork(uintptr_t packet){auto& s=Players();bool noRot,deb
  return false;}
 inline bool PlayerReceive(uintptr_t packet){__try{return PlayerReceiveWork(packet);}__except(EXCEPTION_EXECUTE_HANDLER){return false;}}
 // ---- Auto Totem and Auto Armor (render frame); items moved through ItemStackRequest
+inline std::atomic<ULONGLONG> quickTotemUntil{0};
+inline bool RecentInventory(){
+ const auto now=GetTickCount64(),hash=ScreenNameHash("inventory_screen");
+ for(int i=0;i<kScreenSlots;i++){
+  const auto seen=otherScreenAt[i].load();
+  if(seen&&now-seen<250&&otherScreenHash[i].load()==hash)return true;
+ }
+ return false;
+}
 struct InvModules{std::mutex guard;bool totem=false,spoof=true;int totemDelay=50;bool armor=false;int armorMode=0;float armorLow=50,armorHigh=100;
  double totemWait=0,armorWait=0;int64_t totemAt=0,armorAt=0;bool totemArmed=false,armorArmed=false,wasTotem=false,wasArmor=false;};
 inline InvModules& InvMods(){static auto* m=new InvModules;return *m;}
@@ -145,6 +166,18 @@ inline int ArmorMove(const Context& c,uintptr_t actor){if(ActionCursorBusy(c,act
 inline void InvModulesFrameWork(){auto& m=InvMods();Context c{};bool totem,spoof,armor;int mode;{std::lock_guard<std::mutex> l(m.guard);totem=m.totem;spoof=m.spoof;armor=m.armor;mode=m.armorMode;
   if(totem&&!m.wasTotem){m.totemWait=0;m.totemAt=ActionNs();m.totemArmed=true;}m.wasTotem=totem;if(armor&&!m.wasArmor){m.armorWait=0;m.armorAt=ActionNs();m.armorArmed=true;}m.wasArmor=armor;}
  if(!Local(&c))return;
+ // A HUD pass can precede the inventory pass. Leave the key pending until that pass.
+ const auto deadline=InvScreenOpen()?quickTotemUntil.exchange(0):0;
+ if(deadline && GetTickCount64()<=deadline && !menuPause && PracticeAllowed()){
+  const auto hand=EquipmentContainer(c,c.actor,0);
+  if(!hand||ActionSize(c,hand)<=1)return;
+  const int slot=TotemFind(c,c.actor);uint8_t count{};
+  if(slot>=0)Read(ActionStackAt(c,ActionContainer(c.actor),slot)+0x22,&count);
+  if(nickel::practice::Equip(TotemHeld(c,c.actor),ActionCursorBusy(c,c.actor),slot,count)){
+   InvCancel(2);TotemMove(c,c.actor);
+  }
+  return;
+ }
  if(totem){bool due;{std::lock_guard<std::mutex> l(m.guard);due=m.totemArmed&&m.totemWait<ActionMs(m.totemAt);}
   if(due&&!TotemHeld(c,c.actor)){if(!spoof){InvCancel(2);if(TotemMove(c,c.actor)==0){std::lock_guard<std::mutex> l(m.guard);m.totemWait=m.totemDelay;m.totemAt=ActionNs();m.totemArmed=true;}}
    else if(TotemFind(c,c.actor)>=0)InvSubmit(2,[](uintptr_t actor){auto& mm=InvMods();{std::lock_guard<std::mutex> l(mm.guard);if(!mm.totem||!mm.spoof)return;}Context k{};if(!Local(&k)||k.actor!=actor)return;
