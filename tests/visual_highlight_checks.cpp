@@ -1,11 +1,38 @@
 // Reference vectors for the highlight style -> shader element conversion.
-#include "nickel/visual_highlight.hpp"
+#include "nickel/highlight_settings.hpp"
 #include <cstdio>
 #include <string>
 using namespace nickel::visual;
 static std::string hexs(const uint8_t* p,size_t n){static const char* d="0123456789abcdef";std::string s;for(size_t i=0;i<n;++i){s+=d[p[i]>>4];s+=d[p[i]&15];}return s;}
 static void unhex(const char* h,uint8_t* out,size_t n){for(size_t i=0;i<n;++i){auto v=[](char c){return c<='9'?c-'0':c-'a'+10;};out[i]=(uint8_t)(v(h[2*i])<<4|v(h[2*i+1]));}}
 int main(){int failed=0;
+ // One immutable copy per real change, even if the previous frame is still being rendered.
+ HighlightPublication publication;
+ HighlightSettings next;
+ auto initial=publication.Read();
+ for(int i=0;i<10000;i++)if(publication.Update(next))++failed;
+ if(publication.Read()!=initial)++failed;
+ next.hand=true;next.handMainOn=true;
+ if(!publication.Update(next))++failed;
+ auto hand=publication.Read();
+ for(int i=0;i<10000;i++)if(publication.Update(next))++failed;
+ if(publication.Read()!=hand||!hand->hand||initial->hand)++failed;
+ next.handMain.fill[2]=.75f;
+ if(!publication.Update(next)||hand->handMain.fill[2]!=0.f)++failed;
+ next.block=true;next.blockUsed=3;
+ if(!publication.Update(next))++failed;
+ reinterpret_cast<uint8_t*>(&next.blockOwn[1])[0x45]=2;
+ if(!publication.Update(next))++failed;
+ next.item=true;next.itemWhite=true;next.itemWhiteList={"stone"};
+ if(!publication.Update(next))++failed;
+ auto previous=publication.Read();
+ next.itemWhiteList[0]="wool";
+ if(!publication.Update(next)||previous->itemWhiteList[0]!="stone")++failed;
+ next.outline=true;next.outlineWidth=4;
+ if(!publication.Update(next)||publication.Update(next))++failed;
+ next.outlineColor[0]=.5f;
+ if(!publication.Update(next))++failed;
+ if(!publication.Update({})||publication.Update({})||publication.Read()->Enabled())++failed;
  struct Case{const char* style;const char* out;};
  const Case cases[]={
   {"000000000000803f9a99193e6aa61a3e9a99993e0200c03fcdcccc3d0000a040000000000155d61f0000000000000000feffffffffffffff00a86f5c3c000000149f6f5c3c00000014d0b60f6801000013b5cf3da2f6b93f00b93a7cc4050000",

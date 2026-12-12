@@ -16,7 +16,7 @@
 #include "game_events.hpp"
 #include "game_hand.hpp"
 #include "game_filter.hpp"
-#include "../include/nickel/visual_highlight.hpp"
+#include "../include/nickel/highlight_settings.hpp"
 #include <MinHook.h>
 #include <memory>
 #include <mutex>
@@ -38,21 +38,10 @@ inline void HlInsert(const uint8_t item[0x58]){const uintptr_t builder=HlBuilder
 struct HlRange{uintptr_t list;uint64_t begin,end;uint8_t style,slot;};
 struct HlSub{uint64_t index=0;bool present=false;};
 struct HlSceneRecord{uintptr_t scene=0;uint64_t base=0;uintptr_t lists[16]{};HlSub sub[16][8];std::vector<HlRange> ranges,skips;bool flag904=false;};
-struct HlModules{   // filled by the menu from each module's Select / Style settings
- bool walls=false,chams=false,outline=false;
- bool wallsP=true,wallsM=true,wallsI=true,wallsPr=true;               // Walls: players / mobs / items / projectiles
- bool chamsP=true,chamsM=true,chamsI=false,chamsPr=false;int chamsMode=0;float chamsColor[4]{140/255.f,89/255.f,1,76/255.f},chamsIntensity=1.2f,chamsSpeed=1;
- bool outlinePlayersOnly=true,outlineSelf=false,outlineGlow=false,outlineVisibleOnly=false;float outlineColor[4]{1,1,1,1},outlineWidth=2,outlineGlowRadius=8,outlineGlowIntensity=1.5f;
- // Hand Chams: slot 1 = main hand, slot 2 = off hand, unless both styles are equal (then everything uses slot 1).
- bool hand=false,handMainOn=false,handOffOn=false,handArm=false,handMerged=false;nickel::visual::HighlightStyle handMain{},handOff{};
- // Block ESP: default style in slot 8.
- // Item ESP, Outline option: ground items filtered by name -> bit 4.
- bool item=false,itemWhite=false,itemBlack=false;std::vector<std::string> itemWhiteList,itemBlackList;
- bool block=false;nickel::visual::HighlightStyle blockStyle{};nickel::visual::HighlightStyle blockOwn[8]{};uint8_t blockUsed=1;   // styles 1..7 use slots 9..15
-};
+using HlModules=nickel::visual::HighlightSettings;
 struct HlState{
  std::atomic<uint64_t> handOutAt{0};   // 1.26.70: GetTickCount64 of the last graph whose single pass was not a hand pass (HlHandPreWork)
- std::mutex guard;HlModules modules{};std::shared_ptr<const HlModules> snapshot=std::make_shared<const HlModules>();   // snapshot: read lock-free by the hooks, replaced by ConfigureHighlight
+ std::mutex guard;nickel::visual::HighlightPublication settings;
  std::vector<HlSceneRecord> scenes;nickel::visual::RainbowSlot rainbow[16]{};
  volatile long tid178=0,tid17c=0,tid180=0;bool flag184=false;LARGE_INTEGER start{};volatile long fault=0,seen=0,active=0;void(*log)(const char*)=nullptr;
  // Diagnostic counters: compiled out unless NICKEL_HL_DIAG is defined (nothing reads them).
@@ -99,7 +88,7 @@ inline void HlCameraOrigin(uint8_t out[12]){std::memset(out,0,12);Context c{};if
 inline void HlEnsureScene(HlState& s,uintptr_t scene){
  HlSceneRecord& r=HlRecord(s,scene);if(HlRecordValid(r))return;HlCount_(HdEnsure);
  const uintptr_t list=HlItems(scene);if(!list){HlCount_(HdEnsureNoList);return;}
- nickel::visual::HighlightStyle st{};HlActorStyle(s.modules,&st);const double now=HlNowMs();nickel::visual::rainbow_step(s.rainbow[0],st,now);
+ nickel::visual::HighlightStyle st{};HlActorStyle(s.settings.Locked(),&st);const double now=HlNowMs();nickel::visual::rainbow_step(s.rainbow[0],st,now);
  for(auto& slot:r.sub)for(auto& sub:slot)sub={};for(auto& l:r.lists)l=0;r.ranges.clear();r.skips.clear();
  r.base=HlCount(list);r.lists[0]=list;
  const float time=(float)std::fmod(now/1000.0,1000.0);uint8_t origin[12];HlCameraOrigin(origin);
@@ -124,8 +113,9 @@ inline void HlEnsureScene(HlState& s,uintptr_t scene){
   auto one=[&](int k,bool a,bool b,bool c){nickel::visual::HighlightStyle v=v0;uint8_t* rv=reinterpret_cast<uint8_t*>(&v);if(!a)rv[0]=0;if(!b)v.fillEnabled=0;if(!c)v.outlineEnabled=0;uint8_t item[0x58];
    nickel::visual::build_style_item(item,v,time,origin,false,s.flag184);r.sub[slot][k].index=HlCount(list);r.sub[slot][k].present=true;HlInsert(item);};
   if(f0)one(1,true,false,false);if(f1)one(2,false,true,false);if(f0&&f1)one(3,true,true,false);if(f2)one(4,false,false,true);if(f0&&f2)one(5,true,false,true);if(f1&&f2)one(6,false,true,true);if(f0&&f1&&f2)one(7,true,true,true);};
- if(s.modules.hand){if(s.modules.handMainOn)pushSlot(1,s.modules.handMain);if(s.modules.handOffOn&&!s.modules.handMerged)pushSlot(2,s.modules.handOff);}
- if(s.modules.block){pushSlot(8,s.modules.blockStyle);for(int k=1;k<8;++k)if((s.modules.blockUsed>>k)&1)pushSlot(8+k,s.modules.blockOwn[k]);}
+ const auto& config=s.settings.Locked();
+ if(config.hand){if(config.handMainOn)pushSlot(1,config.handMain);if(config.handOffOn&&!config.handMerged)pushSlot(2,config.handOff);}
+ if(config.block){pushSlot(8,config.blockStyle);for(int k=1;k<8;++k)if((config.blockUsed>>k)&1)pushSlot(8+k,config.blockOwn[k]);}
  InterlockedExchange(&s.seen,1);
 }
 // Bits available for a slot (sub-elements 1, 2, 4 present).
@@ -174,7 +164,7 @@ inline bool HlAddWork(void* actorPtr){
  auto& s=Highlight();const uintptr_t actor=(uintptr_t)actorPtr;if(!actor||!HlActive())return false;
  const bool local=HlIsLocal(actor);if(HlOnThread(s.tid178))return local;
  if(local)return HlRenderPlayerModel();
- const auto mp=std::atomic_load(&s.snapshot);return HlSelect(*mp,actor,false)!=0;
+ const auto mp=s.settings.Read();return HlSelect(*mp,actor,false)!=0;
 }
 inline bool HlAddGuarded(void* actor){__try{return HlAddWork(actor);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Highlight().faultWhere,4);InterlockedExchange(&Highlight().fault,1);return false;}}
 
@@ -185,7 +175,7 @@ inline HlPending HlBefore(void* params,void* actorPtr){
  HlPending p{};auto& s=Highlight();HlCount_(HdBefore);if(!HlActive()){HlCount_(HdInactive);return p;}if(HlOnThread(s.tid178)||HlOnThread(s.tid180)){HlCount_(HdThread);return p;}
  uint64_t paramsObj{};uint8_t a{},b{};if(!Read((uintptr_t)params+0x28,&paramsObj)||!paramsObj||!Read(paramsObj+0x75,&a)||!Read(paramsObj+0x76,&b)||a||b){HlCount_(HdQuiet);return p;}
  const uintptr_t actor=(uintptr_t)actorPtr;if(!actor)return p;
- const auto mp=std::atomic_load(&s.snapshot);
+ const auto mp=s.settings.Read();
  const bool local=HlIsLocal(actor);if(local)HlCount_(HdLocal);const uint8_t bits=HlSelect(*mp,actor,local);if(!bits&&!local){HlCount_(HdNoBits);return p;}
  const uintptr_t scene=HlScene();if(!scene){HlCount_(HdNoScene);return p;}
  std::lock_guard<std::mutex> lock(s.guard);const uint8_t slot0=HlSlotBits(s,scene,0);const uint8_t slot3=local&&!Unported70()?HlSlotBits(s,scene,3):0;   // port70: the slot 3 pass is always a second pass (see HlGraphWork)
@@ -207,7 +197,7 @@ struct HlHandRange{uint64_t begin,end;uint8_t type;};
 struct HlHandState{DWORD tid=0;uintptr_t scene=0,list=0;uint64_t before=0;uint8_t bitsMain=0,bitsOff=0;bool arm=false,merged=false,armSeen=false;std::vector<HlHandRange> ranges;};
 inline HlHandState& HlHand(){static auto* h=new HlHandState;return *h;}
 inline thread_local bool hlArmOpen=false;inline thread_local uint64_t hlArmBegin=0;
-inline void HlHandPreWork(){auto& s=Highlight();auto& h=HlHand();h.tid=0;if(!HlActive())return;const auto mp=std::atomic_load(&s.snapshot);const HlModules& m=*mp;if(!m.hand)return;
+inline void HlHandPreWork(){auto& s=Highlight();auto& h=HlHand();h.tid=0;if(!HlActive())return;const auto mp=s.settings.Read();const HlModules& m=*mp;if(!m.hand)return;
  if(Unported70()&&GetTickCount64()-s.handOutAt<200)return;   // port70: one pass per graph; while another one is drawn the hand is left to the ordinary draw (marked, it would vanish)
  const uintptr_t scene=HlScene();if(!scene)return;std::lock_guard<std::mutex> lock(s.guard);
  const uint8_t main=m.handMainOn?HlSlotBits(s,scene,1):0;const uint8_t off=m.handOffOn?(m.handMerged?main:HlSlotBits(s,scene,2)):0;if(!main&&!off)return;
@@ -337,8 +327,13 @@ inline float* HlWallsWork(uint64_t params,uint64_t context,uint64_t position,flo
 inline float* HlWallsGuarded(uint64_t params,uint64_t context,uint64_t position,float saved[16]){__try{return HlWallsWork(params,context,position,saved);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Highlight().fault,1);return nullptr;}}
 
 // ---------------------------------------------------------------- configuration and install
-inline void ConfigureHighlight(const HlModules& m){auto& s=Highlight();{std::lock_guard<std::mutex> lock(s.guard);s.modules=m;std::atomic_store(&s.snapshot,std::make_shared<const HlModules>(m));if(!(m.walls||m.chams||m.outline||m.hand||m.block||m.item))s.scenes.clear();}
- InterlockedExchange(&s.active,(m.walls||m.chams||m.outline||m.hand||m.block||m.item)&&!s.fault?1:0);}
+inline void ConfigureHighlight(const HlModules& m){
+ auto& s=Highlight();
+ std::lock_guard<std::mutex> lock(s.guard);
+ if(!s.settings.Update(m))return;
+ if(!m.Enabled())s.scenes.clear();
+ InterlockedExchange(&s.active,m.Enabled()&&!s.fault?1:0);
+}
 inline void ConfigureWallsBlockActors(bool on,void(*log)(const char*)){hlWallsBlockActors=on;if(on&&InstallBlockActorHook(log)==1)blockActorWalls=HlWallsGuarded;}
 inline int InstallHighlightHooks(void(*log)(const char*)){
  static int status=0;if(status)return status;status=-1;Highlight().log=log;uintptr_t base{};uint32_t size{};if(!Supported(&base,&size)){if(log)log("Highlight: unsupported game image");return status;}
