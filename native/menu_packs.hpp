@@ -12,7 +12,8 @@
 //   `rescan`), since Apply only takes packs the game knows. Handing the file to the game as a double-click would do
 //   (file activation) is not used: on a PC it was tried on, it closed the running game.
 namespace packui{
-struct Pack{std::string id,name,detail,about,subpack;std::wstring dir;int version[3]{},icon=-1;bool active=false,known=true;};
+std::string originalSelection;bool wasMissing=false;
+struct Pack{nickel::json::Value original;std::string id,name,detail,about;std::wstring dir;int version[3]{},icon=-1;bool active=false,known=true;};
 std::vector<Pack> packs;bool loaded=false,changed=false,applied=false;float scroll=0;std::string error;
 // Pack icons (pack_icon.png, scaled to 64 x 64) share one 512 x 512 image (overlay slot 6): 64 packs at most, the rest show a letter.
 constexpr int kIconCell=64,kIconsPerRow=8,kIconSheet=kIconCell*kIconsPerRow;std::vector<unsigned char> iconSheet;bool iconDirty=false,namesRaw=false;
@@ -62,11 +63,15 @@ void Load(){packs.clear();changed=false;scroll=0;error.clear();loaded=false;cons
  for(auto& folder:Folders(json)){WIN32_FIND_DATAW f{};const HANDLE h=FindFirstFileW((folder+L"\\*").c_str(),&f);if(h==INVALID_HANDLE_VALUE)continue;
   do{if(!(f.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)||f.cFileName[0]==L'.')continue;Pack p;if(!ReadPack(folder+L"\\"+f.cFileName,Utf8(f.cFileName),&p))continue;
    bool twice=false;for(auto& o:found)if(o.id==p.id)twice=true;if(!twice)found.push_back(p);}while(FindNextFileW(h,&f));FindClose(h);}
- const icons::Json active=icons::ParseText(ReadAll(json));
- for(auto& e:active.items){const icons::Json* id=e.get("pack_id");if(!id)continue;const std::string want=CleanId(id->text);if(want.size()<32)continue;bool twice=false;for(auto& o:packs)if(o.id==want)twice=true;if(twice)continue;
+ nickel::json::Value entries;
+ if(!nickel::packs::ReadSelection(json,originalSelection,wasMissing)||!nickel::packs::Selection(originalSelection,entries)){
+  error="Cannot read the active pack list. Check the file, then press Refresh.";return;}
+ for(size_t i=0;i<entries.size();++i){
+  const auto& entry=entries.At(i);
+  const auto want=Lower(entry["pack_id"].AsString());
   Pack p;auto it=std::find_if(found.begin(),found.end(),[&](const Pack& o){return o.id==want;});
-  if(it!=found.end()){p=*it;found.erase(it);}else{p.id=want;p.known=false;p.name="Pack not found on this PC";p.detail=want;Version(e.get("version"),p.version);}
-  if(const icons::Json* sub=e.get("subpack"))p.subpack=sub->text;p.active=true;packs.push_back(p);}
+  if(it!=found.end()){p=*it;found.erase(it);}else{p.id=want;p.known=false;p.name="Pack not found on this PC";p.detail=want;}
+  p.original=entry;p.active=true;packs.push_back(std::move(p));}
  std::sort(found.begin(),found.end(),[](const Pack& a,const Pack& b){return Lower(a.name)<Lower(b.name);});for(auto& p:found)packs.push_back(p);loaded=true;namesRaw=true;LoadIcons();}
 // import: 0 idle, 1 choosing a file, 3 failed (not a resource pack, or it could not be unpacked), 4 unpacked into resource_packs
 std::atomic<int> importState{0};double importAt=0;int importReads=0;
@@ -101,11 +106,20 @@ void ImportThread(HWND owner,std::wstring json){int result=0;
    if(chosen)chosen->Release();dialog->Release();}
   CoUninitialize();}
  if(result==4)game::PackSwitcher().rescan=1;importState=result;}
-bool Write(){const std::wstring json=JsonPath();if(json.empty())return false;std::string out="[";bool first=true;
- for(auto& p:packs)if(p.active){if(!first)out+=",";first=false;out+="{\"pack_id\":\""+p.id+"\",";
-  if(!p.subpack.empty()){out+="\"subpack\":\"";for(char ch:p.subpack){if(ch=='"'||ch=='\\')out+='\\';if((unsigned char)ch>=32)out+=ch;}out+="\",";}
-  out+="\"version\":["+std::to_string(p.version[0])+","+std::to_string(p.version[1])+","+std::to_string(p.version[2])+"]}";}
- out+="]";std::ofstream file(json,std::ios::binary|std::ios::trunc);if(!file)return false;file<<out;file.flush();return (bool)file;}
+bool Write(){
+ const std::wstring file=JsonPath();if(file.empty())return false;
+ using nickel::json::Value;
+ Value order=Value::MakeArray();
+ for(const auto& p:packs)if(p.active){
+  if(p.original.IsObject()){order.Push(p.original);continue;}
+  auto entry=Value::MakeObject(),version=Value::MakeArray();
+  for(int n:p.version)version.Push(Value::MakeInt(n));
+  entry.Set("pack_id",Value::MakeString(p.id));entry.Set("version",std::move(version));order.Push(std::move(entry));
+ }
+ const auto data=nickel::json::Serialize(order);
+ if(!nickel::packs::Replace(file,originalSelection,wasMissing,data))return false;
+ originalSelection=data;wasMissing=false;return true;}
+
 }
 void DrawPackManager(float opacity){
  using namespace packui;auto& io=ImGui::GetIO();auto& shared=game::PackSwitcher();if(opacity<=0)return;
@@ -119,25 +133,27 @@ void DrawPackManager(float opacity){
   else{fill=over?Rgba(35,35,44,opacity):Rgba(20,20,27,opacity);ink=Rgba(235,235,240,(style==3?.35f:1.f)*opacity);}
   d->AddRectFilled(lo,hi,fill,0);d->AddRect(lo,hi,Rgba(255,255,255,22/255.f*opacity),0,0,k);const float tw=width(semibold,16.392f,label);text(semibold,16.392f,ImVec2((lo.x+hi.x-tw)/2,(lo.y+hi.y-16.392f*k)/2),label,ink);
   return over&&ImGui::IsMouseClicked(0);};
- if(packsReload){packsReload=false;loaded=false;applied=false;if(importState!=1)importState=0;}
+ if(packsReload){packsReload=false;loaded=false;error.clear();packs.clear();applied=false;if(importState!=1)importState=0;}
  // after an import the game needs a moment: the list is read again 2, 5, 10 and 20 s later (not over unsaved changes)
  {const int state=importState;static int seen=0;if(state!=seen){seen=state;if(state==4){importAt=ImGui::GetTime();importReads=0;}}
   static const double waits[4]={2,5,10,20};if(state==4&&importReads<4&&ImGui::GetTime()-importAt>waits[importReads]){++importReads;if(!changed){const size_t before=packs.size();Load();if(packs.size()>before)importReads=4;}}}
- if(!loaded&&shared.pathTried)Load();
+ if(!loaded&&error.empty()&&shared.pathTried)Load();
  d->AddRectFilled(ImVec2(0,0),ImVec2(W,H),Rgba(0,0,0,110/255.f*opacity));
  const float ww=std::min(W*.86f,k*960),wh=H*.8f,x0=(W-ww)/2,y0=(H-wh)/2,x1=x0+ww,y1=y0+wh;
  d->AddRectFilled(ImVec2(x0,y0),ImVec2(x1,y1),Rgba(16,15,22,238/255.f*opacity),0);d->AddRect(ImVec2(x0,y0),ImVec2(x1,y1),Rgba(255,255,255,18/255.f*opacity),0,0,k);
  int active=0;for(auto& p:packs)active+=p.active;
  // one line under the title: what happened to the last Apply, else what the list holds
  std::string sub;ImU32 subInk=Rgba(148,148,160,opacity);const int status=shared.status;
- if(!shared.pathTried)sub="Waiting for the game...";
- else if(!loaded)sub="The game did not say where it keeps its active packs. Pack Switcher cannot work on this game version.";
+ if(shared.fault)sub="Pack reload stopped. Restart the game before trying again.";
+ else if(!shared.pathTried)sub="Waiting for the game...";
+ else if(!loaded&&error.empty())sub="The game did not say where it keeps its active packs. Pack Switcher cannot work on this game version.";
  else if(!error.empty()){sub=error;subInk=Rgba(246,160,171,opacity);}
  else if(importState==1)sub="Choose a .mcpack or .zip file in the window that opened.";
  else if(importState==3){sub="That file is not a resource pack (.mcpack or .zip), or it could not be unpacked.";subInk=Rgba(246,160,171,opacity);}
  else if(importState==4&&importReads<4){sub=shared.scanned==3?"Pack added. The game will see it after a restart.":shared.scanned==1?"Pack added. You can switch it on once you are back in the game's main menu.":"Pack added. Switch it on with Add, then press Apply.";subInk=Rgba(125,220,160,opacity);}
+ else if(shared.busy||shared.request)sub="Reloading packs...";
  else if(applied&&!changed){
-  if(status==1){sub=shared.included==0?"Reloaded, but this world or server does not let your own packs show.":"Packs reloaded. The game is loading the new textures.";if(shared.included!=0)subInk=Rgba(125,220,160,opacity);}
+  if(status==1){sub=shared.included==0?"Reloaded, but this world or server does not let your own packs show.":"Reloaded. Held items may keep their old texture until you rejoin.";if(shared.included!=0)subInk=Rgba(125,220,160,opacity);}
   else if(status==6){sub="Saved. The game was busy and could not redraw now; they apply when you leave the world.";subInk=Rgba(246,200,120,opacity);}
   else if(status==3){sub="Saved, but the game is not using your own packs here. They will apply once you leave.";subInk=Rgba(246,200,120,opacity);}
   else if(status==4||status==5){sub="Saved for the next start, but the game could not reload them now.";subInk=Rgba(246,160,171,opacity);}
@@ -147,9 +163,9 @@ void DrawPackManager(float opacity){
  text(bold,23.222f,ImVec2(x0+20*k,y0+14*k),"Resource Packs",Rgba(255,255,255,opacity));text(regular,16.392f,ImVec2(x0+20*k,y0+14*k+23.222f*k+2*k),Fit(regular,16.392f*T,sub,ww-40*k-410*k),subInk);
  const float by0=y0+18*k,by1=by0+28*k;if(button(ImVec2(x1-48*k,by0),ImVec2(x1-20*k,by1),"\xc3\x97",0)){packsOpen=false;if(gameWindowForKeys)CloseMenu(gameWindowForKeys);return;}
  float bx=x1-48*k-8*k;
- if(button(ImVec2(bx-100*k,by0),ImVec2(bx,by1),"Apply",loaded&&changed?1:3)){error.clear();if(Write()){changed=false;applied=true;shared.status=0;shared.included=-1;shared.request=1;}else error="Could not write the game's active packs file.";}bx-=100*k+8*k;
+ if(button(ImVec2(bx-100*k,by0),ImVec2(bx,by1),"Apply",loaded&&changed&&!shared.busy&&!shared.fault&&!shared.request&&importState!=1?1:3)){error.clear();if(Write()){changed=false;applied=true;shared.status=0;shared.included=-1;shared.request=1;}else error="Could not save. Refresh the list and check file access.";}bx-=100*k+8*k;
  if(button(ImVec2(bx-100*k,by0),ImVec2(bx,by1),"Refresh",shared.pathTried?0:3)){applied=false;if(importState!=1)importState=0;Load();return;}bx-=100*k+8*k;
- if(button(ImVec2(bx-110*k,by0),ImVec2(bx,by1),"Add pack",loaded&&importState!=1?1:3)){applied=false;error.clear();importState=1;std::thread(ImportThread,gameWindowForKeys?GetAncestor(gameWindowForKeys,GA_ROOT):nullptr,JsonPath()).detach();}
+ if(button(ImVec2(bx-110*k,by0),ImVec2(bx,by1),"Add pack",loaded&&!shared.busy&&!shared.fault&&importState!=1?1:3)){applied=false;error.clear();importState=1;std::thread(ImportThread,gameWindowForKeys?GetAncestor(gameWindowForKeys,GA_ROOT):nullptr,JsonPath()).detach();}
  if(packs.empty())return;
  if(namesRaw){namesRaw=false;for(auto& p:packs){const std::string was=p.name;p.name=Drawable(semibold,p.name);if(p.name.empty())p.name=Drawable(semibold,was.empty()?p.detail:p.id);p.about=Drawable(regular,p.about);p.detail=Drawable(regular,p.detail);}}
  if(iconDirty&&UpdateImage&&!iconSheet.empty()&&UpdateImage(6,iconSheet.data(),kIconSheet,kIconSheet))iconDirty=false;

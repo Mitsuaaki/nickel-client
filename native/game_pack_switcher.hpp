@@ -29,7 +29,7 @@
 
 namespace game {
 // status: 0 nothing yet / reload pending, 1 reloaded, 3 the game keeps own packs out here, 4 fault, 5 game function not found
-struct PackSwitcherShared{std::atomic<bool> enabled{false},pathTried{false};std::atomic<int> request{0},status{0},included{-1},rescan{0};std::atomic<int> scanned{0};std::atomic<bool> quiet{false};bool forcing=false,forced=false;int hook=0,stage=0;uint64_t stepSince=0,platform=0,platformTable=0;uint64_t repo=0,packsBefore=0;
+struct PackSwitcherShared{std::atomic<bool> enabled{false},pathTried{false},busy{false};std::atomic<int> request{0},status{0},included{-1},rescan{0};std::atomic<int> scanned{0};std::atomic<bool> quiet{false};bool forcing=false,forced=false;int hook=0,stage=0;uint64_t stepSince=0,platform=0,platformTable=0;uint64_t repo=0,packsBefore=0;
  std::mutex guard;std::string path;volatile long fault=0;int settle=0;void(*log)(const char*)=nullptr;};
 inline PackSwitcherShared& PackSwitcher(){static auto* s=new PackSwitcherShared;return *s;}
 
@@ -187,36 +187,39 @@ inline void PackDiag(const Context& c,uintptr_t game,const char* when){auto& s=P
  auto count=[&](uint32_t offset){uint64_t stack{},first{},last{};return Read(manager+offset,&stack)&&stack&&Read(stack+8,&first)&&Read(stack+0x10,&last)&&last>=first?(int)((last-first)/V70(0x128,0x120)):-1;};
  uint8_t flags[3]{};ReadBytes(manager+V70(0x178,0x188),flags,3);const uint64_t keepsOut=Virtual(c,game,0x700);uint64_t out{};const bool asked=keepsOut&&CallGetter(keepsOut,game,&out);
  char line[240];snprintf(line,sizeof(line),"Pack Switcher: %s: packs per stack %d / %d (global) / %d / %d, composed %d; flags %d %d %d; keeps own packs out %d; forced %d",when,count(0x130),count(0x138),count(0x140),count(0x148),count(0x58),flags[0],flags[1],flags[2],asked?(int)(out&1):-1,(int)s.forced);s.log(line);}
-inline void PackSwitcherWork(uintptr_t game){auto& s=PackSwitcher();if(!s.enabled||!game)return;Context c{};if(!Supported(&c.base,&c.size))return;
+inline void PackSwitcherWork(uintptr_t game){auto& s=PackSwitcher();if(!game)return;
+ // Complete the outstanding graphics restore even when the user has switched the module off.
+ if(!s.enabled&&!s.stage&&!s.request&&!s.settle)return;
+ Context c{};if(!Supported(&c.base,&c.size)){if(s.stage){PackPlatformRestore();s.stage=0;s.busy=false;s.status=5;}return;}
  if(!s.pathTried){char text[1024]{};const uint32_t function=Rva(0x17ce790);const bool ok=function&&PackPathRaw(c.base+function,text,sizeof(text));
   {std::lock_guard<std::mutex> lock(s.guard);s.path=ok?text:"";}s.pathTried=true;
   if(s.log){char line[1200];snprintf(line,sizeof(line),ok?"Pack Switcher: active packs file %s":"Pack Switcher: the game did not give the active packs file%s",ok?text:"");s.log(line);}}
   // Reading the folders again drops and rediscovers every user pack, the packs a server sent included (seen: a level stack
  // of 9 packs left with 7), so it only happens while no world is loaded; until then it stays asked for (scanned 1).
- if(s.rescan.load()){Context world{};if(Local(&world)){s.scanned=1;}else{s.rescan=0;const bool ok=PackRescanRaw(c,game);s.scanned=ok?2:3;if(ok)s.request=1;   // the game empties its stack of own packs when it reads the folders again: it is rebuilt from the active packs file right away
+ if(s.enabled&&!s.stage&&s.rescan.load()){Context world{};if(Local(&world)){s.scanned=1;}else{s.rescan=0;const bool ok=PackRescanRaw(c,game);s.scanned=ok?2:3;if(ok)s.request=1;   // the game empties its stack of own packs when it reads the folders again: it is rebuilt from the active packs file right away
   if(s.log){char line[160];uint64_t packs{},first{},last{};const bool counted=ok&&Read(s.repo+0x38,&packs)&&packs&&Read(packs,&first)&&Read(packs+8,&last);
    snprintf(line,sizeof(line),ok?"Pack Switcher: the game read the player's pack folders again (%d packs known, list %s)":"Pack Switcher: this game build cannot be asked to read its pack folders again",counted?(int)((last-first)/0x20):-1,first!=s.packsBefore?"renewed":"unchanged");s.log(line);}}}
- if(!s.stage&&s.request.exchange(0)){PackDiag(c,game,"before");const int result=PackReloadRaw(c,game);PackDiag(c,game,"after");s.settle=result==1?600:0;if(result==1)PackSettleRaw(c,game);else if(result==2||result==6){uint8_t included{};if(Read(PackManager(c,game)+V70(0x17a,0x18a),&included))s.included=included?1:0;}s.quiet=result==2||result==6;s.status=result==2?1:result;
+ if(!s.stage&&s.request.load()){s.busy=true;s.request.exchange(0);PackDiag(c,game,"before");const int result=PackReloadRaw(c,game);PackDiag(c,game,"after");s.settle=result==1?600:0;if(result==1)PackSettleRaw(c,game);else if(result==2||result==6){uint8_t included{};if(Read(PackManager(c,game)+V70(0x17a,0x18a),&included))s.included=included?1:0;}s.quiet=result==2||result==6;s.status=result==2?0:result;s.busy=result==2;
   if(s.log)s.log(result==1?"Pack Switcher: packs reloaded from the active packs file":result==2?"Pack Switcher: inside a world, stack recomposed quietly; the game suspends and resumes its graphics":result==3?"Pack Switcher: the game keeps own packs out here, nothing changed":result==6?"Pack Switcher: inside a world, stack recomposed but the graphics could not be restarted (busy or unexpected game code); packs follow when the world is left":"Pack Switcher: reload function not found in this game build");}
  else if(s.stage){uint32_t state{};const bool read=Read(game+0x2dc,&state),late=GetTickCount64()-s.stepSince>kPackResumeLimitMs;
   // stage 1: the resume is queued, the game's first step (onResumeBegin) sets the state away from resumed; stage 2: until it is back
   if(s.stage==1&&read&&state!=kPackResumed){s.stage=2;if(s.log){char line[96];snprintf(line,sizeof(line),"Pack Switcher: the game is resuming its graphics (state %u)",state);s.log(line);}}
   if(s.stage<3&&!late&&!(s.stage==2&&read&&state==kPackResumed))return;
   if(s.stage==3){const int r=PackAtlasWaitRaw(c,game);if(r==0&&GetTickCount64()-s.stepSince<kPackAtlasLimitMs)return;
-   s.stage=0;if(s.log){char line[96];snprintf(line,sizeof(line),"Pack Switcher: atlases %s after %u ms",r==1?"loaded":r<0?"built (wait skipped, unexpected code)":"still loading",(unsigned)(GetTickCount64()-s.stepSince));s.log(line);}}
+   s.stage=0;if(r!=1){s.status=6;s.busy=false;if(s.log)s.log("Pack Switcher: texture atlases unavailable, leave the world to finish loading");return;}if(s.log){char line[96];snprintf(line,sizeof(line),"Pack Switcher: atlases %s after %u ms",r==1?"loaded":r<0?"built (wait skipped, unexpected code)":"still loading",(unsigned)(GetTickCount64()-s.stepSince));s.log(line);}}
   else{PackPlatformRestore();if(s.log){char line[96];snprintf(line,sizeof(line),"Pack Switcher: resume over after %u ms (state %u)",(unsigned)(GetTickCount64()-s.stepSince),state);s.log(line);}
-   if(late){s.stage=0;if(s.log)s.log("Pack Switcher: the game's graphics resume did not finish in time; platform answer restored");return;}
-   Context here{};if(!Local(&here)){s.stage=0;return;}   // the world was left meanwhile: nothing drawn to rebuild
+   if(late){s.stage=0;s.status=6;s.busy=false;if(s.log)s.log("Pack Switcher: the game's graphics resume did not finish in time; platform answer restored");return;}
+   Context here{};if(!Local(&here)){s.stage=0;s.status=6;s.busy=false;return;}   // the world was left meanwhile: nothing drawn to rebuild
    PackColormapsRaw(c);const bool generated=PackGeneratedTexturesRaw(c,game);PackAtlasesRaw(c,game);const bool sky=PackSkyRaw(c);
    if(s.log&&(!generated||!sky)){char line[120];snprintf(line,sizeof(line),"Pack Switcher: generated textures %s, sky %s",generated?"made again":"skipped",sky?"chosen again":"skipped");s.log(line);}
    s.stage=3;s.stepSince=GetTickCount64();return;}
   Context world{};PackRegistryScope scope{};const bool scoped=PackRegistryEnter(c,game,&scope);
-  const bool items=scoped&&Local(&world)&&PackClientRaw(c,game,world.client),held=items;PackRegistryLeave(c,&scope);
+  const bool items=scoped&&Local(&world)&&PackClientRaw(c,game,world.client),held=items;PackRegistryLeave(c,&scope);s.status=held?1:6;s.busy=false;
   if(s.log)s.log(held?"Pack Switcher: the game resumed its graphics (textures, atlases, fonts, particles, animations, actors, lighting, held items)":"Pack Switcher: the game resumed its graphics, held items not cleared (no world, no item registry or function not found)");}
  else if(s.settle>0){--s.settle;PackSettleRaw(c,game);if(s.settle==480)PackDiag(c,game,"120 updates later");}}
 inline int PackFaultFilter(EXCEPTION_POINTERS* info,uintptr_t* where){*where=info&&info->ExceptionRecord?(uintptr_t)info->ExceptionRecord->ExceptionAddress:0;return EXCEPTION_EXECUTE_HANDLER;}
 inline void PackSwitcherGameUpdate(void* game){auto& s=PackSwitcher();if(s.fault)return;uintptr_t where=0;
- __try{PackSwitcherWork((uintptr_t)game);}__except(PackFaultFilter(GetExceptionInformation(),&where)){InterlockedExchange(&s.fault,1);s.forcing=false;PackPlatformRestore();s.status=4;
+ __try{PackSwitcherWork((uintptr_t)game);}__except(PackFaultFilter(GetExceptionInformation(),&where)){InterlockedExchange(&s.fault,1);s.forcing=false;PackPlatformRestore();s.status=4;s.busy=false;
   if(s.log){HMODULE module{};char name[MAX_PATH]{};char line[400];GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,(LPCSTR)where,&module);if(module)GetModuleFileNameA(module,name,MAX_PATH);
    const char* file=strrchr(name,'\\');snprintf(line,sizeof(line),"Pack Switcher: fault caught at %s+0x%llx (stage %d), module stopped until restart",file?file+1:"?",(unsigned long long)(where-(uintptr_t)module),s.stage);s.log(line);}}}
 }
