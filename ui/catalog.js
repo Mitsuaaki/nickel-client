@@ -1058,7 +1058,7 @@ window.NICKEL_CATALOG = {
   {
    "id": "fast_bow",
    "name": "Fast Bow",
-   "description": "Charge a drawn bow faster in solo or localhost",
+   "description": "Charge a drawn bow faster",
    "category": "Combat",
    "settings": [
     {
@@ -2182,7 +2182,7 @@ window.NICKEL_CATALOG = {
   {
    "id": "auto_lava",
    "name": "Auto Lava",
-   "description": "Place one lava bucket at a nearby target in solo or localhost",
+   "description": "Place one lava bucket at a nearby target",
    "category": "Combat",
    "settings": [
     {
@@ -4630,7 +4630,7 @@ window.NICKEL_CATALOG = {
   {
    "id": "quick_totem",
    "name": "Quick Totem",
-   "description": "Equip once in solo or localhost inventory without removing a held totem",
+   "description": "Equip a totem once from the inventory without replacing a held totem",
    "category": "Player",
    "settings": [
     {
@@ -8243,7 +8243,7 @@ window.NICKEL_CATALOG = {
   {
    "id": "seed_ore_esp",
    "name": "Seed Ore ESP",
-   "description": "Map nearby ores in solo and compare worlds with the same seed",
+   "description": "Map nearby loaded ores and compare worlds when their seed is available",
    "category": "Visuals",
    "settings": [
     {
@@ -8633,7 +8633,7 @@ window.NICKEL_CATALOG = {
     {
      "id": "reference_only",
      "name": "Reference Only",
-     "description": "Only show coordinates recorded in a solo world of the same seed and dimension",
+     "description": "Only show records matching the current seed and dimension",
      "kind": "bool",
      "minimum": 0,
      "maximum": 1,
@@ -10248,25 +10248,9 @@ window.NICKEL_CATALOG = {
   {
    "id": "disabler",
    "name": "Disabler",
-   "description": "Pauses Blink and Fake Lag in local worlds",
+   "description": "Pause Blink and Fake Lag while enabled",
    "category": "Utility",
    "settings": [
-    {
-     "id": "include_loopback",
-     "name": "Local Server",
-     "description": "Also apply to a server on this PC",
-     "kind": "bool",
-     "minimum": 0,
-     "maximum": 1,
-     "step": 1,
-     "number": 0,
-     "text": "",
-     "options": [],
-     "unit": "",
-     "dependsOn": -1,
-     "dependsEqual": true,
-     "dependsValue": 0
-    },
     {
      "id": "pause_delays",
      "name": "Other Delays",
@@ -11384,7 +11368,7 @@ window.NICKEL_CATALOG = {
   {
    "id": "spoofer",
    "name": "Spoofer",
-   "description": "Simulates IDs for local tests only",
+   "description": "Preview simulated IDs on this PC without changing login data",
    "category": "Utility",
    "settings": [
     {
@@ -11456,7 +11440,7 @@ window.NICKEL_CATALOG = {
   {
    "id": "edition_faker",
    "name": "Edition Faker",
-   "description": "Simulates a platform for local tests only",
+   "description": "Preview a platform on this PC without changing login data",
    "category": "Utility",
    "settings": [
     {
@@ -11522,7 +11506,7 @@ window.NICKEL_CATALOG = {
   {
    "id": "raw_input_buffer",
    "name": "Raw Input Buffer",
-   "description": "Recover short raw clicks between samples in solo or localhost",
+   "description": "Recover short raw clicks between input samples",
    "category": "Utility",
    "settings": [
     {
@@ -13238,7 +13222,7 @@ window.NICKEL_CATALOG = {
   {
    "id": "nickel_users",
    "name": "Nickel Users",
-   "description": "Show consenting players on this PC and localhost port",
+   "description": "Show consenting Nickel sessions on this PC connected to the same server",
    "category": "HUD",
    "settings": [
     {

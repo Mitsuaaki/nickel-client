@@ -534,20 +534,20 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
  if(!profile&&m.id=="seed_ore_esp"){
   std::string status;
   {auto& s=game::Survey();std::lock_guard<std::mutex> lock(s.guard);status=s.frame.status;}
-  if(status.empty())status=m.enabled?"Waiting for a solo world":"Local surveys only";
+  if(status.empty())status=m.enabled?"Waiting for a world":"Off";
   Label(d,regular,12*s,R(24,0),Fit(regular,12,status,245).c_str(),muted);y+=25;
  }
  if(!profile&&(m.id=="spoofer"||m.id=="edition_faker"||m.id=="disabler")){
   const auto& trial=nickel::trials::Current();
   auto hint=[&](const std::string& line){Label(d,regular,12*s,R(24,0),Fit(regular,12,line,245).c_str(),muted);y+=21;};
-  if(m.id=="disabler")hint(!m.enabled?"Off":trial.paused?"Local delays paused":"Waiting for a local world");
+  if(m.id=="disabler")hint(m.enabled?"Client delays paused":"Off");
   else{hint("Local simulation only. Login unchanged.");
    if(!m.enabled)hint("Off");
    else if(m.id=="spoofer"&&!trial.fields)hint("Select a field to simulate.");
-   else if(!trial.active)hint("Join a world or localhost to test.");
+   else if(!trial.active)hint("Join a world or server to test.");
    else{hint(trial.preview);
     std::istringstream labels(trial.labels);std::string row;while(std::getline(labels,row))hint(row);
-    hint(trial.saved?"Profile ready for /test network":"Local preview only");}}
+    hint(trial.saved?"Test profile saved on this PC":"Local preview only");}}
   y+=8;}
  // Visibility condition (e.g. Kill Aura shows "Aim Range" only in Silent mode).
  auto shown=[&](const Setting& setting){
@@ -868,7 +868,7 @@ void DrawHud(ImTextureID logo){
  MenuFrameUi frameUi;
  const auto options=runtime::ReadFrameOptions(ImGui::GetTime(),frameUi,connectionOptions[0].value,connectionOptions[1].value);
  auto* users=options.users;
- auto* oreMap=options.oreMap;
+ static Module* oreMap=ModuleById("seed_ore_esp");
  UpdateHudShown();ImDrawList* const worldList=ImGui::GetBackgroundDrawList();
  auto& io=ImGui::GetIO();ImDrawList* d=HudList();float stack=10;std::vector<std::string> drawn;ScriptsFrame(drawn);DrawCrosshair();lyricsLog=WriteLog;DrawSubtitles(drawn);
  // Motion Blur pixel shader: reprojection between adjacent camera frames.
@@ -964,20 +964,20 @@ void DrawHud(ImTextureID logo){
  {
   static nickel::practice::Presence presence;
   static std::vector<std::string> roster;
-  static ULONGLONG refresh=0;static unsigned port=0;
-  const unsigned next=ModuleEnabled(users)&&options.localScope==nickel::trials::Scope::Loopback?options.port:0;
-  if(port!=next){port=next;roster.clear();refresh=0;}
-  if(!port||!Flag(*users,"share",false))presence.Share(0,{},false);
-  if(port&&GetTickCount64()>=refresh){
+  static ULONGLONG refresh=0;static uint64_t server=0;
+  const uint64_t next=ModuleEnabled(users)?options.session.server:0;
+  if(server!=next){presence.Share(0,{},false);server=next;roster.clear();refresh=0;}
+  if(!server||!Flag(*users,"share",false))presence.Share(0,{},false);
+  if(server&&GetTickCount64()>=refresh){
    refresh=GetTickCount64()+500;roster.clear();
    uint64_t id{};char self[96]{};
    bool local=game::LocalIdentity(&id,self,sizeof(self));
-   presence.Share(port,self,local&&Flag(*users,"share",false));
+   presence.Share(server,self,local&&Flag(*users,"share",false));
    game::PlayerNames names{};uint64_t rva{};
    if(game::ReadPlayerNames(&names,&rva)==1)
-    for(int i=0;i<names.count;i++)if(nickel::practice::Presence::Visible(port,names.names[i]))roster.emplace_back(names.names[i]);
+    for(int i=0;i<names.count;i++)if(nickel::practice::Presence::Visible(server,names.names[i]))roster.emplace_back(names.names[i]);
   }
-  if(ModuleEnabled(users)&&(port||hudEditing)){
+  if(ModuleEnabled(users)&&(options.session.joined||hudEditing)){
    auto rows=roster;rows.insert(rows.begin(),"Nickel ("+std::to_string(roster.size())+")");
    textBox("nickel_users",*users,rows,10,stack);
   }
@@ -1461,7 +1461,7 @@ void DrawHud(ImTextureID logo){
   static Module* airPlaceM=ModuleById("air_place");const bool useAir=airPlaceM&&airPlaceM->enabled&&Flag(*airPlaceM,"preview",true);static Module* bedBreakerM=ModuleById("bed_breaker");const bool useBed=bedBreakerM&&bedBreakerM->enabled&&Flag(*bedBreakerM,"outline",true);static Module* regenM=ModuleById("regen");const bool useRegen=regenM&&regenM->enabled&&Flag(*regenM,"outline",true);static Module* baseFinderM=ModuleById("base_finder");const bool useBase=baseFinderM&&baseFinderM->enabled;const bool useSchem=[]{auto& sc=game::Schematics();std::lock_guard<std::recursive_mutex> l(sc.guard);return !sc.list.empty();}();
   static Module* hitboxM=ModuleById("hitbox");const bool useHitbox=hitboxM&&hitboxM->enabled&&Flag(*hitboxM,"render",false);
   static Module* backtrackM=ModuleById("backtrack");const bool useBacktrackBox=!options.pauseDelays&&backtrackM&&backtrackM->enabled&&Flag(*backtrackM,"real_position_indicator",true);
-  const bool useOres=ModuleEnabled(oreMap)&&options.localScope==nickel::trials::Scope::Solo;
+  const bool useOres=ModuleEnabled(oreMap);
   game::OreFrame ores;ImVec4 oreColors[10]{};
   {
    game::OreOptions opt;opt.enabled=useOres;

@@ -1,12 +1,12 @@
-// Target selection, aim and local practice modules.
+// Target selection, aim and placement settings.
 #pragma once
 
-static void SyncAimAssist(const FrameOptions& frame, HookRequests& hooks) {
+static void SyncAimAssist(HookRequests& hooks) {
     // Aim Assist (game_aim_assist.hpp): GameUpdate hook #30, packet send (Bypass), rotation manager.
     {
         static Module* aa = ModuleById("aim_assist");
         auto& s = game::AimAssist();
-        const bool on = aa && aa->enabled && (!frame.silentPractice || frame.practice);
+        const bool on = ModuleEnabled(aa);
         {
             std::lock_guard<std::mutex> lock(s.guard);
             if (s.enabled != on) {
@@ -27,7 +27,8 @@ static void SyncAimAssist(const FrameOptions& frame, HookRequests& hooks) {
                     return st ? (float)st->number : d;
                 };
                 const std::string mode = pick("mode");
-                k.mode = frame.silentPractice ? 3 : mode == "Lock On" ? 2 : mode == "Interpolate" ? 1 : 0;
+                const bool natural = mode == "Silent Natural";
+                k.mode = natural ? 3 : mode == "Lock On" ? 2 : mode == "Interpolate" ? 1 : 0;
                 const std::string tm = pick("target_mode");
                 k.targetMode = tm == "Switch" ? 1 : 0;
                 const std::string sb = pick("sort_by");
@@ -49,9 +50,9 @@ static void SyncAimAssist(const FrameOptions& frame, HookRequests& hooks) {
                 k.vertical = Flag(*aa, "vertical", false);
                 k.weaponsOnly = Flag(*aa, "weapons_only", false);
                 k.throughWalls = Flag(*aa, "through_walls", true);
-                k.silent = frame.silentPractice || Flag(*aa, "silent", false);
-                s.bypass = !frame.silentPractice && Flag(*aa, "bypass", false);
-                if (frame.silentPractice) {
+                k.silent = natural || Flag(*aa, "silent", false);
+                s.bypass = !natural && Flag(*aa, "bypass", false);
+                if (natural) {
                     k.responseMs = num("response", 120);
                     k.height = num("height", 70) * .01f;
                 }
@@ -173,18 +174,19 @@ static void SyncPlacementActions(const FrameOptions& frame) {
         }
     }
     {
+        static Module* lava = ModuleById("auto_lava");
         auto& s = game::Lava();
-        if ((s.finished.exchange(false) || !frame.practice) && ModuleEnabled(frame.lava)) {
-            frame.lava->enabled = false;
-            frame.ui.Persist(*frame.lava);
+        if (s.finished.exchange(false) && ModuleEnabled(lava)) {
+            lava->enabled = false;
+            frame.ui.Persist(*lava);
         }
-        const bool wanted = frame.practice && ModuleEnabled(frame.lava);
+        const bool wanted = ModuleEnabled(lava);
         if (wanted) {
-            s.playersOnly = Flag(*frame.lava, "players_only", true);
-            if (auto r = Find(*frame.lava, "range")) {
+            s.playersOnly = Flag(*lava, "players_only", true);
+            if (auto r = Find(*lava, "range")) {
                 s.range = std::clamp(int(r->number), 2, 5);
             }
-            if (auto d = Find(*frame.lava, "delay")) {
+            if (auto d = Find(*lava, "delay")) {
                 s.delay = std::clamp(int(d->number), 0, 2000);
             }
             if (game::InstallScreenHook(WriteLog) == 1) {
@@ -610,7 +612,7 @@ static void SyncStickyAim() {
 }
 
 static void SyncTargeting(const FrameOptions& frame, HookRequests& hooks) {
-    SyncAimAssist(frame, hooks);
+    SyncAimAssist(hooks);
     SyncAutoAnchor();
     SyncCrouchReset();
     SyncPlacementActions(frame);

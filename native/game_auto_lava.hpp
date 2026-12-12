@@ -1,6 +1,6 @@
-// Auto Lava places one hotbar bucket on a supporting face in a practice world.
+// Auto Lava places one hotbar bucket on a supporting face.
 #pragma once
-#include "game_practice.hpp"
+#include "suggestion_rules.hpp"
 #include "game_auto_web.hpp"
 
 namespace game {
@@ -33,7 +33,7 @@ inline void LavaWork() {
     if(s.reset.exchange(false)){ActionCancel(kAutoLava);s.target={};}
     if(!s.enabled||s.active||s.finished)return;
     Context c{};float me[3]{};
-    if(!CombatNoInterface()||!Local(&c)||!StickyHasInput(c)||!PracticeAllowed()
+    if(!CombatNoInterface()||!Local(&c)||!StickyHasInput(c)
        ||!ActionPosition(c.actor,me)||!ActionHasItem(c,c.actor,"lava_bucket")){s.target={};return;}
     const float range=(float)s.range.load();
     float best=range*range;uint64_t id=0;
@@ -44,7 +44,7 @@ inline void LavaWork() {
     if(!s.target.Ready(id,GetTickCount64(),s.delay.load()))return;
     ActionSequence q;q.module=kAutoLava;
     q.conditions.push_back([](uintptr_t,int64_t start){
-        return Lava().enabled && CombatNoInterface() && PracticeAllowed() && ActionMs(start)<750;
+        return Lava().enabled && CombatNoInterface() && ActionMs(start)<750;
     });
     q.steps.push_back(StepFindName("lava_bucket"));
     q.steps.push_back([id](ActionCtx& x){

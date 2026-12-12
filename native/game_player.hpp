@@ -25,7 +25,7 @@
 #include "game_hand.hpp"
 #include "game_inventory.hpp"
 #include "afk_input.hpp"
-#include "game_practice.hpp"
+#include "suggestion_rules.hpp"
 #include <cctype>
 #include <mutex>
 #include <set>
@@ -97,7 +97,7 @@ inline void PlayerTickWork(){auto& s=Players();std::lock_guard<std::mutex> l(s.g
     if(p.object){*(uint64_t*)(p.object+0x30)=0;*(int32_t*)(p.object+0x38)=0;*(uint8_t*)(p.object+0x3c)=2;*(uint64_t*)(p.object+0x40)=id;SendPacket(c,p.object);s.sent=true;s.sentAt=ActionNs();}ReleasePacket(p);}}}
  if(!have)return;
  // Limit the extra local draw to the first twenty ticks of the same bow.
- if(s.bowSpeed>1&&!menuPause&&PracticeAllowed()){
+ if(s.bowSpeed>1&&!menuPause){
   const auto held=ActionHeld(c,c.actor);uintptr_t comp{};uint64_t ref{},item{};int left{};
   if(ActionNameIs(held,"bow")&&Element(c.registry,c.entity,"ItemInUseComponent",0x10,&comp)
      &&Read(comp,&ref)&&ref&&Read(ref,&item)&&item&&item==ActionItem(held)&&Read(comp+8,&left)){
@@ -168,7 +168,7 @@ inline void InvModulesFrameWork(){auto& m=InvMods();Context c{};bool totem,spoof
  if(!Local(&c))return;
  // A HUD pass can precede the inventory pass. Leave the key pending until that pass.
  const auto deadline=InvScreenOpen()?quickTotemUntil.exchange(0):0;
- if(deadline && GetTickCount64()<=deadline && !menuPause && PracticeAllowed()){
+ if(deadline && GetTickCount64()<=deadline && !menuPause){
   const auto hand=EquipmentContainer(c,c.actor,0);
   if(!hand||ActionSize(c,hand)<=1)return;
   const int slot=TotemFind(c,c.actor);uint8_t count{};

@@ -25,9 +25,10 @@ static void SyncPlayerTick(const FrameOptions& frame, HookRequests& hooks) {
                 }
                 tick = true;
             }
+            static Module* bow = ModuleById("fast_bow");
             s.bowSpeed = 0;
-            if (frame.practice && ModuleEnabled(frame.bow) && !frame.ui.MenuOpen() && frame.ui.GameplayAllowed()) {
-                if (auto v = Find(*frame.bow, "speed")) {
+            if (ModuleEnabled(bow) && !frame.ui.MenuOpen() && frame.ui.GameplayAllowed()) {
+                if (auto v = Find(*bow, "speed")) {
                     s.bowSpeed = std::clamp(int(v->number), 2, 10);
                 }
                 tick = true;

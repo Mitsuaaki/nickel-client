@@ -20,7 +20,7 @@
 // 1.26.70: timer chain client+0x1e0 -> +0xf8 (+0x1d0 / +0xe8 before), GuiData client+0x678 (+0x668), clip slot +0x1a0
 // (+0x198), sensitivity layer options+0xc88 (+0xc78); input mode 5 (gamepad and mouse) is new, 1 and 3 are unchanged.
 #pragma once
-#include "game_practice.hpp"
+#include "suggestion_rules.hpp"
 #include "game_combat.hpp"
 #include "game_free_look.hpp"
 #include "game_view.hpp"
@@ -139,7 +139,7 @@ inline bool AimSilentLike(const AimAssistConfig& k){auto& fl=FreeLookState();ret
 // Hold Click: the attack button is down, or was down less than 350 ms ago. Without that delay the help stopped between
 // two clicks, so it only worked part of the time for a player who clicks instead of holding.
 inline bool AimClickHeld(){static std::atomic<uint64_t> last{0};const uint64_t now=GetTickCount64();if(GetAsyncKeyState(VK_LBUTTON)&0x8000){last=now;return true;}const uint64_t was=last.load();return was&&now-was<=350;}
-inline bool AimGates(const Context& c,const AimAssistConfig& k){if(k.mode==3&&!PracticeAllowed())return false;if(k.holdClick&&(!overlay::GameplayInputAllowed()||!AimClickHeld()))return false;return !k.weaponsOnly||IsWeapon(c);}
+inline bool AimGates(const Context& c,const AimAssistConfig& k){if(k.holdClick&&(!overlay::GameplayInputAllowed()||!AimClickHeld()))return false;return !k.weaponsOnly||IsWeapon(c);}
 
 // GameUpdate: picks the target and submits the relative rotation request.
 inline void AimAssistWork(){auto& s=AimAssist();if(!s.enabled)return;AimAssistState& st=s.st;if(s.resetPending.exchange(false))st=AimAssistState{};
