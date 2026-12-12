@@ -172,6 +172,14 @@ inline void PbChestFillerReceive(PlayerBShared& s,uintptr_t packet,int id){auto&
  if(cls>=2||(cls==1&&!k.utility))return;if(s.stealer)return;   // never together with an enabled Chest Stealer
  Context c{};if(!Local(&c))return;if(!PbChestAccepted(st.track,packet,k.skipMenus))return;
  st.order=PbOrder(k.keepHotbar?9:0,ActionSize(c,ActionContainer(c.actor)),k.order);PbChestOpen(st,packet,k.startLo,k.startHi);}
+// A refused stack must not starve the next slot. A busy cursor leaves the order intact.
+inline void PbChestFailure(PbChestState& state,int slot,int result){
+ if(result!=2){
+  auto it=std::find(state.order.begin(),state.order.end(),slot);
+  if(it!=state.order.end())std::rotate(it,it+1,state.order.end());
+ }
+ state.wait=150;state.waitAt=ActionNs();state.waitValid=true;
+}
 // 1 = keep waiting before Auto Close: nothing taken yet, window under 1000 ms old and the container still empty.
 inline bool PbChestStealerWaits(const Context& c,const PbChestState& st,uint64_t box){if(st.took)return false;if(st.orderValid&&ActionMs(st.orderAt)>1000.0)return false;
  for(int i=0,n=ActionSize(c,box);i<n;++i)if(StackItem(ActionStackAt(c,box,i)))return false;return true;}
@@ -191,7 +199,9 @@ inline void PbChestStealerFrame(){auto& s=PlayerB();std::lock_guard<std::recursi
  for(const int slot:order){if(slot>=n)continue;const uint64_t stack=ActionStackAt(c,box,slot);const uint64_t item=StackItem(stack);if(!item||!PbCount(stack))continue;
   if(PbListed(k.ignored,item))continue;if(k.onlyUseful&&PbChestStealerUseless(c,c.actor,stack,item,inv))continue;
   const int free=PbFreeSlot(c,inv);if(free<0)break;
-  if(PbTransfer(c,c.actor,1,(uint8_t)e,slot,0xc,free,PbCount(stack))==0){st.took=true;st.wait=ActionRandom(k.delayLo,k.delayHi);st.waitAt=ActionNs();st.waitValid=true;}
+  const int result=PbTransfer(c,c.actor,1,(uint8_t)e,slot,0xc,free,PbCount(stack));
+  if(result==0){st.took=true;st.wait=ActionRandom(k.delayLo,k.delayHi);st.waitAt=ActionNs();st.waitValid=true;}
+  else PbChestFailure(st,slot,result);
   return;}
  if(k.autoClose&&!PbChestStealerWaits(c,st,box)){PbChestClose(c,st);PbChestReset(st);}}
 inline void PbChestFillerFrame(){auto& s=PlayerB();std::lock_guard<std::recursive_mutex> lock(s.guard);auto& st=s.fill;if(!s.filler||!st.active)return;const PbChestCfg& k=s.fillCfg;
@@ -202,7 +212,9 @@ inline void PbChestFillerFrame(){auto& s=PlayerB();std::lock_guard<std::recursiv
  for(const int slot:order){if(slot>=ActionSize(c,inv))continue;const uint64_t stack=ActionStackAt(c,inv,slot);const uint64_t item=StackItem(stack);if(!item||!PbCount(stack))continue;
   if(k.mode==1&&PbListed(k.kept,item))continue;if(k.mode==2&&!PbListed(k.dumped,item))continue;
   int free=-1;for(int i=0,n=ActionSize(c,box);i<n;++i)if(!StackItem(ActionStackAt(c,box,i))){free=i;break;}if(free<0)break;
-  if(PbTransfer(c,c.actor,1,0xc,slot,(uint8_t)e,free,PbCount(stack))==0){st.wait=ActionRandom(k.delayLo,k.delayHi);st.waitAt=ActionNs();st.waitValid=true;}
+  const int result=PbTransfer(c,c.actor,1,0xc,slot,(uint8_t)e,free,PbCount(stack));
+  if(result==0){st.wait=ActionRandom(k.delayLo,k.delayHi);st.waitAt=ActionNs();st.waitValid=true;}
+  else PbChestFailure(st,slot,result);
   return;}
  if(k.autoClose){PbChestClose(c,st);PbChestReset(st);}}
 

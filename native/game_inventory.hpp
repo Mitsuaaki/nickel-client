@@ -3,7 +3,7 @@
 // when idle, InteractPacket 0x21 (action 6 "open inventory", runtime id at +0x38) is sent. The ContainerOpenPacket
 // 0x2e of type -1 that answers is remembered and cancelled (no screen opens); the queue then runs on the next frame
 // and the window is closed with ContainerClosePacket 0x2f { window, type, 0 }. Without an answer within 1000 ms the
-// queue is cleared and the request resent.
+// request is retried once. A second timeout discards stale work and starts a short cooldown.
 // - ItemStackRequest (move, type 2): client handler at *(player+0xae0), active if vtable[1]; game function at RVA
 // 0x2b71330 (handler, no screen) when +0x68 is empty. Containers are resolved by RVA 0x2b6c950 (tables +0x108,
 // +0xc8, then vector +0x98); both stacks are swapped locally (container vtable[0x68]); a transfer action (0x68
@@ -20,7 +20,7 @@
 
 namespace game {
 // ---- scheduler
-struct InvScheduler{std::recursive_mutex guard;int state=0;bool closing=false,known=false,retry=false;uint8_t window=0,type=0;int64_t sentAt=0;
+struct InvScheduler{std::recursive_mutex guard;int state=0;bool closing=false,known=false,retry=false;uint8_t window=0,type=0;int64_t sentAt=0,timeoutAt=0;
  std::map<int,std::function<void(uintptr_t)>> queue;std::atomic<bool> fault{false};};
 inline InvScheduler& Inventory(){static auto* s=new InvScheduler;return *s;}
 inline void InvSend(const Context& c,int id,const std::function<void(uint64_t)>& fill){GamePacket p=CreatePacket(c,id);if(p.object){fill(p.object);SendPacket(c,p.object);}ReleasePacket(p);}
@@ -31,14 +31,16 @@ inline void InvClose(InvScheduler& s,const Context* c){const bool known=s.known;
 inline bool InvScreenOpen(){return !strcmp(currentScreen,"inventory_screen");}
 inline void InvSubmit(int key,std::function<void(uintptr_t)> fn){auto& s=Inventory();std::lock_guard<std::recursive_mutex> lock(s.guard);Context c{};if(!Local(&c))return;
  if(InvScreenOpen()){s.queue.erase(key);fn(c.actor);return;}
- if(s.closing)return;s.queue[key]=std::move(fn);if(s.state==0){s.state=1;s.sentAt=ActionNs();s.retry=true;InvOpen(c);}}
+ if(s.closing||(s.timeoutAt&&ActionMs(s.timeoutAt)<3000.0))return;s.queue[key]=std::move(fn);if(s.state==0){s.state=1;s.sentAt=ActionNs();s.retry=true;InvOpen(c);}}
 inline bool InvReceiveWork(uintptr_t packet){auto& s=Inventory();std::lock_guard<std::recursive_mutex> lock(s.guard);if(s.state!=1)return false;
  uint64_t t{},g{};if(!Read(packet,&t)||!t||!Read(t+8,&g)||!g||reinterpret_cast<int(*)(uintptr_t)>(g)(packet)!=0x2e)return false;
  if(*(int8_t*)(packet+0x31)!=-1)return false;s.state=2;s.window=*(uint8_t*)(packet+0x30);s.type=*(uint8_t*)(packet+0x31);s.known=true;s.sentAt=ActionNs();
  if(s.closing){Context c{};InvClose(s,Client(&c)?&c:nullptr);}return true;}
 inline void InvRenderWork(){auto& s=Inventory();std::lock_guard<std::recursive_mutex> lock(s.guard);if(s.state==0)return;Context c{};if(!Local(&c)){InvReset(s);return;}
  if(s.queue.empty()){if(s.state==2){InvClose(s,&c);return;}s.closing=true;}
- if(s.state==1){if(!s.retry||ActionMs(s.sentAt)<=1000.0)return;s.queue.clear();s.closing=true;s.sentAt=ActionNs();s.retry=true;InvOpen(c);return;}
+ if(s.state==1){if(ActionMs(s.sentAt)<=1000.0)return;
+  if(s.closing||!s.retry){InvReset(s);s.timeoutAt=ActionNs();return;}
+  s.sentAt=ActionNs();s.retry=false;InvOpen(c);return;}
  if(s.state==2){auto work=std::move(s.queue);s.queue.clear();for(auto& [k,f]:work)if(f)f(c.actor);InvClose(s,&c);}}
 
 // ---- ItemStackRequest (move, type 2)
