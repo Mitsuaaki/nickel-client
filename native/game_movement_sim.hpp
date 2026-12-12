@@ -1,4 +1,4 @@
-// Player movement simulator shared by Auto MLG (game_movement_d.hpp) and Parkour (game_movement_b.hpp).
+// Player movement simulator shared by Auto MLG (movement/knockback_and_landing.hpp) and Parkour (movement/air_jump_and_parkour.hpp).
 //
 // A self-contained re-implementation of the game's local player movement, run on a copy of the player's state, one
 // call of MsTick = one game tick. Nothing is written to the game; the world is only read:

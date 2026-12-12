@@ -88,7 +88,7 @@ def main():
     # reached through Rva(): a reference-build address used directly would be wrong in any other build.
     sections = reference_sections(launcher)
     used = {}; direct = []
-    for f in sorted((root / 'native').glob('*.[hc]pp')):
+    for f in sorted((root / 'native').rglob('*.[hc]pp')):
         if f.name.startswith('generated_build_') or f.name.startswith('generated_signatures') or f.name == 'game_build.hpp': continue
         for n, line in enumerate(f.read_text(encoding='utf-8', errors='replace').splitlines(), 1):
             addresses, offsets = scan_line(line, sections)

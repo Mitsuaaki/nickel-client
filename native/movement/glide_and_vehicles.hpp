@@ -34,8 +34,8 @@
 //   are unchanged. Not proved: byte +0 of BoatMovementComponent (see MoveCDismountWork).
 #pragma once
 #include "game_movement.hpp"
-#include "game_movement3.hpp"
-#include "game_movement_b.hpp"
+#include "movement/step_flight_velocity.hpp"
+#include "movement/air_jump_and_parkour.hpp"
 #include "game_free_camera.hpp"
 #include "game_sticky_aim.hpp"
 #include "game_combat.hpp"
@@ -137,7 +137,7 @@ inline void MoveCPhaseWork(uint64_t who,uint64_t boxAddress,uint64_t list){auto&
   if(!(bits&1)){if(bits&0x80){const float e2=-eps;for(uint64_t i=MoveCShapeCount(list);i>0;--i)if(bb[4]+e2<shapeFloat(i-1,0x10))MoveCRemoveShape(list,i-1);}}
   else{const float limit=bb[1]+eps;for(uint64_t i=MoveCShapeCount(list);i>0;--i){const float minY=shapeFloat(i-1,4);if(minY<limit)MoveCRemoveShape(list,i-1);}}}}
 inline void MoveCPhaseGuarded(uint64_t who,uint64_t box,uint64_t list){static volatile long stopped_=0;if(!game::FeatureStopped(&stopped_))__try{MoveCPhaseWork(who,box,list);}__except(game::FeatureFault("MoveCPhaseGuarded",&stopped_,GetExceptionInformation())){game::FeatureFlush();}}
-// Phase runs in the shared collision shapes detour of game_movement_b.hpp (Jesus), after the game.
+// Phase runs in the shared collision shapes detour of movement/air_jump_and_parkour.hpp (Jesus), after the game.
 inline int InstallPhaseHook(void(*log)(const char*)){shapesPhase=MoveCPhaseGuarded;return InstallJesusHook(log);}
 
 // ---- Elytra Fly

@@ -13,7 +13,7 @@
 //   vine, in a web (not modelled); Mounted when riding; InvalidInput for non-finite input. The simulation stops after
 //   the first outcome other than Normal (that tick is still reported).
 #pragma once
-#include "game_movement_e.hpp"
+#include "movement/path_finder_and_pearl_chaser.hpp"
 #include <cmath>
 #include <cstring>
 #include <string>

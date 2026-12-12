@@ -7,7 +7,7 @@
 // - PfGoalProblem refuses goals in unbreakable blocks and in the air, and accepts a goal inside a breakable block;
 // - walk first: the pass without breaking goes around a wall the full search digs through, and is refused when shut in;
 // - sprint jump (PfHopRun) only on a straight level run of plain steps.
-#include "game_movement_e.hpp"
+#include "movement/path_finder_and_pearl_chaser.hpp"
 #include <cstdio>
 
 namespace {

@@ -13,9 +13,9 @@
 namespace game {
 inline void(*volatile sendFreeCamera)(uintptr_t packet)=nullptr;
 inline bool(*volatile sendUtility)(uintptr_t packet)=nullptr;   // true = packet not sent
-inline bool(*volatile sendMovement)(uintptr_t packet)=nullptr;   // No Fall (game_movement2.hpp)
+inline bool(*volatile sendMovement)(uintptr_t packet)=nullptr;   // No Fall (movement/jump_and_fall.hpp)
 inline bool(*volatile sendBacktrack)(uintptr_t packet)=nullptr;   // Backtrack: true = packet not sent
-inline void(*volatile sendPlayer)(uintptr_t packet)=nullptr;   // Chest Stealer / Chest Filler interaction tracking (game_player_b.hpp)
+inline void(*volatile sendPlayer)(uintptr_t packet)=nullptr;   // Chest Stealer / Chest Filler interaction tracking (player/inventory_transfers.hpp)
 inline void(*volatile sendCombat)(uintptr_t packet)=nullptr;   // Kill Aura Teleport (game_combat.hpp)
 using GameSendFunction=void(*)(void*,void*);inline GameSendFunction gameSendOriginal=nullptr;
 inline std::atomic<int> sendDepth{0};   // sends in progress; above 1 inside a callback = a nested send
@@ -45,7 +45,7 @@ inline bool(*volatile receiveUtility)(uintptr_t packet)=nullptr;   // true = pac
 inline void(*volatile receiveCombat)(uintptr_t packet)=nullptr;   // Combat: may edit an incoming packet in place (Misplace)
 inline bool(*volatile receiveLag)(void* shared)=nullptr;   // Blink / Fake Lag: true = packet held
 inline bool(*volatile receiveBacktrack)(void* shared)=nullptr;   // Backtrack: true = packet held / not handled now
-inline bool(*volatile receiveMovementD)(void* shared)=nullptr;   // Knockback Desync / Auto Jump Reset (game_movement_d.hpp): true = packet held
+inline bool(*volatile receiveMovementD)(void* shared)=nullptr;   // Knockback Desync / Auto Jump Reset (movement/knockback_and_landing.hpp): true = packet held
 inline bool ReceiveFilter(void* shared){uint64_t packet{};if(!shared||!Read((uintptr_t)shared,&packet)||!packet)return false;static volatile long stopped[5]{};
  GuardVoid("Packet receive: Misplace",&stopped[0],receiveCombat,packet);
  return GuardBool("Packet receive: Knockback Desync",&stopped[1],receiveMovementD,shared)||GuardBool("Packet receive: Blink / Fake Lag",&stopped[2],receiveLag,shared)||

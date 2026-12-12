@@ -42,7 +42,7 @@ def used_addresses(ref):
     a line marked "// not a game address: <reason>" holds constants only (colours, masks, sizes)."""
     sections = {n: (ref['secs'][n][0], ref['secs'][n][0] + ref['secs'][n][1]) for n in ('.text', '.rdata', '.data')}
     found = {}
-    for f in sorted((ROOT / 'native').glob('*.[hc]pp')):
+    for f in sorted((ROOT / 'native').rglob('*.[hc]pp')):
         if f.name.startswith('generated_build_') or f.name.startswith('generated_signatures') or f.name == 'game_build.hpp': continue
         for line in f.read_text(encoding='utf-8', errors='replace').splitlines():
             addresses, _ = check_game_builds.scan_line(line, sections)

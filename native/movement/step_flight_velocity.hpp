@@ -13,7 +13,7 @@
 // 1.26.70: actor+0x240 -> +0x248 (F_ACTOR); components, MoveInput bits and SetActorMotionPacket are unchanged
 // (reports/port-1.26.70/movea.md).
 #pragma once
-#include "game_movement2.hpp"
+#include "movement/jump_and_fall.hpp"
 #include <random>
 
 namespace game {
@@ -48,6 +48,6 @@ inline bool Move3ReceiveWork(uintptr_t packet){auto& m=Move3();std::lock_guard<s
  if(m.velMode==1){if(m.anchorDelay>0){m.anchorTicks=m.anchorDelay;m.anchorArmed=true;}else *(float*)(packet+0x3c)=-m.anchorAmount;return false;}
  *(float*)(packet+0x38)*=m.velH/100.f;*(float*)(packet+0x40)*=m.velH/100.f;*(float*)(packet+0x3c)*=m.velV/100.f;return false;}
 inline bool Move3Receive(uintptr_t packet){__try{return Move3ReceiveWork(packet);}__except(EXCEPTION_EXECUTE_HANDLER){return false;}}
-inline bool(*volatile moveSendC)(uintptr_t packet)=nullptr;   // Elytra Fly Bounce, Null Movement (game_movement_c.hpp)
+inline bool(*volatile moveSendC)(uintptr_t packet)=nullptr;   // Elytra Fly Bounce, Null Movement (movement/glide_and_vehicles.hpp)
 inline bool MoveSendAll(uintptr_t packet){Move2Send(packet);if(auto c=moveSendC)c(packet);auto& m=Move3();if(m.dropLatency&&PacketIdOf(packet)==0x73){m.dropLatency=false;return true;}return false;}
 }

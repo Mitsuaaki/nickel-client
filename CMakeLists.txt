@@ -57,7 +57,7 @@ if(WIN32 AND EXISTS "${CMAKE_SOURCE_DIR}/vendor/imgui/imgui.cpp")
   add_executable(nickel_fault_boundary_checks tests/fault_boundary_checks.cpp)
   target_include_directories(nickel_fault_boundary_checks PRIVATE native)
   target_compile_options(nickel_fault_boundary_checks PRIVATE /EHa)
-  # Path Finder search on a synthetic world (the real game_movement_e.hpp, no game memory read)
+  # Path Finder search on a synthetic world (the real movement/path_finder_and_pearl_chaser.hpp, no game memory read)
   add_executable(nickel_path_finder_checks tests/path_finder_checks.cpp)
   target_include_directories(nickel_path_finder_checks PRIVATE vendor/imgui native)
   target_compile_definitions(nickel_path_finder_checks PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
@@ -240,7 +240,7 @@ add_executable(nickel_visual_highlight_checks tests/visual_highlight_checks.cpp)
 target_include_directories(nickel_visual_highlight_checks PRIVATE include)
 add_test(NAME visual_highlight_checks COMMAND nickel_visual_highlight_checks)
 
-# Path Finder golden checks: pinned search results on small synthetic worlds (the real game_movement_e.hpp, no game
+# Path Finder golden checks: pinned search results on small synthetic worlds (the real movement/path_finder_and_pearl_chaser.hpp, no game
 # memory read), so a refactor of the search can prove it keeps behaviour. Same build settings as nickel_path_finder_checks.
 if(WIN32 AND EXISTS "${CMAKE_SOURCE_DIR}/vendor/imgui/imgui.cpp")
   add_executable(nickel_path_finder_golden_checks tests/path_finder_golden_checks.cpp)

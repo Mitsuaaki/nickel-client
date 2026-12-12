@@ -20,8 +20,8 @@
 #include "game_base_finder.hpp"
 #include "game_player.hpp"
 #include "game_seed_ore.hpp"
-#include "game_movement2.hpp"
-#include "game_movement3.hpp"
+#include "movement/jump_and_fall.hpp"
+#include "movement/step_flight_velocity.hpp"
 #include "game_schematic.hpp"
 #include "game_rotation.hpp"
 #include "game_lag.hpp"
@@ -63,7 +63,7 @@ inline bool NoPacketWork(uintptr_t packet){auto& n=NoPacket();AcquireSRWLockShar
 inline bool NoPacketGuarded(uintptr_t packet){__try{return NoPacketWork(packet);}__except(EXCEPTION_EXECUTE_HANDLER){return false;}}
 // Luau scripts (native/script_engine.hpp): "." commands, packetSend, tick.
 inline bool(*volatile scriptSend)(uintptr_t)=nullptr;inline void(*volatile scriptTick)()=nullptr;
-inline void(*volatile playerSendC)(uintptr_t)=nullptr;inline void(*volatile playerTickC)()=nullptr;   // Player batch C (game_player_c.hpp)
+inline void(*volatile playerSendC)(uintptr_t)=nullptr;inline void(*volatile playerTickC)()=nullptr;   // Player batch C (player/pearls_fishing_and_regen.hpp)
 inline bool UtilitySend(uintptr_t packet){if(NoPacketGuarded(packet))return true;if(auto ss=scriptSend)if(ss(packet))return true;if(auto pc=playerSendC)pc(packet);InstaPacketSend(packet);PacketLoggerSend(packet);return false;}
 
 

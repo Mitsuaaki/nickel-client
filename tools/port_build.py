@@ -81,7 +81,7 @@ def masked(rd, start, length=None, until_ret=False):
 def used_addresses(ref):
     ranges = {n: (ref['secs'][n][0], ref['secs'][n][0] + ref['secs'][n][1]) for n in ('.text', '.rdata', '.data')}
     found = {}
-    for f in sorted((ROOT / 'native').glob('*.[hc]pp')):
+    for f in sorted((ROOT / 'native').rglob('*.[hc]pp')):
         if f.name.startswith('generated_build_') or f.name.startswith('generated_signatures'): continue
         for line in f.read_text(encoding='utf-8', errors='replace').splitlines():
             code = '' if line.lstrip().startswith('//') else line.split('//')[0]

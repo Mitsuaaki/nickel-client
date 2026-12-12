@@ -151,9 +151,9 @@ inline bool(*volatile actionReceive)(uintptr_t)=nullptr;   // MobEquipment for t
 inline bool(*volatile inventoryReceive)(uintptr_t)=nullptr;   // ContainerOpen for the inventory scheduler (game_inventory.hpp)
 inline bool(*volatile scriptReceive)(uintptr_t)=nullptr;
 inline bool(*volatile playerReceive)(uintptr_t)=nullptr;
-inline bool(*volatile playerReceiveC)(uintptr_t)=nullptr;   // Player batch C (game_player_c.hpp): true = packet not handled
-inline bool(*volatile velocityReceive)(uintptr_t)=nullptr;   // Velocity (game_movement3.hpp)
-inline void(*volatile pearlChaserReceive)(uintptr_t)=nullptr;   // Pearl Chaser (game_movement_e.hpp, read only)
+inline bool(*volatile playerReceiveC)(uintptr_t)=nullptr;   // Player batch C (player/pearls_fishing_and_regen.hpp): true = packet not handled
+inline bool(*volatile velocityReceive)(uintptr_t)=nullptr;   // Velocity (movement/step_flight_velocity.hpp)
+inline void(*volatile pearlChaserReceive)(uintptr_t)=nullptr;   // Pearl Chaser (movement/path_finder_and_pearl_chaser.hpp, read only)
 inline void(*volatile autoToolDestroy)(uint64_t,const int32_t*)=nullptr;   // Auto Tool (game_player.hpp)
 inline bool(*volatile combatReceiveCancel)(uintptr_t)=nullptr;   // Combat: true cancels the packet (Auto Mace)
 inline bool UtilityReceiveWork(uintptr_t packet){LocatorReceiveWork(packet);if(auto mr=movementReceive)mr(packet,PacketIdOf(packet));if(auto pc=pearlChaserReceive)pc(packet);if(auto pr=playerReceive)if(pr(packet))return true;if(auto pc=playerReceiveC)if(pc(packet))return true;if(auto vr=velocityReceive)if(vr(packet))return true;if(auto sr=scriptReceive)if(sr(packet))return true;if(auto cr=combatReceiveCancel)if(cr(packet))return true;if(auto a=actionReceive)if(a(packet))return true;if(auto inv=inventoryReceive)if(inv(packet))return true;NickHiderWork(packet);const bool cancel=AutoSignReceiveWork(packet);if(!cancel)PacketLoggerWork(packet,false);return cancel;}

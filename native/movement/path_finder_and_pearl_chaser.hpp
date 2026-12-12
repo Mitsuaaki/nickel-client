@@ -110,7 +110,7 @@
 #include "game_bed_breaker.hpp"
 #include "game_trajectory.hpp"
 #include "game_auto_anchor.hpp"
-#include "game_movement_b.hpp"
+#include "movement/air_jump_and_parkour.hpp"
 #include "game_player.hpp"
 #include "game_movement_sim.hpp"
 #include "game_schematic.hpp"

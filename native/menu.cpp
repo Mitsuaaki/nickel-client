@@ -80,19 +80,19 @@
 #include "game_base_finder.hpp"
 #include "game_xray.hpp"
 #include "game_movement.hpp"
-#include "game_movement_a.hpp"
-#include "game_movement_b.hpp"
-#include "game_movement_c.hpp"
-#include "game_movement_d.hpp"
-#include "game_movement_e.hpp"
+#include "movement/speed_and_sprint.hpp"
+#include "movement/air_jump_and_parkour.hpp"
+#include "movement/glide_and_vehicles.hpp"
+#include "movement/knockback_and_landing.hpp"
+#include "movement/path_finder_and_pearl_chaser.hpp"
 #include "game_simulate.hpp"
 #include "file_dialog.hpp"
 #include "game_network.hpp"
 #include "game_transport.hpp"
-#include "game_player_c.hpp"
+#include "player/pearls_fishing_and_regen.hpp"
 #include "game_items.hpp"
 #include "game_sound.hpp"
-#include "game_player_b.hpp"
+#include "player/inventory_transfers.hpp"
 #include "public_page.hpp"      // PUBLIC: what the pages do (public_ui.hpp draws them); no sign-in, an install key
 #include "generated_arrow_shape.hpp"
 #include "../include/nickel/visual_projection.hpp"
@@ -1614,7 +1614,7 @@ void DrawHud(ImTextureID logo){
    if(!activeModule(quick)||opened)game::quickTotemUntil=0;
    if(t||a||activeModule(quick)){game::inventoryModulesFrame=PlayerInventoryFrames;if(game::InstallScreenHook(WriteLog)==1){game::inventoryScreen=game::InventoryFrame;game::screenUtility=game::ActionGameUpdate;game::actionReceive=game::ActionReceive;}
     game::inventoryReceive=game::InventoryReceive;if(game::InstallEvents(WriteLog)==1&&game::InstallReceiveHooks(WriteLog)==1)game::receiveUtility=game::UtilityReceive;}}
-  // Player group B (game_player_b.hpp): Chest Stealer, Chest Filler, Inventory Manager, Auto Refill.
+  // Player group B (player/inventory_transfers.hpp): Chest Stealer, Chest Filler, Inventory Manager, Auto Refill.
   {auto& s=game::PlayerB();static Module* cs=ModuleById("chest_stealer");static Module* cf=ModuleById("chest_filler");static Module* im=ModuleById("inventory_manager");static Module* ar=ModuleById("auto_refill");
    auto on=[](Module* x){return x&&x->enabled;};
    auto range=[](Module* x,const char* id,float* lo,float* hi){if(auto v=Find(*x,id)){*lo=(float)v->number;*hi=v->kind=="range"?(float)atof(v->text.c_str()):*lo;if(*hi<*lo)*hi=*lo;}};
@@ -1640,13 +1640,13 @@ void DrawHud(ImTextureID logo){
   if(game::InstallMapHooks(WriteLog)==1)game::utilityTick=game::UtilityTick;
   game::RakNetFallback(connectionOptions[0].value,WriteLog);game::ForceRakNet(connectionOptions[1].value,WriteLog);   // Settings > Connection
   game::InstallTransportDetection(WriteLog);game::PollTransport(WriteLog);game::screenNameLog=WriteLog;game::InstallScreenHook(WriteLog);MenuFollowScreens(gameWindowForKeys);filedialog::Pump();   // current server transport (RakNet / NetherNet), for transport-specific module code
-  // Movement (game_movement2.hpp): No Jump Delay, High Jump (jump hook #16), Anti Immobile (tick), No Fall (send).
+  // Movement (movement/jump_and_fall.hpp): No Jump Delay, High Jump (jump hook #16), Anti Immobile (tick), No Fall (send).
   {auto& m=game::Move2();static Module* nj=ModuleById("no_jump_delay");static Module* hj=ModuleById("high_jump");static Module* ai=ModuleById("anti_immobile");static Module* nf=ModuleById("no_fall");
    auto on=[](Module* x){return x&&x->enabled;};m.noJumpDelay=on(nj);m.highJump=on(hj);if(m.highJump)if(auto v=Find(*hj,"strength"))m.strength=(float)v->number;m.antiImmobile=on(ai);m.noFall=on(nf);if(m.noFall){m.fallingOnly=Flag(*nf,"falling_only",false);auto md=Find(*nf,"mode");m.noFallMode=md&&md->text=="Packet"?1:0;}
    if(on(nj)||on(hj)){if(game::InstallFreeCameraHooks(WriteLog)==1){game::jumpPre=JumpPreAll;game::jumpPost=JumpPostAll;}}
    if(on(ai)||(on(nf)&&m.noFallMode==0)){game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;}
    if(on(nf)&&game::InstallSendHook(WriteLog)==1)game::sendMovement=game::MoveASendAll;}
-  // Movement (game_movement3.hpp): Step, Spider, Flight, Bunny Hop (tick), Velocity (receive / send).
+  // Movement (movement/step_flight_velocity.hpp): Step, Spider, Flight, Bunny Hop (tick), Velocity (receive / send).
   {auto& m=game::Move3();static Module* st=ModuleById("step");static Module* sp=ModuleById("spider");static Module* fl=ModuleById("flight");static Module* bh=ModuleById("bunny_hop");static Module* ve=ModuleById("velocity");
    auto on=[](Module* x){return x&&x->enabled;};auto num2=[](Module* x,const char* id,float d){auto v=Find(*x,id);return v?(float)v->number:d;};bool tick=false;
    {std::lock_guard<std::mutex> lock(m.guard);m.step=on(st);if(m.step){m.stepHeight=num2(st,"height",1);tick=true;}if(m.wasStep)tick=true;m.spider=on(sp);if(m.spider){m.spiderSpeed=num2(sp,"speed",.2f);tick=true;}
@@ -1657,7 +1657,7 @@ void DrawHud(ImTextureID logo){
    if(on(bh)){wantRotations=true;}
    if(tick){game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;}
    if(on(ve)){game::velocityReceive=game::Move3Receive;if(game::InstallEvents(WriteLog)==1&&game::InstallReceiveHooks(WriteLog)==1)game::receiveUtility=game::UtilityReceive;if(game::InstallSendHook(WriteLog)==1)game::sendMovement=game::MoveASendAll;}}
-  // Movement group A (game_movement_a.hpp): Speed, Auto Sprint, Fast Stop, No Slow Down, Inventory Move.
+  // Movement group A (movement/speed_and_sprint.hpp): Speed, Auto Sprint, Fast Stop, No Slow Down, Inventory Move.
   {static Module* sp=ModuleById("speed");static Module* as=ModuleById("auto_sprint");static Module* fs=ModuleById("fast_stop");static Module* ns=ModuleById("no_slow_down");static Module* im=ModuleById("inventory_move");
    auto& s=game::MoveA();auto on=[](Module* x){return x&&x->enabled;};
    s.speed=on(sp);if(s.speed){auto md=Find(*sp,"mode");s.speedMode=md&&md->text=="Air"?1:(md&&md->text=="Ground"?2:0);if(auto v=Find(*sp,"speed"))s.speedValue=(float)v->number;}
@@ -1670,7 +1670,7 @@ void DrawHud(ImTextureID logo){
    if(on(ns)||on(fs)){game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;}
    if(on(as)||on(im)){if(game::InstallFreeCameraHooks(WriteLog)==1){game::sprintAutoSprint=game::MoveAAutoSprint;game::sprintAutoRestore=game::MoveAAutoSprintRestore;game::sprintInventory=game::InventorySprint;}}
    if(on(im)&&game::InstallSendHook(WriteLog)==1)game::sendMovement=game::MoveASendAll;}
-  // Movement group B (game_movement_b.hpp): Air Jump, Long Jump (tick + jump hook), Reverse Step (SprintIntent), Safe Walk, Jesus.
+  // Movement group B (movement/air_jump_and_parkour.hpp): Air Jump, Long Jump (tick + jump hook), Reverse Step (SprintIntent), Safe Walk, Jesus.
   {auto& m=game::MoveB();static Module* aj=ModuleById("air_jump");static Module* lj=ModuleById("long_jump");static Module* rs=ModuleById("reverse_step");static Module* sw=ModuleById("safe_walk");static Module* je=ModuleById("jesus");static Module* pk=ModuleById("parkour");
    auto on=[](Module* x){return x&&x->enabled;};auto num2=[](Module* x,const char* id,float d){auto v=Find(*x,id);return v?(float)v->number:d;};
    m.log=WriteLog;m.airJump=on(aj);m.longJump=on(lj);m.safeWalk=on(sw);m.jesus=on(je);
@@ -1690,7 +1690,7 @@ void DrawHud(ImTextureID logo){
    // New game hooks (installed once, refused on unexpected prologue bytes).
    if(on(sw))game::InstallSafeWalkHook(WriteLog);
    if(on(je)){game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;game::InstallJesusHook(WriteLog);}}
-  // Movement group C (game_movement_c.hpp): Glide, Jetpack, Boat Fly, Elytra Fly, Phase, Null Movement.
+  // Movement group C (movement/glide_and_vehicles.hpp): Glide, Jetpack, Boat Fly, Elytra Fly, Phase, Null Movement.
   {auto& m=game::MoveC();static Module* gl=ModuleById("glide");static Module* jp=ModuleById("jetpack");static Module* bf=ModuleById("boat_fly");static Module* ef=ModuleById("elytra_fly");static Module* ph=ModuleById("phase");static Module* nm=ModuleById("null_movement");
    auto on=[](Module* x){return x&&x->enabled;};auto num3=[](Module* x,const char* id,float d){auto v=Find(*x,id);return v?(float)v->number:d;};auto text3=[](Module* x,const char* id){auto v=Find(*x,id);return v?v->text:std::string();};
    // Glide
@@ -1720,7 +1720,7 @@ void DrawHud(ImTextureID logo){
     if(game::InstallSendHook(WriteLog)==1){game::moveSendC=game::MoveCSend;game::sendMovement=game::MoveASendAll;}}
    if(on(ef)&&game::InstallScreenHook(WriteLog)==1)game::combatScreen=CombatScreens;
    if(on(ef)&&game::InstallEvents(WriteLog)==1&&game::InstallReceiveHooks(WriteLog)==1)game::receiveUtility=game::UtilityReceive;}   // inventory scheduler needs the ContainerOpen answer (as Replenish)
-  // Path Finder and Pearl Chaser (game_movement_e.hpp).
+  // Path Finder and Pearl Chaser (movement/path_finder_and_pearl_chaser.hpp).
   {static Module* pf=ModuleById("path_finder");auto& s=game::PathFinder();const bool on=pf&&pf->enabled;s.enabled=on;
    if(on){auto num=[&](const char* id,float d){auto st=Find(*pf,id);return st?(float)st->number:d;};
     auto list=[&](const char* id){auto st=Find(*pf,id);return st?SplitList(st->text):std::vector<std::string>{};};
@@ -1795,7 +1795,7 @@ void DrawHud(ImTextureID logo){
      c.rotate=Flag(*bb,"rotate",true);c.silent=Flag(*bb,"silent_rotations",true);c.throughWalls=Flag(*bb,"through_walls",false);c.ghost=Flag(*bb,"ghost_switch",true);c.swing=Flag(*bb,"swing",true);c.outline=Flag(*bb,"outline",true);
      static Module* sc=ModuleById("scaffold");static Module* nk=ModuleById("nuker");static Module* rg=ModuleById("regen");c.othersOn=(sc&&sc->enabled)||(nk&&nk->enabled)||(rg&&rg->enabled);}}
    if(on){wantActions=true;wantRotations=true;game::InstallMapHooks(WriteLog);game::utilityTick=game::UtilityTick;game::bedSetBlock=game::BedBreakerSetBlock;}}
-  // Player batch C (game_player_c.hpp): Pearl Aimbot, Faster Inventory, Auto Fish, Regen.
+  // Player batch C (player/pearls_fishing_and_regen.hpp): Pearl Aimbot, Faster Inventory, Auto Fish, Regen.
   {static Module* pa=ModuleById("pearl_aimbot");static Module* fi=ModuleById("faster_inventory");static Module* af=ModuleById("auto_fish");static Module* rg=ModuleById("regen");
    auto on=[](Module* m){return m&&m->enabled;};static bool paWas=false,fiWas=false,afWas=false;bool tick=false,update=false,send=false,receive=false;
    game::playerCLog=WriteLog;
@@ -1870,7 +1870,7 @@ void DrawHud(ImTextureID logo){
      s.white=SplitList(pick("whitelist"));s.black=SplitList(pick("blacklist"));}}
    if(on){if(game::InstallFreeLookHooks(WriteLog)==1)game::combatGameUpdate=CombatGameUpdates;if(game::InstallFastUseHook(WriteLog)==1)game::useDelayHook=game::RightClickerUseDelay;
     if(game::InstallScreenHook(WriteLog)==1)game::combatScreen=CombatScreens;}}
-  // Auto Eat (game_movement_e.hpp): GameUpdate hook #30; the screen hook tells it when an interface is open.
+  // Auto Eat (movement/path_finder_and_pearl_chaser.hpp): GameUpdate hook #30; the screen hook tells it when an interface is open.
   {static Module* ae=ModuleById("auto_eat");auto& s=game::AutoEat();const bool on=ae&&ae->enabled;
    {std::lock_guard<std::mutex> lock(s.guard);s.enabled=on;
     if(on){s.onHunger=Flag(*ae,"on_hunger",true);s.onHealth=Flag(*ae,"on_health",false);if(auto v=Find(*ae,"hunger"))s.hunger=(float)v->number;if(auto v=Find(*ae,"health"))s.health=(float)v->number;}}
@@ -2053,7 +2053,7 @@ void DrawHud(ImTextureID logo){
    if(auto r=Find(*sa,"reduction"))s.reduction=(int)std::lround(r->number);s.targetOnly=Flag(*sa,"target_only",false);
    if(s.enabled!=on){s.enabled=on;s.resetPending=true;}
    if(on&&game::InstallFreeLookHooks(WriteLog)==1){game::combatGameUpdate=CombatGameUpdates;game::InstallEvents(WriteLog);}}
-  // Movement group D (game_movement_d.hpp): Knockback Desync, Auto Jump Reset, Look TP, Auto MLG.
+  // Movement group D (movement/knockback_and_landing.hpp): Knockback Desync, Auto Jump Reset, Look TP, Auto MLG.
   {static Module* kd=ModuleById("knockback_desync");static Module* aj=ModuleById("auto_jump_reset");static Module* lt=ModuleById("look_tp");static Module* ml=ModuleById("auto_mlg");
    auto on=[](Module* x){return x&&x->enabled;};auto num=[](Module* x,const char* id,float d){auto v=Find(*x,id);return v?(float)v->number:d;};
    bool wantUpdate=false,wantPackets=false,wantTick=false;

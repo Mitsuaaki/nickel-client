@@ -28,8 +28,8 @@
 //   the components, MoveInput and PlayerAuthInput fields are unchanged.
 #pragma once
 #include "game_movement.hpp"
-#include "game_movement3.hpp"
-#include "game_movement_b.hpp"
+#include "movement/step_flight_velocity.hpp"
+#include "movement/air_jump_and_parkour.hpp"
 #include "game_sticky_aim.hpp"
 #include <MinHook.h>
 #include <atomic>

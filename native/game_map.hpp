@@ -156,7 +156,7 @@ inline void(*volatile levelTickListener)()=nullptr;
 inline void(*blockEspTick)(void*)=nullptr;inline void(*blockEspSetBlock)(uint64_t)=nullptr;
 // Bed Breaker (game_bed_breaker.hpp): subchunk, layer and index of the changed block.
 inline void(*volatile bedSetBlock)(uint64_t,uint8_t,uint16_t)=nullptr;
-inline void(*volatile regenSetBlock)(uint64_t,uint8_t,uint16_t)=nullptr;   // Regen (game_player_c.hpp)
+inline void(*volatile regenSetBlock)(uint64_t,uint8_t,uint16_t)=nullptr;   // Regen (player/pearls_fishing_and_regen.hpp)
 // Base Finder (game_base_finder.hpp): changed subchunk and new block (Chunk Ages).
 inline void(*volatile baseSetBlock)(uint64_t,uint64_t)=nullptr;
 inline void(*volatile schematicSetBlock)(uint64_t)=nullptr;

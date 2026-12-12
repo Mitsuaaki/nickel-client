@@ -1,12 +1,12 @@
 // Path Finder characterization ("golden") checks. Each case builds a small synthetic world (every cell the search can
-// query is pre-filled in PfWorld::cells, so no game memory is read), runs the real search from game_movement_e.hpp to
+// query is pre-filled in PfWorld::cells, so no game memory is read), runs the real search from movement/path_finder_and_pearl_chaser.hpp to
 // completion and compares a text serialization of the result with a value captured from the current code:
 //   status, cost of the end node, then one line per path step: move type, from, to, step cost (rounded to 1e-6),
 //   cells broken, cell placed, door cell, bucket flag.
 // These values pin today's behaviour, they do not claim it is ideal. A refactor of the search must keep every case
 // identical; a deliberate behaviour change updates the expected value (a failing case prints the actual value as a C++
 // literal ready to paste).
-#include "game_movement_e.hpp"
+#include "movement/path_finder_and_pearl_chaser.hpp"
 #include <cstdio>
 #include <string>
 

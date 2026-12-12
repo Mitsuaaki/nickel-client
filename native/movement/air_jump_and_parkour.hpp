@@ -39,7 +39,7 @@
 //   the components and the hook arguments are unchanged.
 #pragma once
 #include "game_movement.hpp"
-#include "game_movement3.hpp"
+#include "movement/step_flight_velocity.hpp"
 #include "game_movement_sim.hpp"
 #include "game_sticky_aim.hpp"
 #include "game_map.hpp"
@@ -341,7 +341,7 @@ inline int InstallSafeWalkHook(void(*log)(const char*)){
 }
 
 // ---- Jesus (FetchCollisionShapes hook, RVA 0x360a1f0) -------------------------------------------------------------
-inline void(*volatile shapesPhase)(uint64_t entity,uint64_t box,uint64_t list)=nullptr;   // Phase (game_movement_c.hpp) shares this hook
+inline void(*volatile shapesPhase)(uint64_t entity,uint64_t box,uint64_t list)=nullptr;   // Phase (movement/glide_and_vehicles.hpp) shares this hook
 using JesusFunction=void(*)(uint64_t,uint64_t,uint64_t,const void*,uint64_t,const void*,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 inline JesusFunction jesusOriginal=nullptr;
 // entity: EntityId*; box: query AABB (min xyz, max xyz); result: +0x40 requested Y move, shape vectors at +0x58 and +0x70.
