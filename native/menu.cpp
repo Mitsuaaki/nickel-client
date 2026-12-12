@@ -2057,7 +2057,10 @@ void DrawHud(ImTextureID logo){
   if(game::Replenish().enabled)wantReceive=true;
   if(wantReceive&&game::InstallEvents(WriteLog)==1&&game::InstallReceiveHooks(WriteLog)==1)game::receiveUtility=game::UtilityReceive;
   const bool lit=bright&&bright->enabled;if(lit){game::InstallLightHooks(WriteLog);float intensity=100;for(auto& setting:bright->settings)if(setting.kind=="number")intensity=(float)setting.number;camera.brightness=intensity/100;
-   static double next=0;if(ImGui::GetTime()>=next){next=ImGui::GetTime()+2;int mode=0;InterlockedExchange(&camera.vibrant,game::OptionValue(0x2bf,&mode)&&mode==2?1:0);}}InterlockedExchange(&camera.fullBright,lit?1:0);
+   // Keep the last known renderer across transient option read failures during world changes.
+   static double next=0;const double now=ImGui::GetTime();if(!camera.fullBright||now>=next){
+    int mode=0;if(game::OptionValue(0x2bf,&mode)){InterlockedExchange(&camera.vibrant,mode==2?1:0);next=now+2;}
+    else next=now+.25;}}InterlockedExchange(&camera.fullBright,lit?1:0);
   const bool timed=clock&&clock->enabled;if(timed){game::InstallTimeHook(WriteLog);camera.time=num(*clock,"time",0);}InterlockedExchange(&camera.timeChanger,timed?1:0);
   const bool still=bob&&bob->enabled;if(still)game::InstallBobHook(WriteLog);InterlockedExchange(&camera.noBob,still?1:0);
   const bool tinted=hurt&&hurt->enabled;if(tinted){game::InstallHurtHooks(WriteLog);auto setting=Find(*hurt,"color");const ImVec4 color=setting&&setting->kind=="color"&&setting->text.size()==9?ParseColor(setting->text):ImVec4(1,0,0,.6f);camera.hurt[0]=color.x;camera.hurt[1]=color.y;camera.hurt[2]=color.z;camera.hurt[3]=color.w;}InterlockedExchange(&camera.hurtColor,tinted?1:0);

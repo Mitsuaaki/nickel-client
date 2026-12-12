@@ -66,8 +66,12 @@ inline int InstallFovHook(void(*log)(const char*)){static int state=0;if(state)r
 inline int InstallEffectHook(void(*log)(const char*)){static int state=0;if(state)return state;const uint8_t bytes[16]={0x55,0x56,0x57,0x53,0x48,0x81,0xec,0x08,0x01,0x00,0x00,0x48,0x8d,0xac,0x24,0x80};state=InstallOne(0x666aa00,bytes,16,(void*)VisionDetour,(void**)&visionOriginal,"Frame effects",log);return state;}
 inline int InstallLightHooks(void(*log)(const char*)){static int state=0;if(state)return state;state=-1;
  const uint8_t a[16]={0x55,0x41,0x57,0x41,0x56,0x56,0x57,0x53,0x48,0x83,0xec,0x68,0x48,0x8d,0x6c,0x24},b[16]={0x55,0x41,0x56,0x56,0x57,0x53,0x48,0x83,0xec,0x50,0x48,0x8d,0x6c,0x24,0x50,0x0f};
- if(InstallOne(0x5aed240,a,16,(void*)LightDetour0,(void**)&lightOriginal[0],"Full Bright (light)",log)!=1)return state;if(InstallOne(0x7100870,b,16,(void*)LightDetour1,(void**)&lightOriginal[1],"Full Bright (nether light)",log)!=1)return state;
- InstallEffectHook(log);state=1;return state;}
+ // Each renderer has its own validated target. A missing target must not skip the others.
+ const int base=InstallOne(0x5aed240,a,16,(void*)LightDetour0,(void**)&lightOriginal[0],"Full Bright (light)",log);
+ const int nether=InstallOne(0x7100870,b,16,(void*)LightDetour1,(void**)&lightOriginal[1],"Full Bright (nether light)",log);
+ InstallEffectHook(log);
+ // Preserve the shared installer's success condition for Xray.
+ state=base==1&&nether==1?1:-1;return state;}
 inline int InstallTimeHook(void(*log)(const char*)){static int state=0;if(state)return state;const uint8_t bytes[16]={0x48,0x63,0xc2,0x48,0x69,0xc8,0xf1,0x19,0x76,0x05,0x48,0x89,0xca,0x48,0xc1,0xea};state=InstallOne(0x293f460,bytes,16,(void*)TimeDetour,(void**)&timeOriginal,"Time Changer",log);return state;}
 inline int InstallBobHook(void(*log)(const char*)){static int state=0;if(state)return state;const uint8_t bytes[16]={0x41,0x57,0x41,0x56,0x56,0x57,0x53,0x48,0x81,0xec,0xe0,0x00,0x00,0x00,0x44,0x0f};state=InstallOne(0x6f2ed10,bytes,16,(void*)BobDetour,(void**)&bobOriginal,"No Camera Bob",log);return state;}
 // Hook #3b alone (actor overlay colour, game RVA 0x6b230b0): used by Hurt Color.
