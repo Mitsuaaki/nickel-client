@@ -169,7 +169,9 @@ inline uint64_t BuildBlockDetour(uint64_t gm,int32_t* pos,uint8_t face,uint8_t r
 using DestroyFunction=uint32_t(*)(uint64_t,int32_t*,uint8_t,uint64_t,uint8_t*);inline DestroyFunction destroyOriginal=nullptr;
 inline bool InstaBreakPre(uint64_t gm,int32_t* pos,bool* haste){auto& s=InstaBreak();{Context c{};uint64_t player{};if(!Local(&c)||!Read(gm+8,&player)||player!=c.actor)return false;}   // event only for the local player
  bool white;std::vector<std::string> blocks;{std::lock_guard<std::mutex> lock(s.guard);if(!s.enabled||!s.client)return false;*haste=s.haste;white=s.white;if(white)blocks=s.blocks;}
- if(!white||InstaBreakAllowed(gm,pos,blocks)){*reinterpret_cast<float*>(gm+0x24)=1.f;*reinterpret_cast<float*>(gm+0x20)=1.f;}return true;}
+ // A rejected block must also keep its normal cooldown in DestroyDetour.
+ if(white&&!InstaBreakAllowed(gm,pos,blocks))return false;
+ *reinterpret_cast<float*>(gm+0x24)=1.f;*reinterpret_cast<float*>(gm+0x20)=1.f;return true;}
 inline bool InstaBreakPreGuarded(uint64_t gm,int32_t* pos,bool* haste){__try{return InstaBreakPre(gm,pos,haste);}__except(EXCEPTION_EXECUTE_HANDLER){return false;}}
 inline void(*instaLog)(const char*)=nullptr;
 inline uint32_t DestroyDetour(uint64_t gm,int32_t* pos,uint8_t face,uint64_t r9,uint8_t* destroyed){if(auto at=autoToolDestroy)at(gm,pos);bool haste=false;const bool on=InstaBreakPreGuarded(gm,pos,&haste);float delta=0;const bool packetMode=InstaPacketPreGuarded(gm,pos,&delta);
