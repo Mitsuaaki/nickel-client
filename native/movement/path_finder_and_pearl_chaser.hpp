@@ -486,6 +486,7 @@ inline bool PfLiquidAt(const PfSelf& s,const PfP& p){uint8_t a{},b{};return Bloc
 inline bool PfDoorOpen(const PfSelf& s,const PfP& p){bool o=false;if(PfOpenBit(s.c,PfLiveBlock(s,p),&o)&&o)return true;if(PfOpenBit(s.c,PfLiveBlock(s,PfAdd(p,0,-1,0)),&o)&&o)return true;
  if(PfOpenBit(s.c,PfLiveBlock(s,PfAdd(p,0,1,0)),&o))return o;return false;}
 inline uint64_t PfGm(const PfSelf& s){uint64_t gm{};Read(s.actor+F_ACTOR(0xac8),&gm);return gm;}
+inline bool PfCreative(const PfSelf& s){uintptr_t st{},el{};uint32_t m{};return Storage(s.c.registry,0x88d3eddfu,&st)&&InStorage(st,s.c.entity,4,&el)&&Read(el,&m)&&m==1;}
 inline bool PfHotbarFind(const PfSelf& s,const std::function<bool(uint64_t)>& match,int* slot){int32_t* sel=ActionSelected(s.actor);const uint64_t box=ActionContainer(s.actor);if(!sel||!box)return false;
  if(match(ActionStackAt(s.c,box,*sel))){*slot=*sel;return true;}const int n=std::min(ActionSize(s.c,box),9);for(int i=0;i<n;++i)if(match(ActionStackAt(s.c,box,i))){*slot=i;return true;}return false;}
 inline bool PfHotbarName(const PfSelf& s,const char* name,int* slot){return PfHotbarFind(s,[&](uint64_t st){return ActionNameIs(st,name);},slot);}
@@ -539,7 +540,9 @@ inline int PfBreak(PfExec& e,const PfSelf& s,const PfP& p,float reach){
  uint8_t* destroying=(uint8_t*)(s.actor+F_ACTOR(0xb4a));const uint8_t was=*destroying;*destroying=1;int32_t at[3]={p.x,p.y,p.z};bool done=false;int result=0;
  if(e.breaking&&e.brkPos==p){
   if(BbGmClock(gm)<=e.clock){const uint64_t f=Virtual0(s.c,gm,0x48);if(f)reinterpret_cast<void(*)(uint64_t)>(f)(gm);}e.clock=BbGmClock(gm);
-  const uint64_t f=Virtual0(s.c,gm,0x18);float eye[3]={s.eye[0],s.eye[1],s.eye[2]};if(f)reinterpret_cast<bool(*)(uint64_t,int32_t*,uint8_t,float*,bool*)>(f)(gm,at,face,eye,&done);ActionSwing(s.c,s.actor,2);
+  // Creative breaks on start only (continue does nothing there): start again until the game's creative delay lets it break.
+  if(PfCreative(s)){const uint64_t f=Virtual0(s.c,gm,0x08);if(f)reinterpret_cast<bool(*)(uint64_t,int32_t*,uint8_t,bool*)>(f)(gm,at,face,&done);ActionSwing(s.c,s.actor,2);}
+  else{const uint64_t f=Virtual0(s.c,gm,0x18);float eye[3]={s.eye[0],s.eye[1],s.eye[2]};if(f)reinterpret_cast<bool(*)(uint64_t,int32_t*,uint8_t,float*,bool*)>(f)(gm,at,face,eye,&done);ActionSwing(s.c,s.actor,2);}
   if(done)e.breaking=false;else if(e.brkTicks++>599){PfStopDestroy(e,&s);result=2;}}
  else{PfStopDestroy(e,&s);const int any=PfBestTool(s,block,*sel,0),safe=PfBestTool(s,block,*sel,e.minDurability);bool go=false;
   if(any<0){if(safe>=0)*sel=safe;go=true;}

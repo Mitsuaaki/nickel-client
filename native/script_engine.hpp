@@ -557,10 +557,12 @@ const char* PacketName(int id){switch(id){case 9:return "Text";case 0x13:return 
  case 0x28:return "SetActorMotion";case 0x2c:return "Animate";case 0x2e:return "ContainerOpen";case 0x2f:return "ContainerClose";case 0x4d:return "CommandRequest";case 0x90:return "PlayerAuthInput";default:return "Unknown";}}
 // TextPacket: variant at +0xa0, index at +0xe8; index 1 = { author +0xa8, message +0xc8 } (game_packets.hpp).
 // Other variants are not read.
+// 1.26.70 sends a typed line as ChatPacket (id 361), its text being the std::string at +0x90.
+std::string ChatPacketMessage(uintptr_t packet){char m[1024]{};return game::Text(packet+0x90,m,sizeof(m))?std::string(m):std::string();}
 std::string TextMessage(uintptr_t packet,std::string* author){int8_t index{};if(!game::Read(packet+0xe8,&index)||index!=1)return {};char a[256]{},m[1024]{};if(author&&game::Text(packet+0xa8,a,sizeof(a)))*author=a;return game::Text(packet+0xc8,m,sizeof(m))?std::string(m):std::string();}
 bool ScriptsSendWork(uintptr_t packet){
  const int id=game::PacketId(packet);if(id==0x1e)ScriptsPearlSend(packet);
- if(id==9){std::string author;const std::string message=TextMessage(packet,&author);if(!message.empty()&&message[0]=='.'&&(game::SchematicCommand(message)||game::PfChatCommand(message)||ScriptsCommand(message)))return true;}
+ if(id==9||id==361){std::string author;const std::string message=id==9?TextMessage(packet,&author):ChatPacketMessage(packet);if(!message.empty()&&message[0]=='.'&&(game::SchematicCommand(message)||game::PfChatCommand(message)||ScriptsCommand(message)))return true;}
  if(!ScriptsWant(ScriptEvent::PacketSend))return false;const char* name=PacketName(id);
  return Dispatch(ScriptEvent::PacketSend,[&](lua_State* L){NewEvent(L);lua_pushnumber(L,id);lua_setfield(L,-2,"id");lua_pushstring(L,name);lua_setfield(L,-2,"name");return 1;},[](lua_State*,int){});}
 bool ScriptsSend(uintptr_t packet){__try{return ScriptsSendWork(packet);}__except(EXCEPTION_EXECUTE_HANDLER){return false;}}

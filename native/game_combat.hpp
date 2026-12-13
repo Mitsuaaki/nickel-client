@@ -98,7 +98,10 @@ inline bool AttackActor(const Context& c,uintptr_t target){   // swing, then att
  *(uint64_t*)(inv+0x18)=(uint64_t)buckets;*(uint64_t*)(inv+0x20)=(uint64_t)(buckets+16);*(uint64_t*)(inv+0x28)=(uint64_t)(buckets+16);*(uint64_t*)(inv+0x30)=7;*(uint64_t*)(inv+0x38)=8;
  DescriptorBuild(c,(uint64_t)(t+0x80),stack);*(uint64_t*)t=c.base+Rva(0xf15a0f0);*(int32_t*)(t+8)=3;
  *(uint64_t*)(t+0x68)=id;*(int32_t*)(t+0x70)=1;*(int32_t*)(t+0x74)=*sel;memcpy(t+0xe0,pos,12);memcpy(t+0xec,point,12);
- SendUseTransaction(c,c.actor,t);return true;}
+ SendUseTransaction(c,c.actor,t);
+ // The packet skips the game's attack function: record the attack for Reach Display, Combo Counter and Target HUD as its hook would.
+ {float reach=-1;if(!Reach(c.actor,target,&reach))reach=-1;auto& events=Shared();std::lock_guard<std::mutex> lock(events.guard);events.attackTarget=id;events.attackTick=GetTickCount64();events.reach=reach;++events.attackSerial;}
+ return true;}
 
 // ---- weapon check (Weapons Only)
 struct CombatShared{std::mutex guard;std::vector<std::string> weaponItems;std::string screen;};

@@ -22,7 +22,7 @@ inline bool LavaCell(const Context& c,uintptr_t actor,const float* me,float* bes
     if(!(dist<=*best))return false;
     int32_t pos[]={(int)std::floor(x),(int)std::floor(b[1]+.01f),(int)std::floor(z)};
     const auto block=AnchorBlock(c,pos);std::string name;
-    if(!block||!XrayBlockName(block,&name)||name!="air")return false;
+    if(!block||!XrayBlockName(block,&name)||name!="minecraft:air")return false;   // the game gives full names
     if(!AbrFind(c,c.actor,pos,AbrReach(c,c.actor),cell)||cell->face!=1)return false;
     *best=dist;
     return true;
