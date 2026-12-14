@@ -103,7 +103,8 @@ inline void PlayerTickWork(){auto& s=Players();std::lock_guard<std::mutex> l(s.g
      &&Read(comp,&ref)&&ref&&Read(ref,&item)&&item&&item==ActionItem(held)&&Read(comp+8,&left)){
    const auto get=Virtual(c,c.actor,VT_ACTOR(0x498));
    if(get){const int duration=reinterpret_cast<int(*)(uint64_t)>(get)(c.actor);
-    const int extra=nickel::practice::BowExtra(duration,left,s.bowSpeed);
+    const int drawn=duration>36000?72000-duration:duration;   // counts down from 72000, as BowLaunchSpeed
+    const int extra=nickel::practice::BowExtra(drawn,left,s.bowSpeed);
     if(extra)*(int32_t*)(comp+8)=left-extra;}
   }
  }
@@ -148,7 +149,7 @@ inline uint64_t EquipmentContainer(const Context& c,uintptr_t actor,int which){u
  return ActorEntity(actor,&registry,&entity)&&Element(registry,entity,"ActorEquipmentComponent",0x10,&equipment)&&Read(equipment+which*8,&box)?box:0;}
 inline bool TotemHeld(const Context& c,uintptr_t actor){const uint64_t hand=EquipmentContainer(c,actor,0);if(!hand||ActionSize(c,hand)<=1)return false;return InvNameIs(ActionStackAt(c,hand,1),"totem_of_undying");}
 inline int TotemFind(const Context& c,uintptr_t actor){const uint64_t box=ActionContainer(actor);for(int i=ActionSize(c,box)-1;i>=0;--i)if(InvNameIs(ActionStackAt(c,box,i),"totem_of_undying"))return i;return -1;}
-inline int TotemMove(const Context& c,uintptr_t actor){if(TotemHeld(c,actor))return 5;const int slot=TotemFind(c,actor);if(slot<0)return 5;uint8_t count{};Read(ActionStackAt(c,ActionContainer(actor),slot)+0x22,&count);return InvMoveStack(c,actor,0xc,slot,0x22,0,count);}
+inline int TotemMove(const Context& c,uintptr_t actor){if(TotemHeld(c,actor))return 5;const int slot=TotemFind(c,actor);if(slot<0)return 5;uint8_t count{};Read(ActionStackAt(c,ActionContainer(actor),slot)+0x22,&count);return InvMoveStack(c,actor,0xc,slot,0x22,1,count);}   // offhand = slot 1 of the hand container (0 is the mainhand); vanilla servers reject slot 0
 inline int ArmorSlotOf(const std::string& n){auto ends=[&](const char* e){const size_t l=strlen(e);return n.size()>l&&!n.compare(n.size()-l,l,e);};
  if(ends("_helmet")||ends("_cap"))return 0;if(ends("_chestplate")||ends("_tunic"))return 1;if(ends("_leggings"))return 2;if(ends("_boots"))return 3;return -1;}
 inline float ArmorScore(const Context& c,uint64_t stack){const uint64_t item=ActionItem(stack);if(!item)return 0;const uint64_t f=Virtual0(c,item,VT_ITEM(0x1d0));float v=f?(float)reinterpret_cast<int(*)(uint64_t)>(f)(item):0;

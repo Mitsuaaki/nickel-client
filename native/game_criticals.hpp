@@ -64,7 +64,7 @@ inline void CriticalsRestore(CriticalsShared& s,const Context& c,uintptr_t packe
 // PacketSend listener; `nested` = this send happens inside another send. Returns whether to cancel (never).
 // Jump mode (GameUpdate): one jump request while on the ground with a target close enough.
 inline void CriticalsJumpWork(){auto& s=Criticals();if(!s.enabled)return;CriticalsConfig k;{std::lock_guard<std::mutex> lock(s.guard);k=s.cfg;}if(k.mode!=3)return;
- Context c{};if(!Local(&c)||!CombatNoInterface()||!ActionOnGround(c.actor)||!CriticalsAllowed(c,k))return;bool target=CrosshairActor(c)!=0;
+ Context c{};if(!Local(&c)||!CombatNoInterface()||!ActionOnGround(c.actor)||!CriticalsAllowed(c,k))return;const uintptr_t aimed=CrosshairActor(c);bool target=aimed&&CombatTargetValid(c,aimed,false);   // an item, boat or frame under the crosshair is no target
  if(!target&&!k.targetRequired){float me[3]{};if(ActorFeet(c.actor,me)){CombatTargetFilter f;ForEachActor(c,[&](uintptr_t a){float p[3]{};if(!target&&CombatTargetValid(c,a,false,true,f)&&ActorFeet(a,p)){const float dx=p[0]-me[0],dy=p[1]-me[1],dz=p[2]-me[2];if(dx*dx+dy*dy+dz*dz<=3.5f*3.5f)target=true;}return !target;});}}
  if(target)JumpRequest(c.actor);}
 inline bool CriticalsSend(uintptr_t packet,bool nested){auto& s=Criticals();if(!s.enabled)return false;if(s.resetRequest.exchange(false))CriticalsClear(s);

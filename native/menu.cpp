@@ -810,7 +810,9 @@ ImDrawList* HudList(){return hudShown?ImGui::GetBackgroundDrawList():HudSink();}
 void UpdateHudShown(){
  static ULONGLONG leftAt=0;const ULONGLONG now=GetTickCount64();
  const HWND root=gameWindowForKeys?GetAncestor(gameWindowForKeys,GA_ROOT):nullptr;const bool focused=root&&GetForegroundWindow()==root;
- game::Context c{};const bool gameScreen=GameMenuScreenShown();const bool hasLocal=game::Local(&c);bool playing=hudShown;
+ // Game features off (build refused): no player can be read, so the cursor alone says "in game" and the menu and HUD still open.
+ uintptr_t gameBase{};uint32_t gameSize{};
+ game::Context c{};const bool gameScreen=GameMenuScreenShown();const bool hasLocal=game::Local(&c)||!game::Supported(&gameBase,&gameSize);bool playing=hudShown;
  if(opened||hudEditing||mapOpen||waypointsOpen||packsOpen||OwnProbe())playing=true;
  else if(!hasLocal)playing=false;
  else if(gameScreen)playing=false;   // focused or not: a pause / chat / inventory screen is on
