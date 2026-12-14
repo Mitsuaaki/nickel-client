@@ -82,7 +82,8 @@ void LoadPreferences(const std::wstring& configPath,
         }
         for (auto& setting : item.settings) {
             auto found = get(Wide(setting.id));
-            if (!found || found->empty()) {
+            // A saved empty list or text is the player's choice (settings are written only on change); keep it.
+            if (!found || (found->empty() && setting.kind != "list" && setting.kind != "text")) {
                 continue;
             }
             const wchar_t* text = found->c_str(); // long lists (Xray can exceed 600 characters)

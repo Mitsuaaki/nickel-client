@@ -101,6 +101,7 @@ inline bool AttackActor(const Context& c,uintptr_t target){   // swing, then att
  SendUseTransaction(c,c.actor,t);
  // The packet skips the game's attack function: record the attack for Reach Display, Combo Counter and Target HUD as its hook would.
  {float reach=-1;if(!Reach(c.actor,target,&reach))reach=-1;auto& events=Shared();std::lock_guard<std::mutex> lock(events.guard);events.attackTarget=id;events.attackTick=GetTickCount64();events.reach=reach;++events.attackSerial;}
+ if(auto p=predictAttack)p(c.actor,target);   // health prediction (Target HUD), as AttackDetour does
  return true;}
 
 // ---- weapon check (Weapons Only)
@@ -130,7 +131,7 @@ inline void AutoClickerWork(const char* screen){auto& s=AutoClicker();std::lock_
  const bool playing=hud&&!uiOpen;
  if(hud&&(uiOpen||strcmp(screen,"hud_screen")))return;
  if(!hud&&!(s.inventory&&strcmp(screen,"inventory_screen")==0)){AutoClickerReset(s);return;}
- if(s.hold&&(!(GetAsyncKeyState(VK_LBUTTON)&0x8000)||!overlay::GameplayInputAllowed())){AutoClickerReset(s);return;}
+ if(s.hold&&(!(overlay::AsyncKey(VK_LBUTTON)&0x8000)||!overlay::GameplayInputAllowed())){AutoClickerReset(s);return;}
  if(s.weaponsOnly&&!IsWeapon(c)){AutoClickerReset(s);return;}
  if(s.breakBlocks){uint64_t hit{};int32_t kind=-1;if(CrosshairHit(c,&hit,&kind)&&kind==0){AutoClickerReset(s);return;}}
  if(!s.init){AutoClickerSchedule(s);return;}
@@ -155,7 +156,7 @@ inline void RightClickerSchedule(RightClickerShared& s,double overshoot){double 
 inline bool InList(const std::vector<std::string>& list,const std::string& name){const std::string n=BareItemName(name);for(auto& e:list)if(BareItemName(e)==n)return true;return false;}
 inline void RightClickerWork(){auto& s=RightClicker();std::lock_guard<std::mutex> lock(s.guard);s.clicked=false;if(!s.enabled)return;Context c{};
  if(!Local(&c)||!CombatNoInterface()){RightClickerReset(s);return;}
- if(s.onlyHolding&&(!(GetAsyncKeyState(VK_RBUTTON)&0x8000)||!overlay::GameplayInputAllowed())){RightClickerReset(s);return;}   // Start Delay restarts on each press
+ if(s.onlyHolding&&(!(overlay::AsyncKey(VK_RBUTTON)&0x8000)||!overlay::GameplayInputAllowed())){RightClickerReset(s);return;}   // Start Delay restarts on each press
  const int64_t now=CombatNs();if(!s.init){s.init=true;s.start=now;RightClickerSchedule(s,0);}
  if((double)(now-s.start)/1e6<(double)s.startDelay)return;
  const double elapsed=(double)(now-s.last)/1e6,cur=RightClickerDelay(s);if(elapsed<=cur)return;
@@ -176,7 +177,7 @@ inline void ClickAssistReset(ClickAssistShared& s){s.held=false;s.remaining=0;s.
 inline int Percent100(){uint64_t hi=0,lo=_umul128(ClickRng()(),100,&hi);while((lo&0xfffffffffffffff0ull)==0)lo=_umul128(ClickRng()(),100,&hi);return (int)hi;}
 inline void ClickAssistWork(){auto& s=ClickAssist();std::lock_guard<std::mutex> lock(s.guard);if(!s.enabled)return;Context c{};
  if(!Local(&c)||!CombatNoInterface()){if(s.held||s.remaining>0)overlay::ClearButton(0);s.held=false;s.remaining=0;return;}
- const bool held=overlay::GameplayInputAllowed()&&(GetAsyncKeyState(VK_LBUTTON)&0x8000)!=0,was=s.held;s.held=held;
+ const bool held=overlay::GameplayInputAllowed()&&(overlay::AsyncKey(VK_LBUTTON)&0x8000)!=0,was=s.held;s.held=held;
  if(!held&&was){s.remaining=0;overlay::ClearButton(0);}
  if(held&&!was&&s.remaining==0){uint64_t hit{};int32_t kind=-1;const bool onBlock=CrosshairHit(c,&hit,&kind)&&kind==0;
   if((s.blocks||!onBlock)&&Percent100()<s.chance){s.remaining=s.extra;s.delay=s.low<s.high?s.low+(s.high-s.low)*Rand24():s.low;s.last=CombatNs();s.active=true;}}   // arm the extra clicks
@@ -229,7 +230,7 @@ inline void KillAuraAttack(const Context& c,const KillAuraConfig& k,uintptr_t ta
  bool any=false;CombatTargetFilter filter;ForEachActor(c,[&](uintptr_t a){if(CombatTargetValid(c,a,k.playersOnly,true,filter)&&KillAuraScore(c,k,a,k.distance,nullptr)){if(!any){ActionSwing(c,c.actor,4);overlay::RecordClick(0);}any=true;AttackActor(c,a);}return true;});
  if(any)KillAuraSchedule(k);}
 inline uintptr_t KillAuraResolve(const Context& c,uint64_t id){uintptr_t a{};return id&&ActorByRuntimeId(c.registry,id,&a)?a:0;}
-inline bool KillAuraGates(const Context& c,const KillAuraConfig& k){if(k.mouseDown&&(!overlay::GameplayInputAllowed()||!(GetAsyncKeyState(VK_LBUTTON)&0x8000)))return false;if(k.weaponsOnly&&!IsWeapon(c))return false;return true;}
+inline bool KillAuraGates(const Context& c,const KillAuraConfig& k){if(k.mouseDown&&(!overlay::GameplayInputAllowed()||!(overlay::AsyncKey(VK_LBUTTON)&0x8000)))return false;if(k.weaponsOnly&&!IsWeapon(c))return false;return true;}
 inline void KillAuraTeleport(const Context& c,const KillAuraConfig& k,uintptr_t target){auto& s=KillAura();float lo[3],hi[3];uint64_t id{};
  if(!ActorBox(target,lo,hi)||!RuntimeId(target,&id))return;const uint64_t region=ActorRegion(c);if(!region)return;
  static const float dirs[4][2]={{-1,-1},{1,-1},{1,1},{-1,1}};const float cx=(lo[0]+hi[0])*0.5f,cz=(lo[2]+hi[2])*0.5f;const int by=(int)floorf(lo[1]);
@@ -309,7 +310,7 @@ inline bool CombatTargetValid(const Context& c,uintptr_t target,bool playersOnly
 struct TriggerBotShared{std::mutex guard;bool enabled=false,hold=false,weaponsOnly=false,playersOnly=true;float low=8,high=12;double delay=0;bool scheduled=false;int64_t last=0;};
 inline TriggerBotShared& TriggerBot(){static auto* s=new TriggerBotShared;return *s;}
 inline void TriggerBotWork(const char* screen){auto& s=TriggerBot();std::lock_guard<std::mutex> lock(s.guard);if(!s.enabled||strcmp(screen,"hud_screen")||menuPause||!overlay::GameplayInputAllowed())return;Context c{};
- if(!Local(&c))return;if(s.hold&&!(GetAsyncKeyState(VK_LBUTTON)&0x8000))return;if(s.weaponsOnly&&!IsWeapon(c))return;
+ if(!Local(&c))return;if(s.hold&&!(overlay::AsyncKey(VK_LBUTTON)&0x8000))return;if(s.weaponsOnly&&!IsWeapon(c))return;
  const uintptr_t target=CrosshairActor(c);if(!target||!CombatTargetValid(c,target,s.playersOnly))return;
  const int64_t now=CombatNs();if(s.scheduled&&(double)(now-s.last)/1e6<=s.delay)return;
  const float aps=s.low<s.high?s.low+(s.high-s.low)*Rand24():s.low;s.delay=1000.0/(double)std::max(0.1f,aps);s.scheduled=true;s.last=now;

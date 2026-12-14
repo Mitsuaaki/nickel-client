@@ -20,7 +20,7 @@
 namespace game {
 struct ViewShared{
  std::atomic<ULONGLONG> lastClockSample{0};
- volatile long zoom=0,zoomAnimation=1,fullBright=0,vibrant=0,timeChanger=0,noBob=0,hurtColor=0,fault=0,fovSeen=0,lightSeen=0,timeSeen=0,hurtSeen=0;
+ volatile long zoom=0,zoomAnimation=1,fullBright=0,vibrant=0,timeChanger=0,noBob=0,hurtColor=0,fault=0,lightFault=0,hurtFault=0,xrayFault=0,fovSeen=0,lightSeen=0,timeSeen=0,hurtSeen=0;
  float zoomAmount=.5f,brightness=1,time=0,hurt[4]{1,0,0,.6f},lastFov=0;volatile long timeTick=-1;   // last field of view and tick seen (Debug Overlay)
 };
 inline ViewShared& Camera(){static ViewShared* shared=new ViewShared;return *shared;}
@@ -33,18 +33,18 @@ inline float* FovDetour(void* self,float* out,void* c,void* d){float* result=fov
 using LightFunction=void**(*)(void*,void**,void*,void*);inline LightFunction lightOriginal[2]{};
 inline void LightWork(void** result){auto& shared=Camera();if(!shared.fullBright||shared.vibrant)return;uint64_t block{};if(!Read((uintptr_t)result,&block)||!block)return;uint8_t night{};float scale{};if(!Read(block+0x24,&night)||!Read(block+0x28,&scale))return;
  float wanted=shared.brightness;if(night==1&&wanted<=scale)wanted=scale;*(float*)(block+0x28)=wanted;*(uint8_t*)(block+0x24)=1;InterlockedExchange(&shared.lightSeen,1);}
-inline void LightGuarded(void** result){__try{LightWork(result);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Camera().fault,1);}}
+inline void LightGuarded(void** result){__try{LightWork(result);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Camera().lightFault,1);}}
 // Xray (BaseLightTextureEvent): +0x24 = 1, +0x28 = 1.0 on the base light texture (not the Nether one).
 inline volatile bool lightXray=false;
 inline void LightXrayWork(void** result){uint64_t block{};if(Read((uintptr_t)result,&block)&&block){*(uint8_t*)(block+0x24)=1;*(float*)(block+0x28)=1.f;}}
-inline void** LightDetour0(void* a,void** b,void* c,void* d){void** result=lightOriginal[0](a,b,c,d);if(result&&!Camera().fault)LightGuarded(result);
- if(result&&lightXray){__try{LightXrayWork(result);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Camera().fault,1);}}return result;}
-inline void** LightDetour1(void* a,void** b,void* c,void* d){void** result=lightOriginal[1](a,b,c,d);if(result&&!Camera().fault)LightGuarded(result);return result;}
+inline void** LightDetour0(void* a,void** b,void* c,void* d){void** result=lightOriginal[0](a,b,c,d);if(result&&!Camera().lightFault)LightGuarded(result);
+ if(result&&lightXray&&!Camera().xrayFault){__try{LightXrayWork(result);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Camera().xrayFault,1);}}return result;}
+inline void** LightDetour1(void* a,void** b,void* c,void* d){void** result=lightOriginal[1](a,b,c,d);if(result&&!Camera().lightFault)LightGuarded(result);return result;}
 using VisionFunction=uint64_t(*)(void*,void*,void*,void*);inline VisionFunction visionOriginal=nullptr;
 inline void VisionWork(void* second){auto& shared=Camera();if(!shared.fullBright||!shared.vibrant||!second)return;uint8_t kind{};uint64_t effect{};if(!Read((uintptr_t)second+8,&kind)||kind!=3||!Read((uintptr_t)second,&effect)||!effect)return;*(uint8_t*)effect=1;*(float*)(effect+4)=shared.brightness;InterlockedExchange(&shared.lightSeen,1);}
-inline void VisionGuarded(void* second){__try{VisionWork(second);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Camera().fault,1);}}
+inline void VisionGuarded(void* second){__try{VisionWork(second);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Camera().lightFault,1);}}
 inline bool (*effectHidden)(void*)=nullptr;   // game_filter.hpp filter (No Particle, No Render): true = effect is not inserted
-inline uint64_t VisionDetour(void* a,void* b,void* c,void* d){if(effectHidden&&effectHidden(b))return 0;if(!Camera().fault)VisionGuarded(b);return visionOriginal(a,b,c,d);}
+inline uint64_t VisionDetour(void* a,void* b,void* c,void* d){if(effectHidden&&effectHidden(b))return 0;if(!Camera().lightFault)VisionGuarded(b);return visionOriginal(a,b,c,d);}
 
 using TimeFunction=float(*)(void*,int,float);inline TimeFunction timeOriginal=nullptr;
 inline float TimeDetour(void* self,int time,float alpha){const float value=timeOriginal(self,time,alpha);auto& shared=Camera();InterlockedExchange(&shared.timeTick,time);shared.lastClockSample=GetTickCount64();if(!shared.timeChanger)return value;InterlockedExchange(&shared.timeSeen,1);return shared.time;}
@@ -59,10 +59,10 @@ inline bool AddDetour(void* a,void* b,void* c,bool d){if(actorVerdict){const int
  if(auto highlight=actorAddHighlight)if(highlight(b))return false;return addOriginal(a,b,c,d);}
 using HurtFunction=float*(*)(void*,float*,void*);inline HurtFunction hurtOriginal=nullptr;
 inline void HurtWork(float* out,void* parameters){auto& shared=Camera();if(!shared.hurtColor||!out)return;uint64_t actor{},counter{};uint8_t flags{};int32_t ticks{};if(!Read((uintptr_t)parameters+0x38,&actor)||!actor||!Read(actor+F_ACTOR(0x238),&flags)||!(flags&2)||!Read(actor+F_ACTOR(0x448),&counter)||!counter||!Read(counter,&ticks)||ticks<=0)return;memcpy(out,shared.hurt,16);InterlockedExchange(&shared.hurtSeen,1);}
-inline void HurtGuarded(float* out,void* parameters){__try{HurtWork(out,parameters);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Camera().fault,1);}}
+inline void HurtGuarded(float* out,void* parameters){__try{HurtWork(out,parameters);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Camera().hurtFault,1);}}
 // Extra subscriber for the actor overlay colour (none at the moment).
 inline void(*volatile overlayListener)(float* out,void* parameters)=nullptr;
-inline float* HurtDetour(void* material,float* out,void* parameters){float* result=hurtOriginal(material,out,parameters);if(auto listener=overlayListener)listener(result?result:out,parameters);if(!Camera().fault)HurtGuarded(result?result:out,parameters);return result;}
+inline float* HurtDetour(void* material,float* out,void* parameters){float* result=hurtOriginal(material,out,parameters);if(auto listener=overlayListener)listener(result?result:out,parameters);if(!Camera().hurtFault)HurtGuarded(result?result:out,parameters);return result;}
 
 inline int InstallFovHook(void(*log)(const char*)){static int state=0;if(state)return state;const uint8_t bytes[16]={0x56,0x57,0x55,0x53,0x48,0x83,0xec,0x58,0x0f,0x29,0x74,0x24,0x40,0x48,0x89,0xd6};state=InstallOne(0x6f2ca80,bytes,16,(void*)FovDetour,(void**)&fovOriginal,"Zoom",log);return state;}
 inline int InstallEffectHook(void(*log)(const char*)){static int state=0;if(state)return state;const uint8_t bytes[16]={0x55,0x56,0x57,0x53,0x48,0x81,0xec,0x08,0x01,0x00,0x00,0x48,0x8d,0xac,0x24,0x80};state=InstallOne(0x666aa00,bytes,16,(void*)VisionDetour,(void**)&visionOriginal,"Frame effects",log);return state;}

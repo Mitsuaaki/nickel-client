@@ -64,7 +64,7 @@ inline bool NoPacketGuarded(uintptr_t packet){__try{return NoPacketWork(packet);
 // Luau scripts (native/script_engine.hpp): "." commands, packetSend, tick.
 inline bool(*volatile scriptSend)(uintptr_t)=nullptr;inline void(*volatile scriptTick)()=nullptr;
 inline void(*volatile playerSendC)(uintptr_t)=nullptr;inline void(*volatile playerTickC)()=nullptr;   // Player batch C (player/pearls_fishing_and_regen.hpp)
-inline bool UtilitySend(uintptr_t packet){if(NoPacketGuarded(packet))return true;if(auto ss=scriptSend)if(ss(packet))return true;if(auto pc=playerSendC)pc(packet);InstaPacketSend(packet);PacketLoggerSend(packet);return false;}
+inline bool UtilitySend(uintptr_t packet){if(NoPacketGuarded(packet))return true;if(auto ss=scriptSend)if(ss(packet))return true;if(auto pc=playerSendC)pc(packet);InvSendObserve(packet,PacketId(packet));InstaPacketSend(packet);PacketLoggerSend(packet);return false;}
 
 
 // Single subscriber installed on the shared tick hook (game_map.hpp).

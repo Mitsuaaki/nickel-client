@@ -8,17 +8,24 @@
 
 namespace nickel::packs {
 using json::Value;
-inline bool Selection(const std::string& raw, Value& entries) {
+// Strict by default (what Replace writes): an entry without a usable pack_id, or a repeated one, refuses the list.
+// skipBad drops such entries instead, as 2.6.2 did, so one broken line in the game's file does not lock the window.
+inline bool Selection(const std::string& raw, Value& entries, bool skipBad=false) {
     std::string_view text(raw);
     if (text.substr(0,3)=="\xef\xbb\xbf") text.remove_prefix(3);
+    // The game may leave the file empty when no global pack is active.
+    if (text.find_first_not_of(" \t\r\n")==std::string_view::npos) { entries=Value::MakeArray(); return true; }
     if (!json::Parse(text,&entries) || !entries.IsArray()) return false;
     std::set<std::string> seen;
+    Value kept=Value::MakeArray();
     for (size_t i=0;i<entries.size();++i) {
         auto id=entries.At(i)["pack_id"].AsString();
-        if (id.size()<32 || id.find_first_not_of("0123456789abcdefABCDEF-")!=std::string::npos) return false;
         for (auto& ch:id) if(ch>='A'&&ch<='F') ch+='a'-'A';
-        if (!seen.insert(id).second) return false;
+        const bool bad=id.size()<32 || id.find_first_not_of("0123456789abcdef-")!=std::string::npos || !seen.insert(id).second;
+        if (bad && !skipBad) return false;
+        if (!bad) kept.Push(entries.At(i));
     }
+    if (skipBad) entries=std::move(kept);
     return true;
 }
 

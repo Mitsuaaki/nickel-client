@@ -1,7 +1,8 @@
 // Movement modules, group A: Speed, Auto Sprint, Fast Stop, No Slow Down, Inventory Move.
 // - Speed: two game hooks (RVA 0x6d218d0 and 0x6d22cf0, the movement-speed systems). The game function runs first, then
-//   the local player's speed component (0x39cf8d64, 0x28 bytes per entity) gets the Speed setting written at +0xc,
-//   overwriting the value the game just computed (nothing is saved or restored; the game recomputes it each tick).
+//   the local player's speed component (0x39cf8d64, 0x28 bytes per entity) at +0xc gets the Speed setting in place of
+//   the base walking speed 0.1, times what the game multiplied the base by this tick (sprint, effects); nothing is
+//   saved or restored, the game recomputes it each tick.
 //   Mode All always writes, Air only when OnGroundFlagComponent (0xc29078a0) is absent, Ground only when it is present.
 // - Auto Sprint: SprintIntentEvent (hook RVA 0xb342490). Mode Input sets bit 0 of input+0x11 and stores 7 into the
 //   intent int (arg 13) every tick. Mode Omni does the same only while one enabled direction (Forward bit 13,
@@ -56,7 +57,11 @@ inline void SpeedApplyWork(){
  auto& s=MoveA();if(!s.speed)return;const int mode=s.speedMode;Context c{};if(!Local(&c))return;
  const bool ground=LocalHas(c,0xc29078a0u);if(mode==2&&!ground)return;if(mode==1&&ground)return;
  uintptr_t storage{},element{};float old{};if(!Storage(c.registry,0x39cf8d64u,&storage)||!InStorage(storage,c.entity,0x28,&element)||!Read(element+0xc,&old))return;
- *reinterpret_cast<float*>(element+0xc)=s.speedValue;}
+ // The setting replaces the base walking speed (0.1); what the game multiplied it by this tick (sprint x1.3, Speed or
+ // Slowness effects) is kept, so sprinting with Speed on is never slower than sprinting without it.
+ // Both hooked systems call this: when the second finds the value the first wrote, the factor is not taken twice.
+ static float written=-1.f,factor=1.f;if(old!=written)factor=old>0.f?old/0.1f:1.f;
+ written=s.speedValue*factor;*reinterpret_cast<float*>(element+0xc)=written;}
 inline void SpeedApply(){static volatile long stopped_=0;if(!game::FeatureStopped(&stopped_))__try{SpeedApplyWork();}__except(game::FeatureFault("SpeedApply",&stopped_,GetExceptionInformation())){game::FeatureFlush();}}
 using SpeedSystemFunction=uint64_t(*)(void*);
 inline SpeedSystemFunction speedOriginalA=nullptr,speedOriginalB=nullptr;
@@ -114,9 +119,9 @@ inline void MoveASetInventory(bool on){auto& s=MoveA();if(s.inventory.exchange(o
 // The keys are only read while the game window has the focus (the game receives them from window messages).
 // Keys are read by physical position (scan code), so W A S D on QWERTY and Z Q S D on AZERTY both work, like the
 // game's default bindings.
-inline bool InventoryKey(int vk){return (GetAsyncKeyState(vk)&0x8000)!=0;}
-inline bool InventoryScan(UINT scan){const UINT vk=MapVirtualKeyW(scan,MAPVK_VSC_TO_VK);return vk&&(GetAsyncKeyState((int)vk)&0x8000)!=0;}
-inline bool InventoryFocused(){DWORD pid{};const HWND hwnd=GetForegroundWindow();return hwnd&&GetWindowThreadProcessId(hwnd,&pid)&&pid==GetCurrentProcessId();}
+inline bool InventoryKey(int vk){return (overlay::AsyncKey(vk)&0x8000)!=0;}
+inline bool InventoryScan(UINT scan){const UINT vk=MapVirtualKeyW(scan,MAPVK_VSC_TO_VK);return vk&&(overlay::AsyncKey((int)vk)&0x8000)!=0;}
+inline bool InventoryFocused(){if(overlay::DevFocus())return true;DWORD pid{};const HWND hwnd=GetForegroundWindow();return hwnd&&GetWindowThreadProcessId(hwnd,&pid)&&pid==GetCurrentProcessId();}
 // Name of the top screen (ClientInstance vtable +0x798 fills a std::string). When the name is not stored inline its buffer
 // comes from the game's allocator (MallocRedirect), so it is released there: freeing it on this module's heap corrupted
 // the game heap ("inventory_screen" is 16 characters, so never inline).

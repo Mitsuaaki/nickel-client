@@ -37,5 +37,15 @@ void ClearButton(int button);
 unsigned SyntheticButtons(unsigned buttons);
 void RecordClick(int button);   // counted by the CPS HUD
 int TakeSyntheticClicks(int button);
+// Dev input of the test copies (NICKEL_DEV_MODULES=1, driven by ClientTestServer\tools\autotest.py through "port70-set"):
+// keys, clicks and view turns that reach the game through its GameInput readings, and a focus that lets the game run its
+// in-world features while its window is in the background. Never active in a normal session.
+bool DevFocus();                    // the autotest says "in game" whatever window is in front
+bool DevKey(int vk);                // a key or mouse button (VK_LBUTTON / VK_RBUTTON) the autotest holds
+SHORT AsyncKey(int vk);             // GetAsyncKeyState plus the dev keys: use it for every key the player holds
+bool DevCommand(const std::string& word);   // "do:..." words of port70-set; false for any other word
+int DevGameKeys(void* states,int written,int capacity);   // appends held dev keys to a GameInputKeyState array
+unsigned DevButtons();              // GameInput mouse buttons held by the autotest
+void DevLook(long long* x,long long* y);   // cumulative view turn added to the mouse position
 extern std::atomic<bool> streamHide;   // Stream Hide: the UI is drawn in a window excluded from screen capture
 }

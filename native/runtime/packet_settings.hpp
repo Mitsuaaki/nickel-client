@@ -132,6 +132,7 @@ static void SyncPacketFilters(HookRequests& hooks) {
             }
         }
         if (on) {
+            hooks.wantReceive = true; // UpdateBlockPacket confirms each instant break (InstaConfirmWork)
             game::InstallBlockActionHooks(WriteLog);
             if (game::InstallSendHook(WriteLog) == 1) {
                 game::sendUtility = game::UtilitySend;

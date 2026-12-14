@@ -1258,13 +1258,15 @@ inline void AutoEatWork(){auto& s=AutoEat();std::lock_guard<std::mutex> lock(s.g
  if(s.eating){if(*sel!=s.slot){stop(false);return;}   // the player picked another slot: it stays theirs
   if(hunger>s.before||ActionMs(s.start)>1900.0){stop(true);return;}
   return;}
- if((GetAsyncKeyState(VK_LBUTTON)|GetAsyncKeyState(VK_RBUTTON))&0x8000){s.busy=ActionNs();return;}
+ if((overlay::AsyncKey(VK_LBUTTON)|overlay::AsyncKey(VK_RBUTTON))&0x8000){s.busy=ActionNs();return;}
  if((s.busy&&ActionMs(s.busy)<=600.0)||(s.rest&&ActionMs(s.rest)<=(s.golden?4000.0:1000.0)))return;
  const bool hurt=s.onHealth&&healthKnown&&health<=s.health,hungry=s.onHunger&&hunger<=s.hunger;
  int slot=hurt?AutoEatSlot(c,true):-1;s.golden=slot>=0;if(slot<0&&(hungry||(hurt&&hunger<20.f)))slot=AutoEatSlot(c,false);
  if(slot<0)return;
  // one press held for the whole meal (stop() releases it): a press per frame would count as that many clicks
  s.back=*sel;s.slot=slot;*sel=slot;s.before=hunger;s.start=ActionNs();s.eating=true;overlay::ForceButton(1,true,1900000000);}
+// A fault (world change) stops Auto Eat for this world instead of the game; /EHa unwinds the lock_guard.
+inline void AutoEatTick(){static volatile long stopped_=0;if(!game::FeatureStopped(&stopped_))__try{AutoEatWork();}__except(game::FeatureFault("AutoEat",&stopped_,GetExceptionInformation())){game::FeatureFlush();}}
 inline void PfStartProcess(PfController& k,const PfSelf& s,int proc){PfReset(k,&s);k.proc=proc;(void)s;}
 inline void PfApply(PfController& k,const PfSelf& s,const PfConfig& cfg,const PfCommandRequest& c){
  if(c.kind==7){PfReset(k,&s);PfMessage("Stopped pathing.");return;}if(c.kind==8){k.userPaused=true;PfMessage("Paused pathing.");return;}if(c.kind==9){k.userPaused=false;PfMessage("Resumed pathing.");return;}

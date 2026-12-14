@@ -20,6 +20,7 @@
 #pragma once
 #include "game_render.hpp"
 
+namespace overlay { SHORT AsyncKey(int vk); }   // menu.hpp: the player's keys plus the autotest's
 namespace game {
 struct Mat4{float m[16];};
 inline Mat4 Identity(){Mat4 r{};r.m[0]=r.m[5]=r.m[10]=r.m[15]=1;return r;}
@@ -99,7 +100,7 @@ inline bool HandWork(void* self,void* ctx,void* actor,int hand,HandSaved* saved)
  char name[64]{};int slot=-1;uint64_t item=0;const bool holding=HeldName(context,name,sizeof(name),&slot,&item);const bool sword=holding&&EndsWith(name,"_sword");
  // Block Hit (main hand): 100 ms rise and fall, smoothed blend between the game pose and Java's blocking pose.
  if(hand==0){static double last=0;static float progress=0;const float dt=last?(float)((now-last)/100):0;last=now;
-  if(!blockHit||using_>0)progress=0;else{const bool active=holding&&(allItems||sword)&&(always||((GetAsyncKeyState(VK_RBUTTON)&0x8000)&&shared.playing));progress=std::clamp(progress+(active?dt:-dt),0.f,1.f);}
+  if(!blockHit||using_>0)progress=0;else{const bool active=holding&&(allItems||sword)&&(always||((overlay::AsyncKey(VK_RBUTTON)&0x8000)&&shared.playing));progress=std::clamp(progress+(active?dt:-dt),0.f,1.f);}
   if(blockHit&&progress>0){float newer{},older{};uintptr_t heights=(uintptr_t)self+0x18c,storage{};
    if(V70(0,1))heights=Storage(context.registry,0x4fa1c0adu,&storage)&&InStorage(storage,context.entity,0x150,&heights)?heights+0x144:0;   // 1.26.70: player component
    if(heights){Read(heights,&newer);Read(heights+4,&older);}const float h=1-(older+(newer-older)*alpha);float delta=swingNow-swingOld;if(delta<0)delta+=1;const float s=std::clamp(swingOld+alpha*delta,0.f,1.f),root=std::sqrt(s),pi=3.14159265f;

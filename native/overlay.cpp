@@ -86,6 +86,10 @@ LRESULT CALLBACK WindowProc(HWND hwnd,UINT message,WPARAM wparam,LPARAM lparam){
     input.Feed(data.data.mouse.usButtonFlags,GetTickCount64());
   }
  }
+ // Autotest in the background (dev focus): the game never hears that it lost the focus, so it opens no pause screen
+ // over the picture the bench compares and keeps reading the drive.
+ if(overlay::DevFocus()&&(message==WM_KILLFOCUS||(message==WM_ACTIVATE&&LOWORD(wparam)==WA_INACTIVE)||(message==WM_ACTIVATEAPP&&!wparam)||(message==WM_NCACTIVATE&&!wparam)))
+  return message==WM_NCACTIVATE?TRUE:0;
  const bool menuKey=(message==WM_KEYDOWN||message==WM_SYSKEYDOWN)&&!(lparam&(1LL<<30))&&overlay::MenuKeyMatches(wparam,lparam);
  if(menuKey&&!overlay::RecordingKey()&&overlay::CanToggleNow()){toggleRequested.store(true);return 0;}
  if(message==WM_KILLFOCUS||message==WM_DESTROY)closeRequested.store(true);
@@ -429,13 +433,13 @@ void FilterMouse(void* self,GameInputMouse* state){
   auto& input=nickel::practice::Input();
   if(input.window&&overlay::Playing()&&GetForegroundWindow()==GetAncestor(gameWindow,GA_ROOT))
    state->buttons=input.Sample(state->buttons,GetTickCount64());
-  state->buttons=overlay::SyntheticButtons(state->buttons);if(!overlay::Playing())for(int i=0;i<4;++i)stream.offset[i]=0;}   // a game screen with a cursor reads absolute positions: no offset left from the menu
+  state->buttons=overlay::SyntheticButtons(state->buttons)|overlay::DevButtons();overlay::DevLook(&raw[0],&raw[1]);if(!overlay::Playing())for(int i=0;i<4;++i)stream.offset[i]=0;}   // a game screen with a cursor reads absolute positions: no offset left from the menu
  state->positionX=raw[0]-stream.offset[0];state->positionY=raw[1]-stream.offset[1];state->wheelX=raw[2]-stream.offset[2];state->wheelY=raw[3]-stream.offset[3];
 }
 #define NICKEL_INPUT_SLOT(n) \
  bool STDMETHODCALLTYPE MouseState##n(void* self,GameInputMouse* state){++inputDepth;bool ok=originalMouseState[n](self,state);--inputDepth;if(!sawMouseState.exchange(true))Log("GameInput: first mouse state read by the game");if(ok&&state&&inputDepth==0)FilterMouse(self,state);return ok;} \
- uint32_t STDMETHODCALLTYPE KeyCount##n(void* self){return overlay::MenuIsOpen()?0:originalKeyCount[n](self);} \
- uint32_t STDMETHODCALLTYPE KeyState##n(void* self,uint32_t count,void* states){return overlay::MenuIsOpen()?0:originalKeyState[n](self,count,states);}
+ uint32_t STDMETHODCALLTYPE KeyCount##n(void* self){if(overlay::MenuIsOpen())return 0;const uint32_t k=originalKeyCount[n](self);return (uint32_t)overlay::DevGameKeys(nullptr,(int)k,256);} \
+ uint32_t STDMETHODCALLTYPE KeyState##n(void* self,uint32_t count,void* states){if(overlay::MenuIsOpen())return 0;const uint32_t k=originalKeyState[n](self,count,states);return states?(uint32_t)overlay::DevGameKeys(states,(int)k,(int)count):k;}
 NICKEL_INPUT_SLOT(0) NICKEL_INPUT_SLOT(1) NICKEL_INPUT_SLOT(2) NICKEL_INPUT_SLOT(3)
 #undef NICKEL_INPUT_SLOT
 void* const mouseStateHooks[4]={(void*)MouseState0,(void*)MouseState1,(void*)MouseState2,(void*)MouseState3};

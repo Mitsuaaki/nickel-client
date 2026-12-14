@@ -144,7 +144,7 @@ inline uint8_t HlSelect(const HlModules& m,uintptr_t actor,bool local){   // loc
  if(m.chams&&HlFilter(m.chamsP,m.chamsM,m.chamsI,m.chamsPr,actor,local))bits|=2;
  if(m.item&&!local){uint64_t registry{};uint32_t entity{};uintptr_t element{};int32_t type{};uint64_t item{};char name[128]{};
   if(Read(actor+0x10,&registry)&&registry&&Read(actor+0x18,&entity)&&Element(registry,entity,"ActorTypeComponent",4,&element)&&Read(element,&type)&&type==0x40&&(item=StackItem(actor+F_ITEMACTOR(0x3d0)))!=0&&Text(item+F_ITEM(0xd8),name,sizeof(name))){
-   auto bare=[](std::string s){const size_t c=s.rfind(':');return c==std::string::npos?s:s.substr(c+1);};const std::string id=bare(name);auto in=[&](const std::vector<std::string>& l){for(auto& e:l)if(bare(e)==id)return true;return false;};
+   auto bare=[](std::string_view s){const size_t c=s.rfind(':');return c==std::string_view::npos?s:s.substr(c+1);};const std::string_view id=bare(name);auto in=[&](const std::vector<std::string>& l){for(auto& e:l)if(bare(e)==id)return true;return false;};
    if((!m.itemWhite||in(m.itemWhiteList))&&(!m.itemBlack||!in(m.itemBlackList)))bits|=4;}}
  if(m.outline){ // local player only with Include Local Player; Players Only limits to players, otherwise mobs too
   bool ok=false;if(local)ok=m.outlineSelf;else{uint64_t registry{};uint32_t entity{};uintptr_t storage{};uint32_t packed{};uintptr_t element{};int32_t type{};

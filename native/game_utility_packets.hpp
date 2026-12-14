@@ -12,7 +12,9 @@
 // MC 0x4c5b880 (face 0, and face 1 with Side = Both); the update packet = entity->vtable[0x90](&p, region), sent
 // through sender->vtable[0x10]; the sign screen is cancelled.
 // Insta Break, Client mode (ContinueDestroyBlock MC 0x376a590): allowed block (name whitelist) -> progress
-// gamemode+0x20 and +0x24 = 1.0; Haste: after the game call, if *arg5 is 1, gamemode+0x90 = 0.
+// gamemode+0x20 and +0x24 = 1.0. After such a break (*arg5 is 1) the next one waits until the server answers with an
+// UpdateBlockPacket (0x15, position +0x30) for that block, at most 500 ms: servers that check break times otherwise
+// refuse the following breaks and leave ghost blocks. Haste: gamemode+0x90 = 0 once that answer came.
 // Insta Break, Packet mode: replays the last PlayerAuthInputPacket.
 // 1.26.70: packet layouts, GameMode fields and the virtual slots used here are unchanged; the actor fields moved
 // (F_ACTOR), the sender getter is client->vtable[0x840], and the destroy rate (MC 0x376b010) became a Player function.
@@ -93,7 +95,9 @@ struct InstaBreakShared{std::mutex guard;bool enabled=false,client=true,haste=tr
  uint8_t snapshot[0x88]{};bool hasSnapshot=false;std::atomic<bool> sending{false};int budget=0;
  // Copies sent since the game's last own PlayerAuthInputPacket (one per tick): the hook below can run every frame,
  // so "Packets" is enforced per tick here; without it a high frame rate floods the server (PNX kicks above 1500/s).
- int tickSent=0;};
+ int tickSent=0;
+ // Client mode: last instant break not yet answered by the server (pendingAt 0 = none); Haste owed to it.
+ int32_t pending[3]{};uint64_t pendingAt=0;bool hasteDue=false;};
 inline InstaBreakShared& InstaBreak(){static auto* s=new InstaBreakShared;return *s;}
 inline bool InstaBreakAllowed(uint64_t gamemode,const int32_t* pos,const std::vector<std::string>& blocks){uint64_t player{};Context c{};if(!Read(gamemode+8,&player)||!player||!Local(&c))return false;
  const uint64_t region=ActorRegion(c);const uint64_t block=region?RegionBlock(c,region,pos):0;std::string name;if(!block||!XrayBlockName(block,&name))return false;return std::find(blocks.begin(),blocks.end(),name)!=blocks.end();}
@@ -141,6 +145,9 @@ inline void InstaPacketSend(uintptr_t packet){static volatile long stopped_=0;if
 struct FarPlayer{float x,y,z;};
 struct LocatorShared{std::mutex guard;volatile long enabled=0;std::unordered_map<int64_t,FarPlayer> players;};
 inline LocatorShared& Locator(){static auto* s=new LocatorShared;return *s;}
+inline void InstaConfirmWork(uintptr_t packet){auto& s=InstaBreak();{std::lock_guard<std::mutex> lock(s.guard);if(!s.pendingAt)return;}if(PacketIdOf(packet)!=0x15)return;
+ int32_t p[3]{};for(int i=0;i<3;++i)if(!Read(packet+0x30+i*4,&p[i]))return;
+ std::lock_guard<std::mutex> lock(s.guard);if(p[0]==s.pending[0]&&p[1]==s.pending[1]&&p[2]==s.pending[2])s.pendingAt=0;}   // accepted or restored: the client is in sync again
 inline void LocatorReceiveWork(uintptr_t packet){auto& s=Locator();if(!s.enabled)return;const int id=PacketIdOf(packet);
  if(id==0x0b||id==0x3d){std::lock_guard<std::mutex> lock(s.guard);s.players.clear();return;}if(id!=0x146)return;
  int64_t uid{};uint8_t variant{};float p[3]{};if(!Read(packet+0x30,&uid)||!Read(packet+0x48,&variant))return;const bool shown=variant==0&&Floats(packet+0x3c,p,3);
@@ -156,7 +163,7 @@ inline bool(*volatile velocityReceive)(uintptr_t)=nullptr;   // Velocity (moveme
 inline void(*volatile pearlChaserReceive)(uintptr_t)=nullptr;   // Pearl Chaser (movement/path_finder_and_pearl_chaser.hpp, read only)
 inline void(*volatile autoToolDestroy)(uint64_t,const int32_t*)=nullptr;   // Auto Tool (game_player.hpp)
 inline bool(*volatile combatReceiveCancel)(uintptr_t)=nullptr;   // Combat: true cancels the packet (Auto Mace)
-inline bool UtilityReceiveWork(uintptr_t packet){LocatorReceiveWork(packet);if(auto mr=movementReceive)mr(packet,PacketIdOf(packet));if(auto pc=pearlChaserReceive)pc(packet);if(auto pr=playerReceive)if(pr(packet))return true;if(auto pc=playerReceiveC)if(pc(packet))return true;if(auto vr=velocityReceive)if(vr(packet))return true;if(auto sr=scriptReceive)if(sr(packet))return true;if(auto cr=combatReceiveCancel)if(cr(packet))return true;if(auto a=actionReceive)if(a(packet))return true;if(auto inv=inventoryReceive)if(inv(packet))return true;NickHiderWork(packet);const bool cancel=AutoSignReceiveWork(packet);if(!cancel)PacketLoggerWork(packet,false);return cancel;}
+inline bool UtilityReceiveWork(uintptr_t packet){LocatorReceiveWork(packet);InstaConfirmWork(packet);if(auto mr=movementReceive)mr(packet,PacketIdOf(packet));if(auto pc=pearlChaserReceive)pc(packet);if(auto pr=playerReceive)if(pr(packet))return true;if(auto pc=playerReceiveC)if(pc(packet))return true;if(auto vr=velocityReceive)if(vr(packet))return true;if(auto sr=scriptReceive)if(sr(packet))return true;if(auto cr=combatReceiveCancel)if(cr(packet))return true;if(auto a=actionReceive)if(a(packet))return true;if(auto inv=inventoryReceive)if(inv(packet))return true;NickHiderWork(packet);const bool cancel=AutoSignReceiveWork(packet);if(!cancel)PacketLoggerWork(packet,false);return cancel;}
 inline bool UtilityReceive(uintptr_t packet){__try{return UtilityReceiveWork(packet);}__except(EXCEPTION_EXECUTE_HANDLER){return false;}}
 inline void PacketLoggerSend(uintptr_t packet){static volatile long stopped_=0;if(!game::FeatureStopped(&stopped_))__try{PacketLoggerWork(packet,true);}__except(game::FeatureFault("PacketLoggerSend",&stopped_,GetExceptionInformation())){game::FeatureFlush();}}
 
@@ -168,15 +175,20 @@ inline void(*volatile buildObserve)(const int32_t* pos,uint8_t face)=nullptr;   
 inline uint64_t BuildBlockDetour(uint64_t gm,int32_t* pos,uint8_t face,uint8_t r9,uint64_t a5){AutoSignBuildGuarded(pos,face);if(auto bo=buildObserve)bo(pos,face);if(auto bc=buildCancel)if(bc())return 0;return buildBlockOriginal(gm,pos,face,r9,a5);}
 using DestroyFunction=uint32_t(*)(uint64_t,int32_t*,uint8_t,uint64_t,uint8_t*);inline DestroyFunction destroyOriginal=nullptr;
 inline bool InstaBreakPre(uint64_t gm,int32_t* pos,bool* haste){auto& s=InstaBreak();{Context c{};uint64_t player{};if(!Local(&c)||!Read(gm+8,&player)||player!=c.actor)return false;}   // event only for the local player
- bool white;std::vector<std::string> blocks;{std::lock_guard<std::mutex> lock(s.guard);if(!s.enabled||!s.client)return false;*haste=s.haste;white=s.white;if(white)blocks=s.blocks;}
+ bool white,due;std::vector<std::string> blocks;{std::lock_guard<std::mutex> lock(s.guard);if(!s.enabled||!s.client)return false;
+  if(s.pendingAt){if(GetTickCount64()-s.pendingAt<500)return false;s.pendingAt=0;}   // previous break unanswered: normal progress meanwhile
+  *haste=s.haste;due=s.haste&&s.hasteDue;white=s.white;if(white)blocks=s.blocks;}
  // A rejected block must also keep its normal cooldown in DestroyDetour.
  if(white&&!InstaBreakAllowed(gm,pos,blocks))return false;
+ if(due){*reinterpret_cast<uint64_t*>(gm+0x90)=0;std::lock_guard<std::mutex> lock(s.guard);s.hasteDue=false;}
  *reinterpret_cast<float*>(gm+0x24)=1.f;*reinterpret_cast<float*>(gm+0x20)=1.f;return true;}
+// After a destroy: an instant one waits for the server's answer; Haste is owed only after an instant one.
+inline void InstaBreakDone(const int32_t* pos,bool on,bool haste){auto& s=InstaBreak();std::lock_guard<std::mutex> lock(s.guard);s.hasteDue=on&&haste;if(on){memcpy(s.pending,pos,sizeof(s.pending));s.pendingAt=GetTickCount64();}}
 inline bool InstaBreakPreGuarded(uint64_t gm,int32_t* pos,bool* haste){__try{return InstaBreakPre(gm,pos,haste);}__except(EXCEPTION_EXECUTE_HANDLER){return false;}}
 inline void(*instaLog)(const char*)=nullptr;
 inline uint32_t DestroyDetour(uint64_t gm,int32_t* pos,uint8_t face,uint64_t r9,uint8_t* destroyed){if(auto at=autoToolDestroy)at(gm,pos);bool haste=false;const bool on=InstaBreakPreGuarded(gm,pos,&haste);float delta=0;const bool packetMode=InstaPacketPreGuarded(gm,pos,&delta);
  {static int told=0;if(told<3&&instaLog){++told;char l[128];snprintf(l,sizeof(l),"Insta Break diag: continue-destroy called, module %s",on?"applied":"not applied");instaLog(l);}}const uint32_t r=destroyOriginal(gm,pos,face,r9,destroyed);
- if(on&&haste&&destroyed&&*destroyed==1)*reinterpret_cast<uint64_t*>(gm+0x90)=0;if(packetMode&&destroyed&&*destroyed==1)InstaPacketPost(gm,delta);return r;}
+ if(destroyed&&*destroyed==1)InstaBreakDone(pos,on,haste);if(packetMode&&destroyed&&*destroyed==1)InstaPacketPost(gm,delta);return r;}
 inline int InstallBlockActionHooks(void(*log)(const char*)){static int state=0;if(state)return state;state=-1;uintptr_t base{};uint32_t size{};if(!Supported(&base,&size))return state;
  const uint8_t build[16]={0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0x48,0x81,0xec,(uint8_t)V70(0x58,0x18)},destroy[16]={0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0x48,0x81,0xec,0xd8};
  for(int i=0;i<16;++i){uint8_t a{},b{};if(!Read(base+Rva(0x376b1f0)+i,&a)||a!=build[i]||!Read(base+Rva(0x376a590)+i,&b)||b!=destroy[i]){if(log)log("Utility: unexpected code at the block action hooks");return state;}}

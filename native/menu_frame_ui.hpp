@@ -12,10 +12,10 @@ public:
         if (bound == keycodes.end()) {
             return module.enabled;
         }
-        return (GetAsyncKeyState(bound->second) & 0x8000) != 0 && !opened && KeysAllowed();
+        return (overlay::AsyncKey(bound->second) & 0x8000) != 0 && !opened && KeysAllowed();
     }
 
-    bool UseHeld() const override { return !opened && KeysAllowed() && (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0; }
+    bool UseHeld() const override { return !opened && KeysAllowed() && (overlay::AsyncKey(VK_RBUTTON) & 0x8000) != 0; }
 
     void Persist(const Module& module, const Setting* changed) override { Save(module, changed); }
 

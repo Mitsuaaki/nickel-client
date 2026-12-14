@@ -1,6 +1,23 @@
 // Held items, camera controls, block styles and sky.
 #pragma once
 
+// The Sync* functions run every frame: what is derived from a setting's text (lists, parsed styles) is rebuilt only
+// when that text changes. Also used by utility, inventory and movement settings (module_frame.hpp includes them after).
+struct TextCache {
+    std::string text;
+    bool set = false;
+};
+static bool TextChanged(TextCache& cache, const Setting* setting) {
+    static const std::string none;
+    const std::string& now = setting ? setting->text : none;
+    if (cache.set && cache.text == now) {
+        return false;
+    }
+    cache.text = now;
+    cache.set = true;
+    return true;
+}
+
 static int ChoiceIndex(Module* item, const char* id) {
     auto setting = Find(*item, id);
     if (!setting) {
@@ -173,26 +190,47 @@ static void SyncHighlights() {
             game::BeConfig bc{};
             if (blockEsp && blockEsp->enabled) {
                 bc.enabled = true;
-                auto st = Find(*blockEsp, "blocks");
-                std::string text = st ? st->text : "";
-                size_t from = 0;
-                while (from <= text.size()) {
-                    size_t comma = text.find(',', from);
-                    if (comma == std::string::npos) {
-                        comma = text.size();
+                // Block names and their own styles (at most 7, in list order), parsed when either text changes.
+                static TextCache blocksText, stylesText;
+                static std::vector<std::string> names;
+                static std::vector<std::pair<size_t, BlockOwnStyle>> styled;
+                Setting* store = nullptr;
+                for (auto& other : blockEsp->settings) {
+                    if (other.id == "block_styles") {
+                        store = &other;
                     }
-                    std::string name = text.substr(from, comma - from);
-                    while (!name.empty() && name.front() == ' ') {
-                        name.erase(0, 1);
-                    }
-                    while (!name.empty() && name.back() == ' ') {
-                        name.pop_back();
-                    }
-                    if (!name.empty()) {
-                        bc.names.push_back(name);
-                    }
-                    from = comma + 1;
                 }
+                if (TextChanged(blocksText, Find(*blockEsp, "blocks")) | TextChanged(stylesText, store)) { // |: both caches update
+                    const std::string& text = blocksText.text;
+                    names.clear();
+                    size_t from = 0;
+                    while (from <= text.size()) {
+                        size_t comma = text.find(',', from);
+                        if (comma == std::string::npos) {
+                            comma = text.size();
+                        }
+                        std::string name = text.substr(from, comma - from);
+                        while (!name.empty() && name.front() == ' ') {
+                            name.erase(0, 1);
+                        }
+                        while (!name.empty() && name.back() == ' ') {
+                            name.pop_back();
+                        }
+                        if (!name.empty()) {
+                            names.push_back(name);
+                        }
+                        from = comma + 1;
+                    }
+                    const auto own = store ? ParseBlockStyles(stylesText.text) : std::map<std::string, BlockOwnStyle>{};
+                    styled.clear();
+                    for (size_t i = 0; i < names.size() && styled.size() < 7; ++i) {
+                        auto f = own.find(names[i]);
+                        if (f != own.end() && f->second.mode != 'd') {
+                            styled.emplace_back(i, f->second);
+                        }
+                    }
+                }
+                bc.names = names;
                 bc.limit = Flag(*blockEsp, "limit_blocks", true);
                 bc.maxBlocks = (int)SettingNumber(*blockEsp, "max_blocks", 4096);
                 bc.scanMs = SettingNumber(*blockEsp, "scan_speed", 1);
@@ -237,22 +275,10 @@ static void SyncHighlights() {
                 hm.blockStyle = bs;
                 // Per-block styles (at most 7, in list order) -> indices 1..7, slots 9..15.
                 {
-                    Setting* store = nullptr;
-                    for (auto& other : blockEsp->settings) {
-                        if (other.id == "block_styles") {
-                            store = &other;
-                        }
-                    }
-                    const auto own = store ? ParseBlockStyles(store->text) : std::map<std::string, BlockOwnStyle>{};
                     bc.styleOf.assign(bc.names.size(), 0);
                     int next = 1;
                     hm.blockUsed = 1;
-                    for (size_t i = 0; i < bc.names.size() && next < 8; ++i) {
-                        auto f = own.find(bc.names[i]);
-                        if (f == own.end() || f->second.mode == 'd') {
-                            continue;
-                        }
-                        const BlockOwnStyle& o = f->second;
+                    for (const auto& [i, o] : styled) {
                         nickel::visual::HighlightStyle cs = bs;
                         uint8_t* cr = reinterpret_cast<uint8_t*>(&cs);
                         ImVec4 ca = ParseColor(o.a), cb = ParseColor(o.b);
@@ -292,19 +318,26 @@ static void SyncHighlights() {
         // Item ESP, Outline option
         {
             static Module* itemEsp = ModuleById("item_esp");
+            static TextCache renderText, whiteText, blackText;
+            static bool outlinePicked = false;
+            static std::vector<std::string> whiteList, blackList;
             if (itemEsp && itemEsp->enabled) {
-                auto render = Find(*itemEsp, "render");
-                const auto picked = SplitList(render ? render->text : std::string());
-                if (std::find(picked.begin(), picked.end(), "Outline") != picked.end()) {
+                if (TextChanged(renderText, Find(*itemEsp, "render"))) {
+                    const auto picked = SplitList(renderText.text);
+                    outlinePicked = std::find(picked.begin(), picked.end(), "Outline") != picked.end();
+                }
+                if (outlinePicked) {
                     hm.item = true;
                     hm.itemWhite = Flag(*itemEsp, "whitelist", false);
                     hm.itemBlack = Flag(*itemEsp, "blacklist", false);
-                    if (auto l = Find(*itemEsp, "whitelisted_items")) {
-                        hm.itemWhiteList = SplitList(l->text);
+                    if (TextChanged(whiteText, Find(*itemEsp, "whitelisted_items"))) {
+                        whiteList = SplitList(whiteText.text);
                     }
-                    if (auto l = Find(*itemEsp, "blacklisted_items")) {
-                        hm.itemBlackList = SplitList(l->text);
+                    if (TextChanged(blackText, Find(*itemEsp, "blacklisted_items"))) {
+                        blackList = SplitList(blackText.text);
                     }
+                    hm.itemWhiteList = whiteList;
+                    hm.itemBlackList = blackList;
                 }
             }
         }

@@ -3,8 +3,8 @@
 //   the last PlayerAuthInputPacket, last attack time, last switch time.
 // - Attack (game attack event): remembers the attacked runtime id; with Target Only it also becomes the current target.
 // - One hit per fall: after a hit nothing more is done (no switch, no rotation, no attack) until the player is on the
-//   ground or rising (a Wind Burst bounce starts a new fall).
-// - Screen render (hud_screen only, so once per frame): without a local player whose external input data is present, the original slot is put back and
+//   ground or rising (a Wind Burst bounce starts a new fall); nothing is attacked while rising.
+// - Screen render (hud_screen only, so once per frame; every layer while hud_screen is not drawn): without a local player whose external input data is present, the original slot is put back and
 //   forgotten. A pending switch older than 500 ms is dropped. Mace = held item named "mace", else (unless Only Held)
 //   the first "mace" of the selected slot then the hotbar. Target: LockOn keeps the current target while it passes
 //   the common filter (Players Only, Anti Bot, Teams) and stays within Target Range; otherwise Retarget picks the actor
@@ -59,8 +59,9 @@ inline bool AutoMaceFall(uintptr_t actor,float* fall){uintptr_t registry{},stora
  return ActorEntity(actor,&registry,&entity)&&Storage(registry,0xce6b34f6u,&storage)&&InStorage(storage,entity,8,&element)&&Read(element,fall);}
 inline bool AutoMaceFalling(uintptr_t actor){float fall{};return AutoMaceFall(actor,&fall)&&fall>1.5f&&AutoMace().minFall.load()<=fall;}
 inline bool AutoMaceHolding(const Context& c,uintptr_t actor){return ActionNameIs(ActionHeld(c,actor),"mace");}
-// A new fall may be hit again: on the ground, or rising (velocity y of the state vector, +0x1c).
-inline bool AutoMaceRearm(uintptr_t actor){if(ActionOnGround(actor))return true;uint64_t st{};float vy{};return Read(actor+F_ACTOR(0x240),&st)&&st&&Read(st+0x1c,&vy)&&vy>0;}
+// Rising: velocity y of the state vector (+0x1c) above 0. A new fall may be hit again once on the ground or rising.
+inline bool AutoMaceRising(uintptr_t actor){uint64_t st{};float vy{};return Read(actor+F_ACTOR(0x240),&st)&&st&&Read(st+0x1c,&vy)&&vy>0;}
+inline bool AutoMaceRearm(uintptr_t actor){return ActionOnGround(actor)||AutoMaceRising(actor);}
 // Squared distance from the eye (feet + 1.62001) to the nearest point of the target box, when the target passes the
 // common filter and lies within range.
 inline bool AutoMaceDistance(const Context& c,uintptr_t target,float range,float* sq){float lo[3],hi[3],feet[3];
@@ -94,7 +95,10 @@ inline void AutoMaceAttackWork(uintptr_t target){auto& s=AutoMace();if(!s.enable
 inline void AutoMaceScreenWork(const char* screen){auto& s=AutoMace();Context c{};const bool local=Local(&c);
  if(s.disablePending.exchange(false)){std::lock_guard<std::mutex> lock(s.guard);if(local)AutoMaceRestore(s,c.actor);AutoMaceForget(s);RotRelease(kRotAutoMace);}
  if(s.enablePending.exchange(false)){std::lock_guard<std::mutex> lock(s.guard);AutoMaceForget(s);}
- if(!s.enabled||strcmp(screen,"hud_screen"))return;   // every layer is drawn each frame: act once
+ // Every layer is drawn each frame: act once, on hud_screen; when it has not been drawn for 100 ms (hidden HUD), on
+ // every layer as before.
+ static std::atomic<uint64_t> lastHud{0};const uint64_t now=GetTickCount64();if(!strcmp(screen,"hud_screen"))lastHud=now;else if(now-lastHud.load()<100)return;
+ if(!s.enabled)return;
  uintptr_t target=0;bool silent=false,ready=false;
  {std::lock_guard<std::mutex> lock(s.guard);
   if(!local){s.hasOriginal=false;return;}
@@ -113,12 +117,14 @@ inline void AutoMaceScreenWork(const char* screen){auto& s=AutoMace();Context c{
   if(locked&&CombatTargetValid(c,locked,playersOnly)){if(!AutoMaceDistance(c,locked,targetRange,&sq)){reset();return;}target=locked;}   // LockOn
   else{s.hasTarget=false;   // Retarget
    if(!s.targetOnly){uintptr_t best=0;float bestSq=3.4028234663852886e+38f;
-    ForEachActor(c,[&](uintptr_t a){float d{};if(CombatTargetValid(c,a,playersOnly)&&AutoMaceDistance(c,a,targetRange,&d)&&d<bestSq){bestSq=d;best=a;}return true;});
+    ForEachActor(c,[&](uintptr_t a){float d{};if(AutoMaceDistance(c,a,targetRange,&d)&&d<bestSq){bestSq=d;best=a;}return true;});   // AutoMaceDistance applies the common filter
     uint64_t id{};if(!best||!RuntimeId(best,&id)){reset();return;}s.target=id;s.hasTarget=true;target=best;}
    else{const uintptr_t a=s.hasAttacked?AutoMaceResolve(c,s.attacked):0;uint64_t id{};
     if(!a||!AutoMaceDistance(c,a,targetRange,&sq)||!RuntimeId(a,&id)){reset();return;}s.target=id;s.hasTarget=true;target=a;}}
   if(!AutoMaceFalling(c.actor)){reset();return;}
-  if(s.struck)return;   // already hit during this fall
+  // Already hit during this fall, or rising: Rearm clears struck while rising, so a hit then would repeat every frame
+  // (Attack Cooldown 0) as long as the fall distance stays above the minimum.
+  if(s.struck||AutoMaceRising(c.actor))return;
   if(mace!=*sel){   // switch to the mace; the attack waits for the next frame
    if(!s.hasOriginal){s.original=*sel;s.hasOriginal=true;}s.hasSentTarget=false;s.pending=mace;s.hasPending=true;s.lastSwitch=CombatNs();s.hasLastSwitch=true;*sel=mace;return;}
   if(!s.hasLastAttack)return;

@@ -7,7 +7,8 @@
 // - ContainerOpenPacket 0x2e (window +0x30, type +0x31, BlockPos +0x34, entity +0x40, -1 = block): types 0, 10, 34 are
 // chests; 6, 7, 8, 11 utility containers; 12 mounts; anything else is ignored. Skip Menus accepts the window only within
 // 1000 ms of a tracked click on the same block (squared distance <= 1) or on the same entity. ContainerClosePacket 0x2f
-// (either way) ends the session.
+// of the session's window (either way) ends the session; a ContainerOpen of a negative type (-1 = the player's inventory,
+// also opened and closed by the inventory scheduler while a chest is shown) leaves it running.
 // - The open container is checked on the container manager model (*(player+0x5c8), +0x5e0 in 1.26.70: window +0x50, type
 // +0x51) and found by
 // enum name 7, then 0x3a, then 0x1e (RVA 0x3a6e6b0, returns a shared_ptr that is released at once).
@@ -161,14 +162,18 @@ inline bool PbChestAccepted(const PbChestTrack& t,uintptr_t packet,bool skip){if
  return t.hasUnique&&t.unique==who;}
 inline void PbChestOpen(PbChestState& s,uintptr_t packet,float startLo,float startHi){Read(packet+0x30,&s.window);Read(packet+0x31,&s.type);s.active=true;s.wait=ActionRandom(startLo,startHi);s.waitAt=ActionNs();s.waitValid=true;}
 inline void PbChestClose(const Context& c,const PbChestState& s){const uint8_t w=s.window,t=s.type;InvSend(c,0x2f,[&](uint64_t p){*(uint8_t*)(p+0x30)=w;*(uint8_t*)(p+0x31)=t;*(uint8_t*)(p+0x32)=0;});}
+// ContainerClose of the window the session follows (other windows: the inventory scheduler, another screen).
+inline bool PbChestOwnClose(const PbChestState& st,uintptr_t packet){uint8_t w{};return st.active&&Read(packet+0x30,&w)&&w==st.window;}
 inline void PbChestStealerReceive(PlayerBShared& s,uintptr_t packet,int id){auto& st=s.steal;const PbChestCfg& k=s.stealCfg;
- if(id==0x2f){if(st.active)PbChestReset(st);return;}
- if(st.active)PbChestReset(st);uint8_t type{};if(!Read(packet+0x31,&type))return;const int cls=PbChestClass(type);
+ if(id==0x2f){if(PbChestOwnClose(st,packet))PbChestReset(st);return;}
+ int8_t t{};if(!Read(packet+0x31,&t)||t<0)return;   // -1 (0xff): the player's inventory, not a new container
+ if(st.active)PbChestReset(st);const uint8_t type=(uint8_t)t;const int cls=PbChestClass(type);
  if(cls==3||(cls==1&&!k.utility)||(cls==2&&!k.mount))return;if(!PbChestAccepted(st.track,packet,k.skipMenus))return;
  st.order.clear();st.orderAt=ActionNs();st.orderValid=true;st.took=false;PbChestOpen(st,packet,k.startLo,k.startHi);}
 inline void PbChestFillerReceive(PlayerBShared& s,uintptr_t packet,int id){auto& st=s.fill;const PbChestCfg& k=s.fillCfg;
- if(id==0x2f){if(st.active)PbChestReset(st);return;}
- if(st.active)PbChestReset(st);uint8_t type{};if(!Read(packet+0x31,&type))return;const int cls=PbChestClass(type);
+ if(id==0x2f){if(PbChestOwnClose(st,packet))PbChestReset(st);return;}
+ int8_t t{};if(!Read(packet+0x31,&t)||t<0)return;
+ if(st.active)PbChestReset(st);const uint8_t type=(uint8_t)t;const int cls=PbChestClass(type);
  if(cls>=2||(cls==1&&!k.utility))return;if(s.stealer)return;   // never together with an enabled Chest Stealer
  Context c{};if(!Local(&c))return;if(!PbChestAccepted(st.track,packet,k.skipMenus))return;
  st.order=PbOrder(k.keepHotbar?9:0,ActionSize(c,ActionContainer(c.actor)),k.order);PbChestOpen(st,packet,k.startLo,k.startHi);}
@@ -270,7 +275,7 @@ inline void ManagerStep(const Context& c,uintptr_t actor,const ManagerCfg& k,boo
 inline void ManagerFrame(){auto& s=PlayerB();ManagerCfg k;bool due;const bool open=InvScreenOpen();
  {std::lock_guard<std::recursive_mutex> lock(s.guard);if(!s.manager)return;k=s.managerCfg;
   // mouse button changes with the inventory shown (left / right, press or release)
-  const bool focus=PbGameFocused();const bool b[2]={focus&&(GetAsyncKeyState(VK_LBUTTON)&0x8000)!=0,focus&&(GetAsyncKeyState(VK_RBUTTON)&0x8000)!=0};
+  const bool focus=PbGameFocused();const bool b[2]={focus&&(overlay::AsyncKey(VK_LBUTTON)&0x8000)!=0,focus&&(overlay::AsyncKey(VK_RBUTTON)&0x8000)!=0};
   if(open&&(b[0]!=s.imButtons[0]||b[1]!=s.imButtons[1])){s.imClickAt=ActionNs();s.imClickValid=true;}s.imButtons[0]=b[0];s.imButtons[1]=b[1];
   due=s.imLastValid&&(double)k.delay<ActionMs(s.imLastAt);}
  if(!due)return;Context c{};if(!Local(&c))return;
@@ -316,7 +321,7 @@ inline void PlayerBFrameWork(){PbChestStealerFrame();PbChestFillerFrame();Manage
 inline void PlayerBFrame(){if(PlayerB().fault)return;__try{PlayerBFrameWork();}__except(EXCEPTION_EXECUTE_HANDLER){PlayerB().fault=true;if(actionLog)actionLog("Player B: fault caught, Chest Stealer / Chest Filler / Inventory Manager / Auto Refill stopped until restart");}}
 // Packet send hook: interaction tracking and ContainerClose (observation only).
 inline void PlayerBSendWork(uintptr_t packet){const int id=PacketIdOf(packet);if(id!=0x2f&&id!=0x1e)return;auto& s=PlayerB();std::lock_guard<std::recursive_mutex> lock(s.guard);if(!s.stealer&&!s.filler)return;
- if(id==0x2f){if(s.stealer&&s.steal.active)PbChestReset(s.steal);if(s.filler&&s.fill.active)PbChestReset(s.fill);return;}
+ if(id==0x2f){if(s.stealer&&PbChestOwnClose(s.steal,packet))PbChestReset(s.steal);if(s.filler&&PbChestOwnClose(s.fill,packet))PbChestReset(s.fill);return;}
  Context c{};if(!Local(&c))return;if(s.stealer)PbChestTrackSend(c,s.steal.track,packet);if(s.filler)PbChestTrackSend(c,s.fill.track,packet);}
 inline void PlayerBSend(uintptr_t packet){static volatile long stopped_=0;if(PlayerB().fault)return;if(!game::FeatureStopped(&stopped_))__try{PlayerBSendWork(packet);}__except(game::FeatureFault("PlayerBSend",&stopped_,GetExceptionInformation())){game::FeatureFlush();}}
 // Packet receive: ContainerOpen / ContainerClose (observation only).

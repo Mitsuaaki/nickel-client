@@ -58,6 +58,7 @@
 #include "game_item_physics.hpp"
 #include "game_bed_breaker.hpp"
 #include "game_combat.hpp"
+#include "dev_drive.hpp"
 #include "game_aim_assist.hpp"
 #include "game_criticals.hpp"
 #include "game_hitbox.hpp"
@@ -119,7 +120,7 @@ static void CombatActionFrames(){game::AutoAnchorTick();game::AutoWebTick();game
 // Attack event subscribers: Hit Select can cancel; Auto Mace records the hit
 static bool CombatAttackCancel(uintptr_t local,uintptr_t target){const bool cancel=game::HitSelectCancel(local,target);if(!cancel)game::AutoMaceAttack(target);return cancel;}
 // GameUpdate and screen-render subscribers of the Combat modules
-static void CombatGameUpdates(){game::CombatGameUpdate();game::AutoEatWork();game::PlayerCGameUpdate();game::BowAimbotTick();game::MoveCGameUpdate();game::MovementDGameUpdate();}
+static void CombatGameUpdates(){game::CombatGameUpdate();game::AutoEatTick();game::PlayerCGameUpdate();game::BowAimbotTick();game::MoveCGameUpdate();game::MovementDGameUpdate();}
 static void CombatScreens(const char* screen){game::CombatScreen(screen);game::BowAimbotScreen();game::MoveCScreen();}
 // Player inventory modules on the screen render (before the inventory scheduler runs its queue) and their receive subscribers.
 static void PlayerInventoryFrames(){game::InvModulesFrame();game::PlayerBFrame();}
@@ -130,6 +131,7 @@ namespace overlay {
 namespace {
 std::atomic<bool> opened{false};
 float progress=0;int category=0,tab=0,selected=-1,listening=-1;char search[160]{};
+std::string typing;std::atomic<bool> typingValue{false};int typingSeen=0;   // slider value being typed ("module.setting"); read by RecordingKey on the window thread
 ImFont *regular{},*bold{},*semibold{},*icons{},*tiny{};
 std::atomic<bool> gameplayInputAllowed{false};
 bool GameMenuScreenShown();
@@ -157,14 +159,36 @@ std::set<std::pair<ImFont*,int>> fontPending;double fontRequestedAt=0;std::wstri
 std::wstring NickelDataFolder(){wchar_t base[MAX_PATH]{};if(!GetEnvironmentVariableW(L"APPDATA",base,MAX_PATH))return L"";std::wstring folder=std::wstring(base)+L"\\Nickel";CreateDirectoryW(folder.c_str(),nullptr);return folder;}
 void CopyFolderFiles(const std::wstring& from,const std::wstring& to){CreateDirectoryW(to.c_str(),nullptr);WIN32_FIND_DATAW data{};auto h=FindFirstFileW((from+L"\\*").c_str(),&data);if(h==INVALID_HANDLE_VALUE)return;
  do{if(!(data.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY))CopyFileW((from+L"\\"+data.cFileName).c_str(),(to+L"\\"+data.cFileName).c_str(),TRUE);}while(FindNextFileW(h,&data));FindClose(h);}
+// WritePrivateProfileStringW writes a file in the ANSI code page unless it starts with a UTF-16LE BOM ("Привет" in
+// Spammer became "??????"), so the preferences ini is UTF-16LE. Configs stay UTF-8 (PUBLIC refuses NUL bytes, Import
+// reads them as bytes): saved from the preferences as UTF-8, loaded through a UTF-16LE copy.
+// An ini's text: UTF-16LE with its BOM, else line by line UTF-8, or the ANSI code page (as Windows wrote and read it)
+// for a line that is not valid UTF-8, so an earlier ANSI file, a UTF-8 config and a mix of both all keep their text.
+std::wstring IniText(const std::string& bytes){
+ if(bytes.size()>=2&&(unsigned char)bytes[0]==0xFF&&(unsigned char)bytes[1]==0xFE)return std::wstring((const wchar_t*)(bytes.data()+2),(bytes.size()-2)/2);
+ std::wstring text;size_t at=bytes.compare(0,3,"\xEF\xBB\xBF")==0?3:0;
+ while(at<bytes.size()){size_t end=bytes.find('\n',at);end=end==std::string::npos?bytes.size():end+1;const int n=(int)(end-at);
+  UINT page=CP_UTF8;DWORD flags=MB_ERR_INVALID_CHARS;int count=MultiByteToWideChar(page,flags,bytes.data()+at,n,nullptr,0);
+  if(count<=0){page=CP_ACP;flags=0;count=MultiByteToWideChar(page,flags,bytes.data()+at,n,nullptr,0);}
+  if(count>0){const size_t old=text.size();text.resize(old+count);MultiByteToWideChar(page,flags,bytes.data()+at,n,text.data()+old,count);}at=end;}
+ return text;}
+std::string IniBytes(const std::wstring& text,bool utf16){if(!utf16)return Utf8(text);std::string out="\xFF\xFE";out.append((const char*)text.data(),text.size()*sizeof(wchar_t));return out;}
+// Rewrites `from` into `to` as UTF-16LE or UTF-8 (through to.tmp); false, `to` unchanged, when `from` cannot be read.
+bool CopyIni(const std::wstring& from,const std::wstring& to,bool utf16){WritePrivateProfileStringW(nullptr,nullptr,nullptr,from.c_str());std::string bytes;
+ return ::nickel::pub::detail::ReadAll(from,&bytes,16u<<20)&&::nickel::pub::detail::ReplaceFile(to,IniBytes(IniText(bytes),utf16));}
+// Created with the BOM; an earlier file is converted once; one that cannot be read is left as it is.
+void UnicodeIni(const std::wstring& path){
+ if(GetFileAttributesW(path.c_str())==INVALID_FILE_ATTRIBUTES){::nickel::pub::detail::ReplaceFile(path,"\xFF\xFE");return;}
+ char head[2]{};DWORD got=0;const HANDLE file=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,0,nullptr);if(file==INVALID_HANDLE_VALUE)return;
+ const bool read=ReadFile(file,head,2,&got,nullptr);CloseHandle(file);if(read&&!(got==2&&(unsigned char)head[0]==0xFF&&(unsigned char)head[1]==0xFE))CopyIni(path,path,true);}
 std::wstring PreferencesPath(HMODULE module){const std::wstring folder=NickelDataFolder();wchar_t own[32768]{};GetModuleFileNameW(module,own,32768);std::wstring here=own;here=here.substr(0,here.find_last_of(L"\\/"));
- if(folder.empty())return here+L"\\module-preferences.ini";const std::wstring target=folder+L"\\module-preferences.ini";
+ if(folder.empty()){const std::wstring local=here+L"\\module-preferences.ini";UnicodeIni(local);return local;}const std::wstring target=folder+L"\\module-preferences.ini";
  if(GetFileAttributesW(target.c_str())==INVALID_FILE_ATTRIBUTES){   // first start with this layout: newest runtime folder with preferences
   const std::wstring runtime=here.substr(0,here.find_last_of(L"\\/"));std::wstring best;FILETIME bestTime{};WIN32_FIND_DATAW data{};auto h=FindFirstFileW((runtime+L"\\*").c_str(),&data);
   if(h!=INVALID_HANDLE_VALUE){do{if(!(data.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)||data.cFileName[0]==L'.')continue;const std::wstring candidate=runtime+L"\\"+data.cFileName+L"\\module-preferences.ini";WIN32_FILE_ATTRIBUTE_DATA info{};
    if(GetFileAttributesExW(candidate.c_str(),GetFileExInfoStandard,&info)&&CompareFileTime(&info.ftLastWriteTime,&bestTime)>0){bestTime=info.ftLastWriteTime;best=runtime+L"\\"+data.cFileName;}}while(FindNextFileW(h,&data));FindClose(h);}
   if(!best.empty()){CopyFileW((best+L"\\module-preferences.ini").c_str(),target.c_str(),TRUE);CopyFolderFiles(best+L"\\configs",folder+L"\\configs");}}
- return target;}
+ UnicodeIni(target);return target;}
 int FontKey(float px){const int n=(int)std::lround(px);return n<=48?std::max(n,6):std::min(256,(n+2)/4*4);}
 ImFont* Sized(ImFont* base,float px){auto it=fontFamilies.find(base);if(it==fontFamilies.end()||!(px>0))return base;auto& sizes=it->second.sizes;const int key=FontKey(px);
  auto hit=sizes.find(key);if(hit!=sizes.end())return hit->second;
@@ -385,13 +409,13 @@ bool MenuIsOpen(){return opened;}
 // main menu), unless "Open in menus" is enabled in Settings (off by default; fallback: open-in-menus=1 under [menu]
 // in module-preferences.ini). "In game" means the game owns the mouse: cursor hidden or clipped to the window.
 bool Playing(){
- if(OwnProbe())return true;CURSORINFO info{};info.cbSize=sizeof(info);const bool hidden=GetCursorInfo(&info)&&(!(info.flags&CURSOR_SHOWING)||!info.hCursor);
+ if(OwnProbe()||DevFocus())return true;CURSORINFO info{};info.cbSize=sizeof(info);const bool hidden=GetCursorInfo(&info)&&(!(info.flags&CURSOR_SHOWING)||!info.hCursor);
  RECT clip{};const bool clipped=GetClipCursor(&clip)&&(clip.right-clip.left<GetSystemMetrics(SM_CXVIRTUALSCREEN)||clip.bottom-clip.top<GetSystemMetrics(SM_CYVIRTUALSCREEN));return hidden||clipped;
 }
 bool GameplayInputAllowed(){
  if(!gameplayInputAllowed.load(std::memory_order_relaxed)||opened.load(std::memory_order_relaxed))return false;
  const HWND root=gameWindowForKeys?GetAncestor(gameWindowForKeys,GA_ROOT):nullptr;
- return root&&GetForegroundWindow()==root&&!GameMenuScreenShown();
+ return root&&(GetForegroundWindow()==root||DevFocus())&&!GameMenuScreenShown();
 }
 bool KeysAllowed(){return interfaceOptions[4].value||OwnProbe()||GameplayInputAllowed();}   // the renderer test window counts as in game, as Playing() does
 bool CanToggleNow(){if(opened||KeysAllowed())return true;static ULONGLONG told=0;if(WriteLog&&GetTickCount64()-told>5000){told=GetTickCount64();WriteLog("Menu: Right Shift ignored, the game is showing another screen (Settings > Open in menus allows it)");}return false;}
@@ -399,7 +423,7 @@ void SetWindow(HWND hwnd){gameWindowForKeys=hwnd;}
 // Key code of a key setting ("Name|code"), 0 if none.
 int SettingKey(const Module& item,const char* id){for(auto& setting:item.settings)if(setting.id==id){const size_t bar=setting.text.find('|');return bar==std::string::npos?0:atoi(setting.text.c_str()+bar+1);}return 0;}
 bool MenuKeyMatches(unsigned long long wparam,long long lparam){return MenuKeyIs(wparam,lparam);}
-bool RecordingKey(){return opened&&(hudEditing||listeningSetting||listening>=0||listening<=-100);}
+bool RecordingKey(){return opened&&(typingValue||hudEditing||listeningSetting||listening>=0||listening<=-100);}
 // Called on the render thread for each initial key press (overlay.cpp drains its queue before every frame).
 // Menu open with a "Keybind" pill listening: the key is recorded (Escape, Backspace, Delete clear it).
 // Menu closed: the key toggles every module bound to it.
@@ -436,6 +460,8 @@ void HandleKey(unsigned vk,long long lparam){
    else{wchar_t name[64]{};if(!GetKeyNameTextW((LONG)lparam,name,64))swprintf(name,64,L"Key %u",vk);key.name=Utf8(name);key.code=(int)vk;WritePrivateProfileStringW(L"menu",Wide(key.key).c_str(),name,configPath.c_str());WritePrivateProfileStringW(L"menu",codeName.c_str(),std::to_wstring(vk).c_str(),configPath.c_str());}
    listening=-1;return;
   }
+  // the Click Gui key closes the menu it opened (not while a text field takes the keys)
+  if(listening==-1&&!typingValue&&!ImGui::GetIO().WantTextInput&&gameWindowForKeys)if(auto key=keycodes.find("click_gui");key!=keycodes.end()&&key->second==(int)vk){ToggleMenu(gameWindowForKeys);return;}
   if(listening<0||listening>=(int)modules.size())return;auto& item=modules[listening];auto section=Wide(item.id);
   if(vk==VK_ESCAPE||vk==VK_BACK||vk==VK_DELETE){keybinds.erase(item.id);keycodes.erase(item.id);WritePrivateProfileStringW(section.c_str(),L"keybind",nullptr,configPath.c_str());WritePrivateProfileStringW(section.c_str(),L"keycode",nullptr,configPath.c_str());}
   else{wchar_t name[64]{};if(!GetKeyNameTextW((LONG)lparam,name,64))swprintf(name,64,L"Key %u",vk);keybinds[item.id]=Utf8(name);keycodes[item.id]=(int)vk;WritePrivateProfileStringW(section.c_str(),L"keybind",name,configPath.c_str());WritePrivateProfileStringW(section.c_str(),L"keycode",std::to_wstring(vk).c_str(),configPath.c_str());}
@@ -469,7 +495,7 @@ void ToggleMenu(HWND hwnd){
  opened=!opened;game::menuPause=opened.load();
  if(opened){menuOpenedAt=GetTickCount64();for(int i=0;i<game::kScreenSlots;++i){const ULONGLONG at=game::otherScreenAt[i].load();menuOpenScreens[i]=at&&menuOpenedAt-at<250?game::otherScreenHash[i].load():0;}game::Context c{};menuOpenedInWorld=game::Local(&c);menuOpenedPlaying=Playing();}
  if(opened){GetClipCursor(&previousClip);ClipCursor(nullptr);cursorBalance=0;for(int i=0;i<16;++i){++cursorBalance;if(ShowCursor(TRUE)>=0)break;}SetCursor(LoadCursor(nullptr,IDC_ARROW));}
- else{while(cursorBalance>0){ShowCursor(FALSE);--cursorBalance;}if(!menuClosingForScreen&&GetForegroundWindow()==GetAncestor(hwnd,GA_ROOT))ClipCursor(&previousClip);listening=-1;hudEditing=false;mapOpen=false;waypointsOpen=false;packsOpen=false;seedOpen=false;seedOwnsMenu=false;dragMode=0;if(!interfaceOptions[2].value){search[0]=0;if(!OwnProbe())selected=-1;}}   // "Remember menu state": keep the search text and the open module
+ else{while(cursorBalance>0){ShowCursor(FALSE);--cursorBalance;}if(!menuClosingForScreen&&GetForegroundWindow()==GetAncestor(hwnd,GA_ROOT))ClipCursor(&previousClip);listening=-1;typing.clear();typingValue=false;hudEditing=false;mapOpen=false;waypointsOpen=false;packsOpen=false;seedOpen=false;seedOwnsMenu=false;dragMode=0;if(!interfaceOptions[2].value){search[0]=0;if(!OwnProbe())selected=-1;}}   // "Remember menu state": keep the search text and the open module
 }
 void CloseMenu(HWND hwnd){if(opened)ToggleMenu(hwnd);}
 // The menu closes itself when the game opens another screen while it is up (chat, pause, inventory, disconnect, death
@@ -550,19 +576,22 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
     hint(trial.saved?"Test profile saved on this PC":"Local preview only");}}
   y+=8;}
  // Visibility condition (e.g. Kill Aura shows "Aim Range" only in Silent mode).
- auto shown=[&](const Setting& setting){
-  if(setting.dependsOn<0||setting.dependsOn>=(int)m.settings.size())return true;const auto& other=m.settings[setting.dependsOn];int value;
-  if(other.kind=="enum")value=(int)(std::find(other.options.begin(),other.options.end(),other.text)-other.options.begin());else if(other.kind=="bool")value=other.number!=0?1:0;else return true;
-  return (value==setting.dependsValue)==setting.dependsEqual;};
+ // A setting is shown when its parent says so and the parent itself is shown (chains such as Glow -> Glow Radius).
+ auto shown=[&](const Setting& first){const Setting* setting=&first;
+  for(int depth=0;depth<8;++depth){
+   if(setting->dependsOn<0||setting->dependsOn>=(int)m.settings.size())return true;const auto& other=m.settings[setting->dependsOn];int value;
+   if(other.kind=="enum")value=(int)(std::find(other.options.begin(),other.options.end(),other.text)-other.options.begin());else if(other.kind=="bool")value=other.number!=0?1:0;else return true;
+   if((value==setting->dependsValue)!=setting->dependsEqual)return false;setting=&other;}
+  return true;};
  // The value pill of a slider is a text field once clicked: the typed text comes back once, on Enter or when the field
  // loses focus (Escape gives the text it had). The value typed is kept in the setting's range and on its step (menu_fit.hpp).
- static std::string typing;static char typed[40];static bool typingFocus=false;
+ static char typed[40];static bool typingFocus=false;
  auto typedValue=[&](const std::string& key,const std::string& shown,float w,std::string* out){
-  if(typing!=key){if(Hit("##value",R(273-w,-1),ImVec2(w*s,20*s))){typing=key;strncpy_s(typed,shown.c_str(),sizeof typed-1);typingFocus=true;}return false;}
-  ImGui::SetCursorScreenPos(R(273-w,-4));ImGui::SetNextItemWidth(w*s);ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding,0);ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,ImVec2(6*s,4*s));ImGui::PushStyleColor(ImGuiCol_FrameBg,ImVec4(.1f,.1f,.125f,1.f));
+  if(typing!=key){if(Hit("##value",R(273-w,-1),ImVec2(w*s,20*s))){typing=key;typingValue=true;typingSeen=ImGui::GetFrameCount();strncpy_s(typed,shown.c_str(),sizeof typed-1);typingFocus=true;}return false;}
+  typingSeen=ImGui::GetFrameCount();ImGui::SetCursorScreenPos(R(273-w,-4));ImGui::SetNextItemWidth(w*s);ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding,0);ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,ImVec2(6*s,4*s));ImGui::PushStyleColor(ImGuiCol_FrameBg,ImVec4(.1f,.1f,.125f,1.f));
   if(typingFocus){ImGui::SetKeyboardFocusHere();typingFocus=false;}
   const bool enter=ImGui::InputText("##typed",typed,sizeof typed,ImGuiInputTextFlags_EnterReturnsTrue|ImGuiInputTextFlags_AutoSelectAll);const bool done=enter||ImGui::IsItemDeactivated();
-  ImGui::PopStyleColor();ImGui::PopStyleVar(2);if(done){*out=typed;typing.clear();}return done;};
+  ImGui::PopStyleColor();ImGui::PopStyleVar(2);if(done){*out=typed;typing.clear();typingValue=false;}return done;};
  for(auto& setting:m.settings){
   if(setting.kind=="hidden"||!shown(setting))continue;
   ImGui::PushID(setting.id.c_str());const float pad=setting.kind=="bool"?4.f:0.f;Label(d,semibold,15*s,R(24,pad),setting.name.c_str(),text);
@@ -613,7 +642,7 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
    double high=atof(setting.text.c_str());const float span=(float)(setting.maximum-setting.minimum);const std::string both=Plain(setting.number,setting.step)+" - "+Plain(high,setting.step),key=m.id+"."+setting.id;auto value=both+setting.unit;std::string entry;
    const float pillWidth=typing==key?110.f:pill(value.c_str(),AccDim(opacity),Rgba(255,255,255,opacity),81,true);
    // typed as "low - high" (or "low high", "low;high"); one number sets both
-   if(typedValue(key,both,pillWidth,&entry)){double low{},top{};if(nickel::menu::TypedValue(entry,setting.minimum,setting.maximum,setting.step,&low,&top)){setting.number=low;high=top;setting.text=std::to_string(high);Save(m,&setting);}}
+   if(typedValue(key,both,pillWidth,&entry)){double low{},top{};if(nickel::menu::TypedValue(entry,setting.minimum,setting.maximum,setting.step,&low,&top)&&(low!=setting.number||top!=high)){setting.number=low;high=top;setting.text=std::to_string(high);Save(m,&setting);}}
    float a=span>0?(float)((setting.number-setting.minimum)/span):0,b=span>0?(float)((high-setting.minimum)/span):0;auto& grabbed=animation["grab"+m.id+setting.id];
    Hit("##range",R(24,25),ImVec2(250*s,20*s));
    if(ImGui::IsItemActivated()){float pick=(io.MousePos.x-R(31,0).x)/(236*s);grabbed=std::fabs(pick-a)<=std::fabs(pick-b)?0.f:1.f;}
@@ -809,7 +838,7 @@ ImDrawList* HudSink(){static ImDrawList* sink=nullptr;if(!sink)sink=IM_NEW(ImDra
 ImDrawList* HudList(){return hudShown?ImGui::GetBackgroundDrawList():HudSink();}
 void UpdateHudShown(){
  static ULONGLONG leftAt=0;const ULONGLONG now=GetTickCount64();
- const HWND root=gameWindowForKeys?GetAncestor(gameWindowForKeys,GA_ROOT):nullptr;const bool focused=root&&GetForegroundWindow()==root;
+ const HWND root=gameWindowForKeys?GetAncestor(gameWindowForKeys,GA_ROOT):nullptr;const bool focused=root&&(GetForegroundWindow()==root||DevFocus());
  // Game features off (build refused): no player can be read, so the cursor alone says "in game" and the menu and HUD still open.
  uintptr_t gameBase{};uint32_t gameSize{};
  game::Context c{};const bool gameScreen=GameMenuScreenShown();const bool hasLocal=game::Local(&c)||!game::Supported(&gameBase,&gameSize);bool playing=hudShown;
@@ -833,12 +862,13 @@ std::string ExtraInfo(const Module& item){
  auto real=[&](const char* id,int precision,const char* suffix=""){auto setting=Find(item,id);return setting?ExtraNumber(setting->number,precision,suffix):std::string();};
  auto whole=[&](const char* id,const char* suffix=""){auto setting=Find(item,id);return setting?std::to_string((int)std::lround(setting->number))+suffix:std::string();};
  auto range=[&](const char* id,int precision){auto setting=Find(item,id);if(!setting)return std::string();const std::string low=ExtraNumber(setting->number,precision),high=ExtraNumber(atof(setting->text.c_str()),precision);return setting->kind!="range"||low==high?low:low+"-"+high;};
- static const char* modes[]={"aim_assist","auto_360","criticals","kill_aura","pvp_bot","auto_jump_reset","auto_sprint","flight","null_movement","phase","derp","chams","custom_sky"};
+ static const char* modes[]={"aim_assist","auto_360","criticals","kill_aura","pvp_bot","auto_sprint","flight","null_movement","phase","derp","chams","custom_sky"};
  for(auto id:modes)if(item.id==id)return text("mode");
  if(item.id=="base_finder"){auto& s=game::BaseFinder();std::lock_guard<std::mutex> lock(s.guard);return std::to_string(s.analysed)+"/"+std::to_string(s.tracked);}
  if(item.id=="bed_breaker"){auto& s=game::BedBreaker();std::lock_guard<std::mutex> lock(s.guard);return s.snap.state==0?std::string():s.snap.uncover?std::string("Uncovering"):std::string("Breaking");}
  if(item.id=="regen"){auto& s=game::Regen();std::lock_guard<std::mutex> lock(s.guard);return game::RegenLabel(s.snap);}
  if(item.id=="auto_fish")return std::to_string(game::AutoFish().catches.load());
+ if(item.id=="auto_jump_reset")return whole("chance","%");   // it has no mode
  if(item.id=="esp")return text("style");if(item.id=="anti_crystal")return real("offset",2);if(item.id=="auto_clicker")return range("clicks_per_second",1);if(item.id=="trigger_bot")return range("attacks_per_second",1);
  if(item.id=="backtrack"||item.id=="right_clicker"||item.id=="knockback_desync")return whole("delay","ms");if(item.id=="hitbox")return real("width",2)+"x"+real("height",2);if(item.id=="reach")return range("reach",2);
  if(item.id=="bunny_hop")return Flag(item,"modify_velocity",false)?real("speed",2):std::string();if(item.id=="glide")return real("fall_speed",3);if(item.id=="jetpack"||item.id=="speed"||item.id=="spider")return real("speed",2);if(item.id=="step")return real("height",2);
@@ -852,10 +882,11 @@ std::string ExtraInfo(const Module& item){
 // one, so a fault or a crash points at its module.
 static void Port70Sweep(){
  static const bool allowed=GetEnvironmentVariableA("NICKEL_DEV_MODULES",nullptr,0)!=0;if(!allowed)return;
- static int index=-1;static double next=0;static Module* current=nullptr;const double now=ImGui::GetTime();if(now<next)return;next=now+(index<0?1.0:2.0);
+ static int index=-1;static double next=0;static Module* current=nullptr;const double now=ImGui::GetTime();if(now<next)return;next=now+(index<0?0.2:2.0);
  if(index<0){const std::wstring set=NickelDataFolder()+L"\\port70-set";   // "id" switches a module on, "-id" off (in memory)
   if(GetFileAttributesW(set.c_str())!=INVALID_FILE_ATTRIBUTES){{std::ifstream in(set);std::string word;while(in>>word){const size_t eq=word.find('='),dot=word.find('.');   // "id.setting=number" (or "=Option" for a list) writes a setting
-    if(eq!=std::string::npos&&dot<eq){if(Module* m=ModuleById(word.substr(0,dot).c_str()))for(auto& s:m->settings)if(s.id==word.substr(dot+1,eq-dot-1)){if(s.kind=="enum"||s.kind=="text"||s.kind=="list"){s.text=word.substr(eq+1);for(char& ch:s.text)if(ch=='~')ch=' ';}else s.number=atof(word.c_str()+eq+1);if(WriteLog)WriteLog(("Set: "+word).c_str());}continue;}
+    if(eq!=std::string::npos&&dot<eq){if(Module* m=ModuleById(word.substr(0,dot).c_str()))for(auto& s:m->settings)if(s.id==word.substr(dot+1,eq-dot-1)){if(s.kind=="enum"||s.kind=="text"||s.kind=="list"){s.text=word.substr(eq+1);for(char& ch:s.text)if(ch=='~')ch=' ';}else{s.number=atof(word.c_str()+eq+1);const size_t colon=word.find(':',eq);if(s.kind=="range"&&colon!=std::string::npos)s.text=word.substr(colon+1);}if(WriteLog)WriteLog(("Set: "+word).c_str());}continue;}   // a range takes "low:high"
+    if(overlay::DevCommand(word))continue;
     if(word=="packs!"){game::PackSwitcher().request=1;if(WriteLog)WriteLog("Set: packs!");continue;}   // Pack Switcher: reload from the active packs file, as the pack window's Apply does
     const bool on=word[0]!='-';if(Module* m=ModuleById(word.c_str()+(on?0:1))){m->enabled=on;if(WriteLog)WriteLog(("Set: "+word).c_str());}}}DeleteFileW(set.c_str());}}
  if(index<0){const std::wstring flag=NickelDataFolder()+L"\\port70-sweep";if(GetFileAttributesW(flag.c_str())==INVALID_FILE_ATTRIBUTES)return;DeleteFileW(flag.c_str());index=0;if(WriteLog)WriteLog("Sweep: start");}
@@ -865,9 +896,18 @@ static void Port70Sweep(){
 #include "menu_frame_ui.hpp"
 #include "runtime/module_frame.hpp"
 
+// Blink / Fake Lag real-position indicator: the local player's box where the server last saw it (`real`, at the state
+// vector's height, as PlayerAuthInput carries it), drawn as Backtrack draws its targets.
+static void LagGhostWork(const float* real,const float* color,std::vector<game::WorldLine>* out){game::Context c{};if(!game::Local(&c))return;
+ float feet[3],cur[3],size[6];uint64_t bb{};if(!game::ActorFeet(c.actor,feet)||!game::ActorPos(c.actor,cur)||!game::Read(c.actor+F_ACTOR(0x248),&bb)||!bb||!game::Floats(bb,size,6))return;
+ const float hx=(size[3]-size[0])*0.5f,hz=(size[5]-size[2])*0.5f,base=real[1]-(cur[1]-feet[1]);const float lo[3]={real[0]-hx,base,real[2]-hz},hi[3]={real[0]+hx,base+(size[4]-size[1]),real[2]+hz};
+ static const int pick[8][3]={{0,0,0},{1,0,0},{1,0,1},{0,0,1},{0,1,0},{1,1,0},{1,1,1},{0,1,1}};static const int edges[12][2]={{0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},{0,4},{1,5},{2,6},{3,7}};
+ for(auto& e:edges){game::WorldLine line{};for(int j=0;j<3;++j){line.a[j]=pick[e[0]][j]?hi[j]:lo[j];line.b[j]=pick[e[1]][j]?hi[j]:lo[j];}memcpy(line.colorA,color,16);memcpy(line.colorB,color,16);line.thickness=1.5f;line.depth=true;out->push_back(line);}}
+static bool LagGhostLines(const float* real,const float* color,std::vector<game::WorldLine>& out){__try{LagGhostWork(real,color,&out);return true;}__except(EXCEPTION_EXECUTE_HANDLER){return false;}}
+
 void DrawHud(ImTextureID logo){
  Port70Sweep();
- if(static Module* gui=ModuleById("click_gui");gui&&gui->enabled){gui->enabled=false;Save(*gui);}
+ if(static Module* gui=ModuleById("click_gui");gui&&gui->enabled)gui->enabled=false;   // in memory only: a 2.6.2 config with it on would otherwise read EDITED right after loading
  MenuFrameUi frameUi;
  const auto options=runtime::ReadFrameOptions(ImGui::GetTime(),frameUi,connectionOptions[0].value,connectionOptions[1].value);
  auto* users=options.users;
@@ -1150,7 +1190,7 @@ void DrawHud(ImTextureID logo){
  // key is bound, otherwise while the module is enabled. Names come from game::ReadPlayerNames (guarded game call).
  static Module* playerList=ModuleById("player_list");
  if(playerList&&playerList->enabled){
-  auto bound=keycodes.find("player_list");const bool held=bound==keycodes.end()||((GetAsyncKeyState(bound->second)&0x8000)!=0&&(opened||KeysAllowed()));
+  auto bound=keycodes.find("player_list");const bool held=bound==keycodes.end()||((AsyncKey(bound->second)&0x8000)!=0&&(opened||KeysAllowed()));
   static game::PlayerNames names{};static int state=-1,logged=-99;static double next=0;
   if(held&&ImGui::GetTime()>=next){next=ImGui::GetTime()+.5;uint64_t rva=0;state=game::ReadPlayerNames(&names,&rva);if(state!=logged&&WriteLog){logged=state;char line[140]{};snprintf(line,sizeof(line),"Player List: result %d, getter RVA 0x%llx, %d entries, %d names",state,(unsigned long long)rva,names.total,names.count);WriteLog(line);}}
   std::vector<std::string> cells;int total=0;
@@ -1451,19 +1491,14 @@ void DrawHud(ImTextureID logo){
  // through blocks and "Through Walls" has no effect. Line width = Thickness x 0.001 x Proj[1][1] x screen height.
  {static Module* crumbs=ModuleById("breadcrumbs");static Module* borders=ModuleById("chunk_borders");static Module* waypoints=ModuleById("waypoints");static Module* damage=ModuleById("damage_indicators");
   static Module* chestEsp=ModuleById("chest_esp");const bool useChests=chestEsp&&chestEsp->enabled;
-  static Module* susFinder=ModuleById("sus_chunk_finder");const bool useSus=susFinder&&susFinder->enabled;
-  if(useSus){game::SusConfig c;auto option=Find(*susFinder,"mode");const std::string mode=option?option->text:"Score";c.mode=mode=="Types"?1:mode=="Tunnels"?2:0;c.radius=(int)num(*susFinder,"scan_radius",8);c.score=(int)num(*susFinder,"score_to_flag",3);
-   c.minCount=(int)num(*susFinder,"min_count",3);c.tunnelLength=(int)num(*susFinder,"tunnel_length",8);c.storage=Flag(*susFinder,"storage",true);c.placed=Flag(*susFinder,"placed_blocks",true);c.rotated=Flag(*susFinder,"rotated_deepslate",true);
-   c.flat=Flag(*susFinder,"flat_rooms",true);c.tunnels=Flag(*susFinder,"tunnels",true);c.skipNatural=Flag(*susFinder,"skip_natural_structures",true);c.notify=Flag(*susFinder,"notify",true);
-   if(auto list=Find(*susFinder,"blocks")){size_t from=0;while(from<list->text.size()){size_t to=list->text.find(',',from);if(to==std::string::npos)to=list->text.size();if(to>from)c.types.push_back(list->text.substr(from,to-from));from=to+1;}}
-   auto& shared=game::Sus();AcquireSRWLockExclusive(&shared.lock);shared.config=c;ReleaseSRWLockExclusive(&shared.lock);game::InstallMapHooks(WriteLog);
-   static bool told=false;if(shared.fault&&!told){told=true;if(WriteLog)WriteLog("Sus Chunk Finder: a fault was caught while scanning chunks; it is disabled until the game restarts");}}
-  InterlockedExchange(&game::Sus().enabled,useSus?1:0);
   static Module* itemEspModule=ModuleById("item_esp");const bool useItems=itemEspModule&&itemEspModule->enabled;
   static Module* jumpCircles=ModuleById("jump_circles");const bool useJumps=jumpCircles&&jumpCircles->enabled;
   static Module* airPlaceM=ModuleById("air_place");const bool useAir=airPlaceM&&airPlaceM->enabled&&Flag(*airPlaceM,"preview",true);static Module* bedBreakerM=ModuleById("bed_breaker");const bool useBed=bedBreakerM&&bedBreakerM->enabled&&Flag(*bedBreakerM,"outline",true);static Module* regenM=ModuleById("regen");const bool useRegen=regenM&&regenM->enabled&&Flag(*regenM,"outline",true);static Module* baseFinderM=ModuleById("base_finder");const bool useBase=baseFinderM&&baseFinderM->enabled;const bool useSchem=[]{auto& sc=game::Schematics();std::lock_guard<std::recursive_mutex> l(sc.guard);return !sc.list.empty();}();
   static Module* hitboxM=ModuleById("hitbox");const bool useHitbox=hitboxM&&hitboxM->enabled&&Flag(*hitboxM,"render",false);
   static Module* backtrackM=ModuleById("backtrack");const bool useBacktrackBox=!options.pauseDelays&&backtrackM&&backtrackM->enabled&&Flag(*backtrackM,"real_position_indicator",true);
+  static Module* blinkM=ModuleById("blink");static Module* fakeLagM=ModuleById("fake_lag");int perspective=0;   // real position while Blink / Fake Lag hold packets
+  const bool useBlinkBox=!options.pauseLag&&blinkM&&blinkM->enabled&&Flag(*blinkM,"real_position_indicator",true);
+  const bool useFakeLagBox=!options.pauseLag&&fakeLagM&&fakeLagM->enabled&&Flag(*fakeLagM,"show_real_position",true)&&(!Flag(*fakeLagM,"third_person_only",false)||(game::OptionValue(3,&perspective)&&perspective!=0));
   const bool useOres=ModuleEnabled(oreMap);
   game::OreFrame ores;ImVec4 oreColors[10]{};
   {
@@ -1489,19 +1524,19 @@ void DrawHud(ImTextureID logo){
   static Module* soundEsp=ModuleById("sound_esp");const bool useSounds=soundEsp&&soundEsp->enabled;InterlockedExchange(&game::Sounds().enabled,useSounds?1:0);if(useSounds)game::InstallSoundHook(WriteLog);
   static Module* beTracerModule=ModuleById("block_esp");const bool useBeTracers=beTracerModule&&beTracerModule->enabled&&Flag(*beTracerModule,"tracers",false);
   const bool any=(crumbs&&crumbs->enabled)||(borders&&borders->enabled)||(waypoints&&waypoints->enabled)||(damage&&damage->enabled)||useLocator;auto& view=game::View();static Module* subtitlesM=ModuleById("subtitles");const Setting* subMode=subtitlesM?Find(*subtitlesM,"mode"):nullptr;const bool useSubtitlesSky=subtitlesM&&subtitlesM->enabled&&!(subMode&&subMode->text=="HUD");   // Subtitles in Sky / Both mode: text is placed in the sky
-  InterlockedExchange(&view.wanted,any||useChests||useSus||useBeTracers||useItems||useJumps||useSounds||useAir||useBed||useRegen||useBase||useSchem||useHitbox||useBacktrackBox||useMlgBox||usePf||useOres||worldCameraWanted||ScriptsWantCamera()||useSubtitlesSky?1:0);
+  InterlockedExchange(&view.wanted,any||useChests||useBeTracers||useItems||useJumps||useSounds||useAir||useBed||useRegen||useBase||useSchem||useHitbox||useBacktrackBox||useBlinkBox||useFakeLagBox||useMlgBox||usePf||useOres||worldCameraWanted||ScriptsWantCamera()||useSubtitlesSky?1:0);
   InterlockedExchange(&game::Chests().range,useChests?(long)num(*chestEsp,"range",128):128);InterlockedExchange(&game::Chests().enabled,useChests?1:0);if(useChests)game::InstallMapHooks(WriteLog);
   {static Module* paths=ModuleById("trajectories");const bool usePaths=paths&&paths->enabled;auto& shared=game::Trajectory();
    if(usePaths){ImVec4 c(.298f,.8f,1,1);{auto setting=Find(*paths,"color");if(setting&&setting->kind=="color"&&setting->text.size()==9)c=ParseColor(setting->text);}AcquireSRWLockExclusive(&shared.lock);shared.color[0]=c.x;shared.color[1]=c.y;shared.color[2]=c.z;shared.color[3]=c.w;shared.thickness=num(*paths,"thickness",1.5f);shared.impact=Flag(*paths,"impact",true);shared.others=Flag(*paths,"other_players",false);ReleaseSRWLockExclusive(&shared.lock);game::InstallWorldHook(WriteLog);}
    InterlockedExchange(&shared.enabled,usePaths?1:0);}
   {static bool told=false;if(useChests&&game::Chests().fault&&!told){told=true;if(WriteLog)WriteLog("Chest ESP: a fault was caught while scanning chunks; Chest ESP is disabled until the game restarts");}}
-  const bool useReach=reachRange&&reachRange->enabled,worldDraw=(crumbs&&crumbs->enabled)||(borders&&borders->enabled)||(waypoints&&waypoints->enabled)||useReach||useChests||useItems||useJumps||useSounds||useAir||useBed||useRegen||useBase||useSchem||useHitbox||useBacktrackBox||useMlgBox||usePf||useOres;
+  const bool useReach=reachRange&&reachRange->enabled,worldDraw=(crumbs&&crumbs->enabled)||(borders&&borders->enabled)||(waypoints&&waypoints->enabled)||useReach||useChests||useItems||useJumps||useSounds||useAir||useBed||useRegen||useBase||useSchem||useHitbox||useBacktrackBox||useBlinkBox||useFakeLagBox||useMlgBox||usePf||useOres;
   if(worldDraw){game::InstallWorldHook(WriteLog);game::InstallEvents(WriteLog);}
   InterlockedExchange(&game::WorldReach().enabled,useReach?1:0);InterlockedExchange(&game::WorldReach().cancel,useReach&&Flag(*reachRange,"cancel_attacks",false)?1:0);game::cancelAttack=game::CancelOutOfReach;
   struct Crumb{float x,y,z;double time;};static std::deque<Crumb> trail;static uintptr_t crumbActor=0;static uint32_t crumbSerial=0;static int crumbDimension=-1;
   if(!crumbs||!crumbs->enabled||!nickel::visual::same_world(crumbActor,worldFrame.actor,crumbSerial,worldFrame.worldSerial,crumbDimension,worldFrame.dimension))trail.clear();
   crumbActor=worldFrame.actor;crumbSerial=worldFrame.worldSerial;crumbDimension=worldFrame.dimension;
-  if(any||useChests||useSus||useBeTracers||useItems||useJumps||useSounds||useAir||useBed||useRegen||useBase||useSchem||useHitbox||useBacktrackBox||useMlgBox||usePf||useOres||useSubtitlesSky){game::InstallScreenHook(WriteLog);static bool told=false,first=false;if(view.fault&&!told){told=true;if(WriteLog)WriteLog("World drawing: a fault was caught while reading the camera; world drawing is disabled until the game restarts");}if(view.seen&&!first){first=true;if(WriteLog)WriteLog("World drawing: first camera matrices read");}
+  if(any||useChests||useBeTracers||useItems||useJumps||useSounds||useAir||useBed||useRegen||useBase||useSchem||useHitbox||useBacktrackBox||useBlinkBox||useFakeLagBox||useMlgBox||usePf||useOres||useSubtitlesSky){game::InstallScreenHook(WriteLog);static bool told=false,first=false;if(view.fault&&!told){told=true;if(WriteLog)WriteLog("World drawing: a fault was caught while reading the camera; world drawing is disabled until the game restarts");}if(view.seen&&!first){first=true;if(WriteLog)WriteLog("World drawing: first camera matrices read");}
    float m[16],origin[3];uint64_t tick;AcquireSRWLockShared(&view.lock);memcpy(m,view.m,sizeof(m));memcpy(origin,view.origin,sizeof(origin));tick=view.tick;ReleaseSRWLockShared(&view.lock);
    game::Context selfContext{};float feet[3]{};const bool hasFeet=game::Local(&selfContext)&&game::ReadVisualFeet(selfContext,feet);const bool live=hasFeet&&tick&&GetTickCount64()-tick<250&&!view.fault;const float W=io.DisplaySize.x,H=io.DisplaySize.y;const double now=ImGui::GetTime();
    struct Clip{float x,y,w;};
@@ -1538,6 +1573,10 @@ void DrawHud(ImTextureID logo){
    // Hitbox Render: enlarged boxes as 12 depth-tested edges in the Color setting
    if(useHitbox&&live){std::vector<game::WorldLine> boxes;if(game::HitboxLines(origin,boxes))worldFrame.lines.insert(worldFrame.lines.end(),boxes.begin(),boxes.end());}
   if(useBacktrackBox&&live){std::vector<game::WorldLine> ghost;if(game::BacktrackLines(origin,ghost))worldFrame.lines.insert(worldFrame.lines.end(),ghost.begin(),ghost.end());}
+  for(int bit=0;bit<2;++bit){if(!live||!(bit?useBlinkBox:useFakeLagBox)||!game::LagCount(bit))continue;   // only while packets are held (bit 0 Fake Lag, 1 Blink)
+   float real[3];bool known;{std::lock_guard<std::recursive_mutex> lock(game::Lag().guard);if(bit){auto& state=game::Blink();known=state.hasReal;memcpy(real,state.real,12);}else{auto& state=game::FakeLag();known=state.hasReal;memcpy(real,state.real,12);}}
+   const ImVec4 tint=colorOf(bit?blinkM:fakeLagM,"color",ImVec4(1,.541f,.239f,.35f));const float color[4]={tint.x,tint.y,tint.z,tint.w};
+   std::vector<game::WorldLine> ghost;if(known&&LagGhostLines(real,color,ghost))worldFrame.lines.insert(worldFrame.lines.end(),ghost.begin(),ghost.end());}
   if(useMlgBox&&live){std::vector<game::WorldLine> rescue;if(game::AutoMlgLines(origin,rescue))worldFrame.lines.insert(worldFrame.lines.end(),rescue.begin(),rescue.end());}
   if(usePf&&live)game::PfDraw(worldFrame.lines,worldFrame.boxes,worldFrame.quads);
    if(useOres&&live&&ores.actor==worldFrame.actor&&ores.serial==worldFrame.worldSerial&&ores.dimension==worldFrame.dimension
@@ -1722,23 +1761,6 @@ void DrawHud(ImTextureID logo){
        if(bm==1){auto ch=[&](float o){float u=t+o;u-=std::floor(u);return std::clamp(std::fabs(u*6-3)-1,0.f,1.f)*.7f+.3f;};col=ImVec4(ch(0),ch(2/3.f),ch(1/3.f),ca.w);}
        else if(bm==0){const float k=1-std::fabs(2*t-1);col=ImVec4(ca.x+(cb.x-ca.x)*k,ca.y+(cb.y-ca.y)*k,ca.z+(cb.z-ca.z)*k,ca.w);}
        d->AddLine(centre,to,ImGui::ColorConvertFloat4ToU32(col),1.f);}}}}
-   // Sus Chunk Finder: chunk box (camera-facing faces filled, 12 opaque edges of 1.5), tracer from screen centre, and the
-   // reasons for the chunk nearest the crosshair in 16 px text, 12 px above, with a shadow.
-   if(useSus&&live){std::vector<game::SusFlag> flags;{auto& shared=game::Sus();AcquireSRWLockShared(&shared.lock);flags=shared.flagged;ReleaseSRWLockShared(&shared.lock);}
-    const ImVec4 base=colorOf(susFinder,"color",ImVec4(1,1,1,1));const ImU32 fillInk=ImGui::ColorConvertFloat4ToU32(base),edgeInk=ImGui::ColorConvertFloat4ToU32(ImVec4(base.x,base.y,base.z,1));const bool tracer=Flag(*susFinder,"tracer",false);
-    const int r=(int)num(*susFinder,"scan_radius",8)+1;const int pcx=(int)std::floor(feet[0])>>4,pcz=(int)std::floor(feet[2])>>4;const ImVec2 centre(W/2,H/2);const game::SusFlag* hovered=nullptr;float nearest=3.4028235e38f;
-    for(const auto& f:flags){const int dx=f.cx-pcx,dz=f.cz-pcz;if((unsigned)(dx*dx+dz*dz)>(unsigned)(r*r))continue;
-     const float x0=(float)(f.cx*16),z0=(float)(f.cz*16),y0=(float)f.lowY,x1=x0+16,z1=z0+16,y1=(float)(f.highY+1),mx=(x0+x1)*.5f,my=(y0+y1)*.5f,mz=(z0+z1)*.5f;
-     if(tracer){const Clip c=clip(mx,my,mz);if(c.w>.001f)d->AddLine(centre,toScreen(c),edgeInk,1.5f);}
-     const float corner[8][3]={{x0,y0,z0},{x1,y0,z0},{x1,y0,z1},{x0,y0,z1},{x0,y1,z0},{x1,y1,z0},{x1,y1,z1},{x0,y1,z1}};ImVec2 p[8];bool ok=true;
-     for(int i=0;i<8&&ok;++i){const Clip c=clip(corner[i][0],corner[i][1],corner[i][2]);if(c.w<=.001f)ok=false;else p[i]=toScreen(c);}if(!ok)continue;
-     const float cam[3]={origin[0],origin[1],origin[2]};
-     if(cam[1]<y0)d->AddQuadFilled(p[0],p[1],p[2],p[3],fillInk);if(y1<cam[1])d->AddQuadFilled(p[4],p[5],p[6],p[7],fillInk);if(cam[2]<z0)d->AddQuadFilled(p[0],p[1],p[5],p[4],fillInk);
-     if(x1<cam[0])d->AddQuadFilled(p[1],p[2],p[6],p[5],fillInk);if(z1<cam[2])d->AddQuadFilled(p[2],p[3],p[7],p[6],fillInk);if(cam[0]<x0)d->AddQuadFilled(p[3],p[0],p[4],p[7],fillInk);
-     static const int edges[12][2]={{0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},{0,4},{1,5},{2,6},{3,7}};for(auto& e:edges)d->AddLine(p[e[0]],p[e[1]],edgeInk,1.5f);
-     ImVec2 lo=p[0],hi=p[0];for(auto& q:p){lo.x=std::min(lo.x,q.x);lo.y=std::min(lo.y,q.y);hi.x=std::max(hi.x,q.x);hi.y=std::max(hi.y,q.y);}
-     if(lo.x<=centre.x&&lo.y<=centre.y&&centre.x<=hi.x&&centre.y<=hi.y){const float ex=mx-cam[0],ey=my-cam[1],ez=mz-cam[2],dist=ex*ex+ey*ey+ez*ez;if(dist<nearest){nearest=dist;hovered=&f;}}}
-    if(hovered){const std::string text=game::SusReasons(*hovered);hudText(regular,16,ImVec2(centre.x+13,centre.y+13),text.c_str(),IM_COL32(0,0,0,180));hudText(regular,16,ImVec2(centre.x+12,centre.y+12),text.c_str(),edgeInk);}}
    // Waypoints: entries "Name x y z [overworld|nether|end] [#RRGGBB]", read from the end
    if(waypoints&&waypoints->enabled&&live){int dimension=0;game::ReadDimension(&dimension);const ImVec4 base=colorOf(waypoints,"color",ImVec4(.35f,.85f,1,1));auto entries=Find(*waypoints,"entries");const std::string all=entries?entries->text:std::string();size_t from=0;
     while(from<all.size()){size_t to=all.find(',',from);if(to==std::string::npos)to=all.size();const std::string entry=all.substr(from,to-from);from=to+1;std::vector<std::string> parts;{size_t at=0;while(at<entry.size()){size_t space=entry.find(' ',at);if(space==std::string::npos)space=entry.size();if(space>at)parts.push_back(entry.substr(at,space-at));at=space+1;}}
@@ -1899,7 +1921,7 @@ void DrawHud(ImTextureID logo){
  static Module* cps=ModuleById("cps");static Module* keys=ModuleById("keystrokes");
  // clicks: rising edges of the button state, counted over the last second (no click is sent to the game)
  static std::vector<double> clicks[2];static bool held[2]{};const double time=ImGui::GetTime();const int buttons[2]={VK_LBUTTON,VK_RBUTTON};
- for(int i=0;i<2;++i){const bool down=(GetAsyncKeyState(buttons[i])&0x8000)!=0;if(down&&!held[i])clicks[i].push_back(time);for(int k=TakeSyntheticClicks(i);k>0;--k)clicks[i].push_back(time);held[i]=down;while(!clicks[i].empty()&&clicks[i].front()<time-1)clicks[i].erase(clicks[i].begin());}
+ for(int i=0;i<2;++i){const bool down=(AsyncKey(buttons[i])&0x8000)!=0;if(down&&!held[i])clicks[i].push_back(time);for(int k=TakeSyntheticClicks(i);k>0;--k)clicks[i].push_back(time);held[i]=down;while(!clicks[i].empty()&&clicks[i].front()<time-1)clicks[i].erase(clicks[i].begin());}
  if(cps&&cps->enabled){char text[40]{};if(Flag(*cps,"right_click",false))snprintf(text,sizeof(text),"%d | %d CPS",(int)clicks[0].size(),(int)clicks[1].size());else snprintf(text,sizeof(text),"%d CPS",(int)clicks[0].size());badge("cps",*cps,text);}
  if(keys&&keys->enabled){
   // Keystrokes: 22 px keys on a 25 px pitch (W on top, A S D below), a 72 x 13 space bar with a stroke, then 34.5 x 22
@@ -1907,7 +1929,7 @@ void DrawHud(ImTextureID logo){
   // 12 px labels. Total size 72 x 88.
   auto& place=Place("keystrokes",10,stack);const float k=place.scale;auto fill=Find(*keys,"background_color");auto tint=Find(*keys,"color");const ImVec4 base=fill&&fill->kind=="color"?ParseColor(fill->text):ImVec4(0,0,0,.51f),ink=tint&&tint->kind=="color"?ParseColor(tint->text):ImVec4(1,1,1,1);
   const bool background=Flag(*keys,"background",true),shadow=Flag(*keys,"text_shadow",true);const float size=12*k/FontEmFactor;
-  auto key=[&](const char* label,int vk,float x,float y,float w,float h){const bool down=vk>0&&(GetAsyncKeyState(vk)&0x8000)!=0;ImVec2 a(place.x+x*k,place.y+y*k),b(place.x+(x+w)*k,place.y+(y+h)*k);
+  auto key=[&](const char* label,int vk,float x,float y,float w,float h){const bool down=vk>0&&(AsyncKey(vk)&0x8000)!=0;ImVec2 a(place.x+x*k,place.y+y*k),b(place.x+(x+w)*k,place.y+(y+h)*k);
    if(down)d->AddRectFilled(a,b,ImGui::ColorConvertFloat4ToU32(ImVec4(ink.x,ink.y,ink.z,ink.w*.75f)),4*k);else if(background)d->AddRectFilled(a,b,ImGui::ColorConvertFloat4ToU32(base),4*k);
    d->AddRect(a,b,ImGui::ColorConvertFloat4ToU32(ImVec4(ink.x,ink.y,ink.z,ink.w*.65f)),4*k,0,std::max(1.f,k));
    if(!label[0]){d->AddLine(ImVec2((a.x+b.x)/2-w*.2f*k,(a.y+b.y)/2),ImVec2((a.x+b.x)/2+w*.2f*k,(a.y+b.y)/2),ImGui::ColorConvertFloat4ToU32(ImVec4(down?.08f:ink.x,down?.07f:ink.y,down?.1f:ink.z,ink.w*.65f)),std::max(1.f,2*k));return;}
@@ -2093,7 +2115,8 @@ void SetConfigKey(const std::string& name,int code,const std::string& keyName){i
 // menu key and Settings toggle would fall back to its default), and always with keepPlayerMenu (the PUBLIC page).
 void LoadConfig(const std::string& name,bool keepPlayerMenu){FlushSaves();
  std::vector<const wchar_t*> keep;for(const wchar_t* section:{L"menu",L"fonts"})if(keepPlayerMenu||::nickel::pub::ReadIniSection(ConfigFile(name),section).empty())keep.push_back(section);
- if(!::nickel::pub::CopyConfigKeepingSections(ConfigFile(name),configPath,keep))return;ReadPreferences();LoadMenuSettings();
+ const std::wstring loading=configPath+L".load";   // the config as UTF-16LE, so the preferences keep their BOM (IniText)
+ if(!CopyIni(ConfigFile(name),loading,true))return;const bool copied=::nickel::pub::CopyConfigKeepingSections(loading,configPath,keep);DeleteFileW(loading.c_str());if(!copied)return;ReadPreferences();LoadMenuSettings();
  for(auto& place:hudPlaces){place.second.loaded=false;place.second.pending=false;}hudDragging.clear();++hudIniVersion;   // HUD positions of the loaded config
 selected=-1;listening=-1;SetCurrentConfig(name);settingsDirty=false;configEdited=false;Say("Loaded config '"+name+"'");if(notices.size()<16)notices.push_back({7,"Configs","Loaded config '"+name+"'"});}
 // per-config keybind, captured inside its row
@@ -2157,7 +2180,7 @@ void DrawConfigs(ImVec2 origin,float s,float opacity){
   if(UiButton(d,"new-config","New config",P(right-76*U,top),76*U,32*U,1,true,opacity,s)){
    std::string name;for(int n=1;n<1000;++n){name="Config "+std::to_string(n);if(std::find(names.begin(),names.end(),name)==names.end())break;}
    FlushSaves();WritePrivateProfileStringW(nullptr,nullptr,nullptr,configPath.c_str());if(GetFileAttributesW(configPath.c_str())==INVALID_FILE_ATTRIBUTES)WritePrivateProfileStringW(L"menu",L"created",L"1",configPath.c_str());
-   if(CopyFileW(configPath.c_str(),ConfigFile(name).c_str(),TRUE)){Say("Saved "+name+" to your configs.");names=ConfigNames();SetCurrentConfig(name);configEdited=false;configSelected=name;}}
+   if(GetFileAttributesW(ConfigFile(name).c_str())==INVALID_FILE_ATTRIBUTES&&CopyIni(configPath,ConfigFile(name),false)){Say("Saved "+name+" to your configs.");names=ConfigNames();SetCurrentConfig(name);configEdited=false;configSelected=name;}}
   std::string query=configSearch;std::transform(query.begin(),query.end(),query.begin(),[](unsigned char c){return (char)std::tolower(c);});configListed.clear();
   for(auto& name:names){std::string low=name;std::transform(low.begin(),low.end(),low.begin(),[](unsigned char c){return (char)std::tolower(c);});if(query.empty()||low.find(query)!=std::string::npos)configListed.push_back(name);}
   if(names.empty())message("No configs yet. New saves your current setup.",listTop);else if(configListed.empty())message("No configs match \""+std::string(configSearch)+"\".",listTop);
@@ -2233,7 +2256,7 @@ void DrawConfigPanel(ImVec2 origin,float s,float opacity){
    d->AddRectFilled(P(barLeft,at+5*U),P(barRight,at+9*U),Rgba(255,255,255,.1f*a),0);if(fill>.001f)d->AddRectFilled(P(barLeft,at+5*U),P(barLeft+(barRight-barLeft)*fill,at+9*U),AccDeep(a),0);}}
  const float half=(width-6*U)/2;
  {const float at=take(32,6);if(UiButton(d,"details-load",current?"Active":"Load",P(x0,at),half,32*U,1,!current,a,s))LoadConfig(name);
-  if(UiButton(d,"details-save","Save here",P(x0+half+6*U,at),half,32*U,0,true,a,s)){FlushSaves();WritePrivateProfileStringW(nullptr,nullptr,nullptr,configPath.c_str());if(CopyFileW(configPath.c_str(),file.c_str(),FALSE)){SetCurrentConfig(name);configEdited=false;settingsDirty=false;Say("Saved "+name+" to your configs.");}}}
+  if(UiButton(d,"details-save","Save here",P(x0+half+6*U,at),half,32*U,0,true,a,s)){FlushSaves();WritePrivateProfileStringW(nullptr,nullptr,nullptr,configPath.c_str());if(CopyIni(configPath,file,false)){SetCurrentConfig(name);configEdited=false;settingsDirty=false;Say("Saved "+name+" to your configs.");}}}
  {const float at=take(32,6);if(UiButton(d,"details-rename","Rename",P(x0,at),half,32*U,0,true,a,s)){renaming=!renaming;strncpy_s(renameText,name.c_str(),sizeof(renameText)-1);}
   if(UiButton(d,"details-duplicate","Duplicate",P(x0+half+6*U,at),half,32*U,0,true,a,s)){auto names=ConfigNames();std::string copy;for(int n=2;n<1000;++n){copy=name+" "+std::to_string(n);if(std::find(names.begin(),names.end(),copy)==names.end())break;}if(CopyFileW(file.c_str(),ConfigFile(copy).c_str(),TRUE))Say("Duplicated as "+copy+".");}}
  {const float at=take(32,10);const bool armed=deleteArmed>=0&&ImGui::GetTime()-deleteArmed<3;
@@ -2381,6 +2404,42 @@ unsigned SyntheticButtons(unsigned buttons){std::lock_guard<std::mutex> lock(syn
  const unsigned press=(unsigned)(now<synthPressUntil[0])|(unsigned)(now<synthPressUntil[1])<<1|synthPressLatch;
  const unsigned keep=~(((((unsigned)(now<synthReleaseUntil[0])|(unsigned)(now<synthReleaseUntil[1])<<1)|synthReleaseLatch)&buttons)|synthPrevPress);
  synthReleaseLatch&=keep;synthPrevPress=press;synthPressLatch=0;return (buttons&keep)|press;}
+namespace{std::mutex devGuard;ULONGLONG devKeyUntil[256]{};
+ std::atomic<bool> devFocus{false};std::atomic<long long> devLookTotal[2]{};}
+bool DevFocus(){return devFocus.load(std::memory_order_relaxed);}
+bool DevKey(int vk){if(vk<=0||vk>255)return false;std::lock_guard<std::mutex> lock(devGuard);const ULONGLONG now=GetTickCount64();
+ return now<devKeyUntil[vk];}
+// During an autotest run (dev focus) the real keyboard counts only while the game is really in front: the person
+// using the PC meanwhile must not toggle modules or open the menu from another window.
+SHORT AsyncKey(int vk){const HWND root=gameWindowForKeys?GetAncestor(gameWindowForKeys,GA_ROOT):nullptr;const bool real=!DevFocus()||(root&&GetForegroundWindow()==root);
+ return (SHORT)((real?GetAsyncKeyState(vk):0)|(DevKey(vk)?0x8000:0));}
+// Played by the game's functions (dev_drive.hpp, work in the background): "do:walk=ms", "do:sprint=ms", "do:jump=ms",
+// "do:clicks=ms:cps" (attack or break what the crosshair is on), "do:use=ms", "do:slot=1..9". Through GameInput (read
+// only while the window is in front): "do:key=VK:ms" (1 / 2 = left / right button), "do:look=dx:dy" in raw mouse counts.
+// "do:focus=1|0" makes Nickel's in-game checks pass in the background; "do:release" lets go of everything.
+bool DevCommand(const std::string& word){
+ if(word.rfind("do:",0)!=0)return false;const size_t eq=word.find('=');const std::string verb=word.substr(3,eq==std::string::npos?std::string::npos:eq-3);
+ long long a=0,b=0,c=0;(void)c;if(eq!=std::string::npos)sscanf_s(word.c_str()+eq+1,"%lld:%lld:%lld",&a,&b,&c);
+ const ULONGLONG now=GetTickCount64();auto& d=game::DevDrive();const ULONGLONG until=now+(ULONGLONG)std::max(0LL,a);
+ if(verb=="walk"||verb=="sprint"||verb=="jump"){static bool hooked=false;if(!hooked&&game::InstallFreeCameraHooks(WriteLog)==1){game::sprintDev=game::DevDriveInput;hooked=true;}
+  if(verb!="jump")d.walkUntil=until;if(verb=="sprint")d.sprintUntil=until;if(verb=="jump")d.jumpUntil=until;}
+ else if(verb=="clicks")game::DevDriveClicks((double)a,(int)std::max(1LL,b));
+ else if(verb=="use")game::DevDriveUse((double)a);
+ else if(verb=="slot")game::DevDriveSlot((int)a-1);
+ else{std::lock_guard<std::mutex> lock(devGuard);
+  if(verb=="key"&&a>0&&a<256)devKeyUntil[a]=now+(ULONGLONG)std::max(0LL,b);
+  else if(verb=="look"){devLookTotal[0]+=a;devLookTotal[1]+=b;}
+  else if(verb=="focus"){devFocus=a!=0;if(a&&game::InstallScreenHook(WriteLog)!=1)WriteLog("Dev: no screen hook, a pause screen stays open");game::screenDev=a?game::DevDriveScreen:nullptr;}
+  else if(verb=="release"){for(auto& k:devKeyUntil)k=0;game::DevDriveRelease();}}
+ if(WriteLog)WriteLog(("Dev: "+word).c_str());return true;}
+int DevGameKeys(void* states,int written,int capacity){   // GameInputKeyState: scanCode, codePoint, virtualKey, isDeadKey (12 bytes)
+ struct Key{uint32_t scanCode,codePoint;uint8_t virtualKey;bool isDeadKey;uint8_t pad[2];};static_assert(sizeof(Key)==12,"GameInputKeyState");
+ Key* keys=(Key*)states;int n=written;
+ for(int vk=8;vk<256&&n<capacity;++vk){if(!DevKey(vk))continue;bool seen=false;for(int i=0;i<written;++i)if(keys&&keys[i].virtualKey==vk)seen=true;if(seen)continue;
+  if(keys){keys[n]=Key{MapVirtualKeyW((UINT)vk,MAPVK_VK_TO_VSC),0,(uint8_t)vk,false,{}};}++n;}
+ return n;}
+unsigned DevButtons(){return (DevKey(VK_LBUTTON)?1u:0u)|(DevKey(VK_RBUTTON)?2u:0u);}
+void DevLook(long long* x,long long* y){*x+=devLookTotal[0].load();*y+=devLookTotal[1].load();}
 std::atomic<bool> vsyncDisabled{false};std::atomic<bool> streamHide{false};ImTextureID (*RequestBlur)(ImDrawList*)=nullptr;ImTextureID (*RequestMotionBlur)(ImDrawList*,const float*,float,int,float)=nullptr;void (*WriteLog)(const char*)=nullptr;const char* backendName=nullptr;ImTextureID (*UpdateImage)(int,const unsigned char*,int,int)=nullptr;ImTextureID (*GetImage)(int)=nullptr;
 #include "menu_waypoints.hpp"
 #include "menu_packs.hpp"
@@ -2401,13 +2460,14 @@ bool FontsRebuild(){
  fontPending.clear();if(!added)return false;ImGui::GetIO().Fonts->Build();SaveFontSizes();return true;}
 void DrawMenu(float opacity,ImTextureID logo){
  windowFonts.clear();   // a new frame starts with no pushed window font
+ if(typingValue&&ImGui::GetFrameCount()-typingSeen>1){typing.clear();typingValue=false;}   // the panel with the typed value closed: Escape and the menu key act again
  PublicTick();   // PUBLIC answers (installs, revocations, updates) are handled even while the menu is closed
  // "Background blur": blurred game frame under the HUD and the menu, faded with the menu opening
  if(opacity>0&&interfaceOptions[0].value&&RequestBlur){auto* under=ImGui::GetBackgroundDrawList();if(auto blurred=RequestBlur(under))under->AddImage(blurred,ImVec2(0,0),ImGui::GetIO().DisplaySize,ImVec2(0,0),ImVec2(1,1),Rgba(255,255,255,opacity));}
  // "Auto save config": every change is copied into the most recently loaded or created config
  // pending setting writes go to disk 0.3 s after the last change; the auto-saved config copy waits 0.6 s
  {const double quiet=ImGui::GetTime()-settingsChangedAt;if(!pendingSaves.empty()&&quiet>.3)FlushSaves();
- if(settingsDirty&&quiet>.6&&interfaceOptions[3].value&&!currentConfig.empty()){settingsDirty=false;configEdited=false;FlushSaves();WritePrivateProfileStringW(nullptr,nullptr,nullptr,configPath.c_str());if(GetFileAttributesW(ConfigFile(currentConfig).c_str())!=INVALID_FILE_ATTRIBUTES)CopyFileW(configPath.c_str(),ConfigFile(currentConfig).c_str(),FALSE);}}
+ if(settingsDirty&&quiet>.6&&interfaceOptions[3].value&&!currentConfig.empty()){settingsDirty=false;configEdited=false;FlushSaves();WritePrivateProfileStringW(nullptr,nullptr,nullptr,configPath.c_str());if(GetFileAttributesW(ConfigFile(currentConfig).c_str())!=INVALID_FILE_ATTRIBUTES)CopyIni(configPath,ConfigFile(currentConfig),false);}}
  DrawHud(logo);
  if(waypointsOpen){DrawWaypointManager(opacity);return;}
  if(packsOpen){DrawPackManager(opacity);return;}

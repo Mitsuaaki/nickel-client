@@ -68,12 +68,14 @@ static void SyncPlayerTick(const FrameOptions& frame, HookRequests& hooks) {
                                                 "Slow Falling",
                                                 "Bad Omen"};
                 static const int ids[14] = {15, 9, 2, 20, 4, 7, 30, 19, 25, 18, 17, 24, 27, 28};
-                auto list = Find(*ad, "effects");
-                const auto picked = SplitList(list ? list->text : std::string());
-                s.effects.clear();
-                for (int i = 0; i < 14; ++i) {
-                    if (std::find(picked.begin(), picked.end(), names[i]) != picked.end()) {
-                        s.effects.insert(ids[i]);
+                static TextCache effects;
+                if (TextChanged(effects, Find(*ad, "effects"))) {
+                    const auto picked = SplitList(effects.text);
+                    s.effects.clear();
+                    for (int i = 0; i < 14; ++i) {
+                        if (std::find(picked.begin(), picked.end(), names[i]) != picked.end()) {
+                            s.effects.insert(ids[i]);
+                        }
                     }
                 }
             }
@@ -83,10 +85,23 @@ static void SyncPlayerTick(const FrameOptions& frame, HookRequests& hooks) {
                     s.toolMin = (float)v->number / 100.f;
                 }
                 s.toolBack = Flag(*at, "switch_back", true);
-                s.profiles.clear();
+                // Rebuilt only when the item profiles with a custom speed differ from the copy.
+                size_t n = 0;
+                bool same = true;
                 for (auto& p : itemProfiles) {
                     if (p.customSpeed) {
-                        s.profiles.push_back({p.name, p.items, p.blocks, p.speed});
+                        same = same && n < s.profiles.size() && s.profiles[n].name == p.name
+                               && s.profiles[n].items == p.items && s.profiles[n].blocks == p.blocks
+                               && s.profiles[n].speed == p.speed;
+                        ++n;
+                    }
+                }
+                if (!same || n != s.profiles.size()) {
+                    s.profiles.clear();
+                    for (auto& p : itemProfiles) {
+                        if (p.customSpeed) {
+                            s.profiles.push_back({p.name, p.items, p.blocks, p.speed});
+                        }
                     }
                 }
                 tick = true;
@@ -195,11 +210,13 @@ static void SyncContainerTransfers() {
                 }
             }
         };
-        auto list = [](Module* x, const char* id) {
-            auto v = Find(*x, id);
-            const auto items = SplitList(v ? v->text : std::string());
-            return std::set<std::string>(items.begin(), items.end());
+        auto list = [](Module* x, const char* id, TextCache& cache, std::set<std::string>* out) {
+            if (TextChanged(cache, Find(*x, id))) {
+                const auto items = SplitList(cache.text);
+                *out = std::set<std::string>(items.begin(), items.end());
+            }
         };
+        static TextCache ignoredText, keptText, dumpedText, dropText, refillText;
         auto num = [](Module* x, const char* id, int d) {
             auto v = Find(*x, id);
             return v ? (int)v->number : d;
@@ -218,7 +235,7 @@ static void SyncContainerTransfers() {
                 k.autoClose = Flag(*cs, "auto_close", true);
                 k.skipMenus = Flag(*cs, "skip_menus", true);
                 k.onlyUseful = Flag(*cs, "only_useful", false);
-                k.ignored = list(cs, "ignored_items");
+                list(cs, "ignored_items", ignoredText, &k.ignored);
                 k.utility = Flag(*cs, "utility_containers", false);
                 k.mount = Flag(*cs, "mount_inventories", false);
             }
@@ -232,8 +249,8 @@ static void SyncContainerTransfers() {
                 k.keepHotbar = Flag(*cf, "keep_hotbar", true);
                 const std::string md = text(cf, "mode");
                 k.mode = md == "Except Kept" ? 1 : (md == "Only Dumped" ? 2 : 0);
-                k.kept = list(cf, "kept_items");
-                k.dumped = list(cf, "dumped_items");
+                list(cf, "kept_items", keptText, &k.kept);
+                list(cf, "dumped_items", dumpedText, &k.dumped);
                 k.utility = Flag(*cf, "utility_containers", false);
             }
             if (ModuleEnabled(im)) {
@@ -244,13 +261,13 @@ static void SyncContainerTransfers() {
                 k.pick = num(im, "preferred_pickaxe_slot", 2);
                 k.axe = num(im, "preferred_axe_slot", 3);
                 range(im, "preferred_block_slots", &k.blockLo, &k.blockHi);
-                k.drop = list(im, "droppable_items");
+                list(im, "droppable_items", dropText, &k.drop);
                 k.food = Flag(*im, "drop_food", false);
                 k.useless = Flag(*im, "drop_useless_items", false);
             }
             if (ModuleEnabled(ar)) {
                 auto& k = s.refillCfg;
-                k.items = list(ar, "items");
+                list(ar, "items", refillText, &k.items);
                 k.mode = text(ar, "mode") == "Always" ? 1 : 0;
                 k.close = Flag(*ar, "close_inventory", false);
                 range(ar, "delay", &k.delayLo, &k.delayHi);

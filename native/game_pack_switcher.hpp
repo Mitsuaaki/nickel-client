@@ -206,7 +206,7 @@ inline void PackSwitcherWork(uintptr_t game){auto& s=PackSwitcher();if(!game)ret
   if(s.stage==1&&read&&state!=kPackResumed){s.stage=2;if(s.log){char line[96];snprintf(line,sizeof(line),"Pack Switcher: the game is resuming its graphics (state %u)",state);s.log(line);}}
   if(s.stage<3&&!late&&!(s.stage==2&&read&&state==kPackResumed))return;
   if(s.stage==3){const int r=PackAtlasWaitRaw(c,game);if(r==0&&GetTickCount64()-s.stepSince<kPackAtlasLimitMs)return;
-   s.stage=0;if(r!=1){s.status=6;s.busy=false;if(s.log)s.log("Pack Switcher: texture atlases unavailable, leave the world to finish loading");return;}if(s.log){char line[96];snprintf(line,sizeof(line),"Pack Switcher: atlases %s after %u ms",r==1?"loaded":r<0?"built (wait skipped, unexpected code)":"still loading",(unsigned)(GetTickCount64()-s.stepSince));s.log(line);}}
+   s.stage=0;if(s.log){char line[96];snprintf(line,sizeof(line),"Pack Switcher: atlases %s after %u ms",r==1?"loaded":r<0?"built (wait skipped, unexpected code)":"still loading",(unsigned)(GetTickCount64()-s.stepSince));s.log(line);}}
   else{PackPlatformRestore();if(s.log){char line[96];snprintf(line,sizeof(line),"Pack Switcher: resume over after %u ms (state %u)",(unsigned)(GetTickCount64()-s.stepSince),state);s.log(line);}
    if(late){s.stage=0;s.status=6;s.busy=false;if(s.log)s.log("Pack Switcher: the game's graphics resume did not finish in time; platform answer restored");return;}
    Context here{};if(!Local(&here)){s.stage=0;s.status=6;s.busy=false;return;}   // the world was left meanwhile: nothing drawn to rebuild

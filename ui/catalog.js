@@ -1058,13 +1058,13 @@ window.NICKEL_CATALOG = {
   {
    "id": "fast_bow",
    "name": "Fast Bow",
-   "description": "Charge a drawn bow faster",
+   "description": "Speeds up the local bow draw; arrow power on servers stays the same",
    "category": "Combat",
    "settings": [
     {
      "id": "speed",
      "name": "Draw Speed",
-     "description": "Local charge multiplier. World rules still apply.",
+     "description": "Local draw multiplier. Servers count the charge themselves",
      "kind": "number",
      "minimum": 2,
      "maximum": 10,
@@ -1682,22 +1682,6 @@ window.NICKEL_CATALOG = {
      "minimum": 0,
      "maximum": 1,
      "step": 0.01,
-     "number": 0,
-     "text": "",
-     "options": [],
-     "unit": "",
-     "dependsOn": -1,
-     "dependsEqual": true,
-     "dependsValue": 0
-    },
-    {
-     "id": "middle_click",
-     "name": "Middle Click",
-     "description": "Middle click a player to add or remove them",
-     "kind": "bool",
-     "minimum": 0,
-     "maximum": 1,
-     "step": 1,
      "number": 0,
      "text": "",
      "options": [],
@@ -4549,15 +4533,15 @@ window.NICKEL_CATALOG = {
      "description": "Chance to let an extra hit through",
      "kind": "number",
      "minimum": 0,
-     "maximum": 1,
-     "step": 0.01,
-     "number": 0,
+     "maximum": 100,
+     "step": 1,
+     "number": 100,
      "text": "",
      "options": [],
      "unit": "%",
-     "dependsOn": -1,
+     "dependsOn": 2,
      "dependsEqual": true,
-     "dependsValue": 0
+     "dependsValue": 1
     }
    ]
   },
@@ -6239,13 +6223,13 @@ window.NICKEL_CATALOG = {
      "minimum": 0,
      "maximum": 1,
      "step": 0.01,
-     "number": 0,
+     "number": 0.25,
      "text": "",
      "options": [],
-     "unit": "%",
-     "dependsOn": -1,
+     "unit": "",
+     "dependsOn": 0,
      "dependsEqual": true,
-     "dependsValue": 0
+     "dependsValue": 3
     },
     {
      "id": "invisibles",
@@ -6859,25 +6843,6 @@ window.NICKEL_CATALOG = {
    "description": "Previews projectile paths",
    "category": "Visuals",
    "settings": [
-    {
-     "id": "physics_mode",
-     "name": "Physics Mode",
-     "description": "Vanilla physics, or learn the server's. Shoot a full bow to calibrate",
-     "kind": "enum",
-     "minimum": 0,
-     "maximum": 1,
-     "step": 0.01,
-     "number": 0,
-     "text": "BDS",
-     "options": [
-      "BDS",
-      "Dynamic"
-     ],
-     "unit": "",
-     "dependsOn": -1,
-     "dependsEqual": true,
-     "dependsValue": 0
-    },
     {
      "id": "color",
      "name": "Color",
@@ -7787,16 +7752,16 @@ window.NICKEL_CATALOG = {
      "name": "Speed",
      "description": "How fast Rainbow cycles through colors",
      "kind": "number",
-     "minimum": 0,
-     "maximum": 1,
-     "step": 0.01,
-     "number": 0,
+     "minimum": 0.1,
+     "maximum": 5,
+     "step": 0.1,
+     "number": 1,
      "text": "",
      "options": [],
      "unit": "x",
-     "dependsOn": -1,
+     "dependsOn": 1,
      "dependsEqual": true,
-     "dependsValue": 0
+     "dependsValue": 2
     },
     {
      "id": "outline",
@@ -7903,32 +7868,32 @@ window.NICKEL_CATALOG = {
      "name": "Glow Radius",
      "description": "How far the outline glow spreads",
      "kind": "number",
-     "minimum": 0,
-     "maximum": 1,
-     "step": 0.01,
-     "number": 0,
+     "minimum": 2,
+     "maximum": 24,
+     "step": 1,
+     "number": 8,
      "text": "",
      "options": [],
      "unit": " px",
-     "dependsOn": -1,
+     "dependsOn": 10,
      "dependsEqual": true,
-     "dependsValue": 0
+     "dependsValue": 1
     },
     {
      "id": "glow_intensity",
      "name": "Glow Intensity",
      "description": "Brightness of the glow",
      "kind": "number",
-     "minimum": 0,
-     "maximum": 1,
-     "step": 0.01,
-     "number": 0,
+     "minimum": 0.1,
+     "maximum": 4,
+     "step": 0.1,
+     "number": 1.5,
      "text": "",
      "options": [],
      "unit": "x",
-     "dependsOn": -1,
+     "dependsOn": 10,
      "dependsEqual": true,
-     "dependsValue": 0
+     "dependsValue": 1
     },
     {
      "id": "main_hand",
@@ -10122,7 +10087,7 @@ window.NICKEL_CATALOG = {
      "name": "Tick Rate",
      "description": "Ticks per second. Normal is 20",
      "kind": "number",
-     "minimum": 0,
+     "minimum": 1,
      "maximum": 100,
      "step": 0.1,
      "number": 20,
@@ -10476,15 +10441,15 @@ window.NICKEL_CATALOG = {
      "description": "How far above and below you to break",
      "kind": "number",
      "minimum": 0,
-     "maximum": 1,
-     "step": 0.01,
-     "number": 0,
+     "maximum": 10,
+     "step": 1,
+     "number": 3,
      "text": "",
      "options": [],
      "unit": " blocks",
-     "dependsOn": -1,
+     "dependsOn": 10,
      "dependsEqual": true,
-     "dependsValue": 0
+     "dependsValue": 1
     }
    ]
   },

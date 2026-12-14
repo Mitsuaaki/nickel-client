@@ -8,15 +8,16 @@
 // every 1000 ms.
 // - Fast Eat (LevelTick): ItemInUseComponent (0x10 bytes) holding food (vtable +0x98) -> remaining duration (+8)
 // reduced by Speed (by 1 if smaller).
-// - Anti AFK (LevelTick): once the player has been idle for Delay s (no keyboard or mouse input while the game is in
-// front; the game in the background counts as idle), then every Delay s: a swing (type 4), a jump when on the ground
+// - Anti AFK (LevelTick): once the player has been idle for Delay s (no keyboard, mouse or XInput controller input while
+// the game is in front; the game in the background counts as idle), then every Delay s: a swing (type 4), a jump when on the ground
 // and an alternating relative rotation of +/-25 degrees (mode 0, priority 0).
 // - No Server Rotation (receive): MovePlayerPacket 0x13 with mode 2 targeting the player -> pitch / yaw (+0x44/+0x48)
 // replaced by the current rotation.
 // - Anti Debuff (receive): MobEffectPacket 0x1c adding / modifying (+0x3c in {1,2}) a selected effect (+0x40) ->
 // packet cancelled (for every entity). Effects already active when enabled are not removed.
 // - Auto Tool: ContinueDestroyBlock (hook #27) before the game call, once per break with progress >= Minimum, picks
-// the fastest slot (Item Profiles "Custom Speed", else item->vtable[0x2c0]); LevelTick switches back when the
+// the fastest slot (Item Profiles "Custom Speed", else item->vtable[0x2c0]) and announces it at once (MobEquipmentPacket,
+// local player only); LevelTick switches back when the
 // player stops breaking (actor+0xb4a) and Switch Back is on.
 // 1.26.70: the Item vtable lost its slot +0xf8, every later slot is 8 lower (VT_ITEM); health is attribute 7.
 #pragma once
@@ -26,6 +27,7 @@
 #include "game_inventory.hpp"
 #include "afk_input.hpp"
 #include "suggestion_rules.hpp"
+#include <Xinput.h>   // types only: XInputGetState is loaded at run time (no xinput link)
 #include <cctype>
 #include <mutex>
 #include <set>
@@ -39,14 +41,25 @@ struct PlayerShared{int bowSpeed=0;std::mutex guard;bool fastUse=false,respawn=f
  float respawnDelay=.5f;int eatSpeed=4;float afkDelay=20;bool afkJump=true,afkSwing=true,afkRotate=false;std::set<int> effects;float toolMin=0;bool toolBack=true;std::vector<PlayerProfile> profiles;
  bool deathSeen=false,sent=false;int64_t deathAt=0,sentAt=0;int64_t afkAt=0;bool afkSense=false;int toolPrevious=-1;bool toolChosen=false;bool wasTool=false,wasAfk=false,wasRespawn=false;};
 inline PlayerShared& Players(){static auto* s=new PlayerShared;return *s;}
-inline bool PbGameFocused(){DWORD pid=0;const HWND w=GetForegroundWindow();if(!w)return false;GetWindowThreadProcessId(w,&pid);return pid==GetCurrentProcessId();}
+inline bool PbGameFocused(){if(overlay::DevFocus())return true;DWORD pid=0;const HWND w=GetForegroundWindow();if(!w)return false;GetWindowThreadProcessId(w,&pid);return pid==GetCurrentProcessId();}
+// Controllers (XInput, loaded at first use; GetLastInputInfo does not see them): time of the last tick a pad was in use.
+// shortcut: polled once per tick, so a tap shorter than a tick is missed and non-XInput pads are not seen; upgrade to
+// GameInput if a controller player is still jumped.
+inline bool AfkPadActive(double delayMs){using GetState=DWORD(WINAPI*)(DWORD,XINPUT_STATE*);
+ static const GetState get=[]{HMODULE m=LoadLibraryW(L"xinput1_4.dll");if(!m)m=LoadLibraryW(L"xinput9_1_0.dll");return m?reinterpret_cast<GetState>(GetProcAddress(m,"XInputGetState")):nullptr;}();
+ static ULONGLONG used=0,retry[4]{};if(!get)return false;const ULONGLONG now=GetTickCount64();
+ for(DWORD i=0;i<4;++i){if(retry[i]>now)continue;XINPUT_STATE st{};if(get(i,&st)!=ERROR_SUCCESS){retry[i]=now+2000;continue;}   // an empty port is slow to query
+  const XINPUT_GAMEPAD& g=st.Gamepad;if(AfkPadInUse(g.wButtons,g.bLeftTrigger,g.bRightTrigger,g.sThumbLX,g.sThumbLY,g.sThumbRX,g.sThumbRY))used=now;}
+ return used&&(double)(now-used)<=delayMs;}
 // A stationary held button (e.g. mining) does not keep advancing the last input time.
 inline bool AfkIdle(double delayMs){
+ const bool pad=AfkPadActive(delayMs);   // polled first: its history must not stop while the game is in the background
  if(!PbGameFocused())return true;
+ if(pad)return false;
  LASTINPUTINFO li{sizeof(li)};
  const bool sampled=GetLastInputInfo(&li)!=0;
- const bool held=((GetAsyncKeyState(VK_LBUTTON)|GetAsyncKeyState(VK_RBUTTON)|GetAsyncKeyState(VK_MBUTTON)|
-                   GetAsyncKeyState(VK_SHIFT)|GetAsyncKeyState(VK_CONTROL)|GetAsyncKeyState(VK_SPACE))&0x8000)!=0;
+ const bool held=((overlay::AsyncKey(VK_LBUTTON)|overlay::AsyncKey(VK_RBUTTON)|overlay::AsyncKey(VK_MBUTTON)|
+                   overlay::AsyncKey(VK_SHIFT)|overlay::AsyncKey(VK_CONTROL)|overlay::AsyncKey(VK_SPACE))&0x8000)!=0;
  return AfkInputIdle(sampled,GetTickCount(),li.dwTime,delayMs,held);
 }
 
@@ -113,7 +126,8 @@ inline void PlayerTickWork(){auto& s=Players();std::lock_guard<std::mutex> l(s.g
    if(f&&reinterpret_cast<bool(*)(uint64_t)>(f)(item)){int32_t* left=(int32_t*)(comp+8);int32_t v{};if(Read((uintptr_t)left,&v)){if(v>=s.eatSpeed)*left=v-s.eatSpeed;else if(v>=1)*left=v-1;}}}}
  // Anti AFK
  if(s.afk!=s.wasAfk){s.afkAt=ActionNs();s.afkSense=false;s.wasAfk=s.afk;}
- if(s.afk&&ActionMs(s.afkAt)>s.afkDelay*1000.0&&AfkIdle(s.afkDelay*1000.0)){s.afkAt=ActionNs();if(s.afkSwing)ActionSwing(c,c.actor,4);if(s.afkJump)JumpRequest(c.actor);
+ const bool afkIdle=s.afk&&AfkIdle(s.afkDelay*1000.0);   // every tick: controllers are only seen by polling
+ if(afkIdle&&ActionMs(s.afkAt)>s.afkDelay*1000.0){s.afkAt=ActionNs();if(s.afkSwing)ActionSwing(c,c.actor,4);if(s.afkJump)JumpRequest(c.actor);
   if(s.afkRotate){RotRequest r;r.module=kRotAntiAfk;r.yaw=s.afkSense?25.f:-25.f;r.pitch=0;r.relative=true;r.mode=0;r.priority=0;RotSubmit(std::move(r));s.afkSense=!s.afkSense;}}
  // Auto Tool: switch back once the player stops breaking
  if(s.wasTool&&!s.tool){AutoToolStop(s,&c);}s.wasTool=s.tool;
@@ -122,7 +136,9 @@ inline void PlayerTick(){static volatile long stopped_=0;if(!game::FeatureStoppe
 // ---- ContinueDestroyBlock (before the game call)
 inline void AutoToolDestroyWork(uint64_t gm,const int32_t* pos){auto& s=Players();std::lock_guard<std::mutex> l(s.guard);if(!s.tool||s.toolChosen)return;float progress{};if(!Read(gm+0x24,&progress)||progress<s.toolMin)return;
  uint64_t player{};if(!Read(gm+8,&player)||!player)return;Context c{};if(!Client(&c))return;c.actor=player;const uint64_t region=ActorRegion(c);if(!region)return;int32_t* sel=ActionSelected(player);if(!sel)return;
- const int cur=*sel;const uint64_t block=RegionBlock(c,region,pos);const int best=PlayerBestSlot(c,player,block,cur,s.profiles);s.toolChosen=true;if(best>=0&&best!=cur){s.toolPrevious=cur;*sel=best;}}
+ const int cur=*sel;const uint64_t block=RegionBlock(c,region,pos);const int best=PlayerBestSlot(c,player,block,cur,s.profiles);s.toolChosen=true;
+ // The game announces the slot on its next tick, after this break step: announced at once, as ActionSwitch does.
+ if(best>=0&&best!=cur){s.toolPrevious=cur;*sel=best;Context lc{};if(Local(&lc)&&lc.actor==player)SendMobEquipment(lc,player,best);}}
 inline void AutoToolDestroy(uint64_t gm,const int32_t* pos){static volatile long stopped_=0;if(!game::FeatureStopped(&stopped_))__try{AutoToolDestroyWork(gm,pos);}__except(game::FeatureFault("AutoToolDestroy",&stopped_,GetExceptionInformation())){game::FeatureFlush();}}
 // ---- receive
 inline bool PlayerReceiveWork(uintptr_t packet){auto& s=Players();bool noRot,debuff;std::set<int> effects;{std::lock_guard<std::mutex> l(s.guard);noRot=s.noRotation;debuff=s.debuff;if(debuff)effects=s.effects;}if(!noRot&&!debuff)return false;

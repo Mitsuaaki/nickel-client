@@ -36,9 +36,9 @@
   "Go back to the item you were holding after placing": "Vuelve al objeto que tenías en la mano después de colocar"
  },
  "fr": {
-  "Charge a drawn bow faster": "Accélère la charge de l’arc",
+  "Speeds up the local bow draw; arrow power on servers stays the same": "Accélère la charge de l’arc de votre côté seulement ; la puissance des flèches sur les serveurs ne change pas",
   "Draw Speed": "Vitesse de charge",
-  "Local charge multiplier. World rules still apply.": "Multiplie la vitesse de charge locale. Les règles du monde restent en vigueur.",
+  "Local draw multiplier. Servers count the charge themselves": "Multiplie la vitesse de charge locale. Les serveurs comptent la charge eux-mêmes",
   "Place one lava bucket at a nearby target": "Verse un seau de lave aux pieds d’une cible proche",
   "Maximum distance to the target": "Distance maximale de la cible",
   "Keep the target in range for this long": "Durée de présence requise à portée",

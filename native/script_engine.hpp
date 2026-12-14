@@ -544,6 +544,14 @@ bool ScriptsCommand(const std::string& line){
  for(auto& sp:scripts){Script& s=*sp;if(s.state!=1||!s.L)continue;for(auto& c:s.commands){if(c.name!=words[0])continue;lua_State* L=s.L;const int top=lua_gettop(L);lua_getref(L,c.specRef);
    const std::string error=RunCommand(s,lua_gettop(L),words,1,c.name,0);lua_settop(L,top);if(!error.empty()){std::lock_guard<std::mutex> q(scriptChatGuard);scriptChatQueue.push_back({0,error});}return true;}}
  return false;}
+// ".help" lists every dot command; any other unknown ".word" stays local, so a typo never reaches the server's chat.
+bool ScriptsDotFallback(const std::string& line){
+ if(line.size()<2||line[0]!='.'||!std::isalpha((unsigned char)line[1]))return false;const auto words=SplitWords(line.substr(1));if(words.empty())return false;
+ std::string reply;
+ if(words[0]=="help"){reply="Nickel commands: .goto .mine .wander .follow .tunnel .chop .build .path .stop (Path Finder), .schem (Schematic)";
+  std::lock_guard<std::recursive_mutex> lock(scriptGuard);for(auto& sp:scripts)if(sp->state==1)for(auto& c:sp->commands)reply+=" ."+c.name;}
+ else reply="Unknown command ."+words[0]+" (.help lists the commands)";
+ game::Context c{};if(game::Local(&c))game::ClientMessage(c,reply);return true;}   // printed at once: the script queue only flushes while a script runs
 bool ScriptsHaveCommands(){std::lock_guard<std::recursive_mutex> lock(scriptGuard);for(auto& s:scripts)if(s->state==1&&!s->commands.empty())return true;return false;}
 // ---------------------------------------------------------------- interface for the menu and the hooks (script_engine_api.hpp)
 bool ScriptsAnyRunning(){std::lock_guard<std::recursive_mutex> lock(scriptGuard);for(auto& sp:scripts)if(sp->state==1)return true;return false;}
@@ -562,7 +570,7 @@ std::string ChatPacketMessage(uintptr_t packet){char m[1024]{};return game::Text
 std::string TextMessage(uintptr_t packet,std::string* author){int8_t index{};if(!game::Read(packet+0xe8,&index)||index!=1)return {};char a[256]{},m[1024]{};if(author&&game::Text(packet+0xa8,a,sizeof(a)))*author=a;return game::Text(packet+0xc8,m,sizeof(m))?std::string(m):std::string();}
 bool ScriptsSendWork(uintptr_t packet){
  const int id=game::PacketId(packet);if(id==0x1e)ScriptsPearlSend(packet);
- if(id==9||id==361){std::string author;const std::string message=id==9?TextMessage(packet,&author):ChatPacketMessage(packet);if(!message.empty()&&message[0]=='.'&&(game::SchematicCommand(message)||game::PfChatCommand(message)||ScriptsCommand(message)))return true;}
+ if(id==9||id==361){std::string author;const std::string message=id==9?TextMessage(packet,&author):ChatPacketMessage(packet);if(!message.empty()&&message[0]=='.'&&(game::SchematicCommand(message)||game::PfChatCommand(message)||ScriptsCommand(message)||ScriptsDotFallback(message)))return true;}
  if(!ScriptsWant(ScriptEvent::PacketSend))return false;const char* name=PacketName(id);
  return Dispatch(ScriptEvent::PacketSend,[&](lua_State* L){NewEvent(L);lua_pushnumber(L,id);lua_setfield(L,-2,"id");lua_pushstring(L,name);lua_setfield(L,-2,"name");return 1;},[](lua_State*,int){});}
 bool ScriptsSend(uintptr_t packet){__try{return ScriptsSendWork(packet);}__except(EXCEPTION_EXECUTE_HANDLER){return false;}}

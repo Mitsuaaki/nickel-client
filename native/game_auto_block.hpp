@@ -22,6 +22,13 @@ inline std::string AutoBlockBare(std::string name){if(name.rfind("minecraft:",0)
 // Hands without a use of their own on a block.
 inline bool AutoBlockFreeHand(uint64_t stack){if(!ActionItem(stack))return true;std::string n;if(!ActionName(stack,&n))return false;n=AutoBlockBare(n);
  return n.find("_sword")!=std::string::npos||n.find("_pickaxe")!=std::string::npos||n=="mace";}
+// Blocks the game uses on a right click (the server uses them instead of placing, and the click would toggle a door,
+// lever or gate twice). shortcut: name list, not the block's own use flag; extend it when a usable block is missed.
+inline bool AutoBlockUsable(uint64_t block){std::string n;if(!XrayBlockName(block,&n))return false;n=AutoBlockBare(n);if(n=="bed")return true;
+ static const char* uses[]={"door","gate","button","lever","chest","shulker_box","barrel","furnace","smoker","table","anvil","hopper","dispenser","dropper","crafter","lectern","loom","stonecutter",
+  "grindstone","brewing_stand","beacon","repeater","comparator","noteblock","jukebox","cake","bell","respawn_anchor","composter","daylight_detector","sign","frame","flower_pot","campfire",
+  "command_block","chiseled_bookshelf","decorated_pot"};
+ for(const char* u:uses)if(n.find(u)!=std::string::npos)return true;return false;}
 inline int AutoBlockSlot(const Context& c,uintptr_t actor,const std::vector<std::string>& want){const uint64_t box=ActionContainer(actor);if(!box)return -1;const int size=ActionSize(c,box);const int n=size>9?9:size;
  if(want.empty()){for(int i=0;i<n;++i)if(BlockStack(ActionStackAt(c,box,i)))return i;return -1;}
  for(const auto& w:want){const std::string b=AutoBlockBare(w);for(int i=0;i<n;++i){const uint64_t s=ActionStackAt(c,box,i);std::string name;if(BlockStack(s)&&ActionName(s,&name)&&AutoBlockBare(name)==b)return i;}}
@@ -34,7 +41,7 @@ inline void AutoBlockWork(){
  uint64_t hit{};int32_t kind=-1;uint8_t face{};int32_t pos[3]{};
  if(!CrosshairHit(c,&hit,&kind)||kind!=0||!Read(hit+0x1c,&face)||face>5||!Read(hit+0x20,&pos[0])||!Read(hit+0x24,&pos[1])||!Read(hit+0x28,&pos[2]))return;
  static const int normal[6][3]={{0,-1,0},{0,1,0},{0,0,-1},{0,0,1},{-1,0,0},{1,0,0}};const int32_t cell[3]={pos[0]+normal[face][0],pos[1]+normal[face][1],pos[2]+normal[face][2]};
- const uint64_t region=ActorRegion(c);if(!region||!BlockReplaceable(RegionBlock(c,region,cell)))return;
+ const uint64_t region=ActorRegion(c);if(!region||!BlockReplaceable(RegionBlock(c,region,cell))||AutoBlockUsable(RegionBlock(c,region,pos)))return;
  uint64_t box{};float bb[6]{};if(Read(c.actor+F_ACTOR(0x248),&box)&&box)for(int i=0;i<6;++i)Read(box+i*4,&bb[i]);
  if(cell[0]<bb[3]&&cell[1]<bb[4]&&cell[2]<bb[5]&&cell[0]+1>bb[0]&&cell[1]+1>bb[1]&&cell[2]+1>bb[2])return;
  const int slot=AutoBlockSlot(c,c.actor,want);if(slot<0)return;

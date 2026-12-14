@@ -138,7 +138,7 @@ inline void AimQuantize(const Context& c,AimAssistState& st,float* out){float re
 inline bool AimSilentLike(const AimAssistConfig& k){auto& fl=FreeLookState();return k.silent||(fl.active&&!fl.fault);}
 // Hold Click: the attack button is down, or was down less than 350 ms ago. Without that delay the help stopped between
 // two clicks, so it only worked part of the time for a player who clicks instead of holding.
-inline bool AimClickHeld(){static std::atomic<uint64_t> last{0};const uint64_t now=GetTickCount64();if(GetAsyncKeyState(VK_LBUTTON)&0x8000){last=now;return true;}const uint64_t was=last.load();return was&&now-was<=350;}
+inline bool AimClickHeld(){static std::atomic<uint64_t> last{0};const uint64_t now=GetTickCount64();if(overlay::AsyncKey(VK_LBUTTON)&0x8000){last=now;return true;}const uint64_t was=last.load();return was&&now-was<=350;}
 inline bool AimGates(const Context& c,const AimAssistConfig& k){if(k.holdClick&&(!overlay::GameplayInputAllowed()||!AimClickHeld()))return false;return !k.weaponsOnly||IsWeapon(c);}
 
 // GameUpdate: picks the target and submits the relative rotation request.

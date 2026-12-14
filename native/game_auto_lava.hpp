@@ -58,7 +58,8 @@ inline void LavaWork() {
     });
     q.steps.push_back(StepWait(50.0));
     q.steps.push_back(StepSwitchBack());
-    q.done=[](int){Lava().finished=true;Lava().active=false;};
+    // Only a placement ends the one-shot module; a failed or cancelled try waits Delay again on the same target.
+    q.done=[](int r){auto& l=Lava();if(r==0)l.finished=true;else l.target={};l.active=false;};
     s.active=true;ActionSubmit(std::move(q));
 }
 inline void LavaTick(){

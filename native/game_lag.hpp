@@ -108,7 +108,7 @@ inline void BlinkEvent(LagEvent& ev){auto& b=Blink();if(!b.enabled)return;Contex
  const int id=ev.id;const bool hold=b.movementOnly?(id==0x90||id==0x13):((id<=0x2c&&((0x100008080200ull>>id)&1))||id==0x8a||id==0x90);
  if(hold)ev.mask|=2;}
 inline void BlinkTick(){auto& b=Blink();if(!b.enabled)return;Context c{};if(!Local(&c)){b.hasReal=false;return;}
- if(b.autoSend&&LagCount(1)>=(size_t)b.threshold.load())LagRelease(1);}
+ if(b.autoSend&&LagCount(1)>=(size_t)b.threshold.load()){LagRelease(1);b.hasReal=false;}}   // the real-position box follows the release
 
 // ---- Fake Lag (bit 0): event, pass, GameUpdate, stop
 struct FakeLagShared{std::mutex guard;std::atomic<bool> enabled{false},freezeMode{false},onlyTarget{false};std::atomic<int> maxFreeze{400},cooldown{100};std::atomic<float> range{6.f};

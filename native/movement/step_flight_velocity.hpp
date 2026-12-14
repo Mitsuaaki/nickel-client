@@ -4,7 +4,8 @@
 // movement key (bits 13..16 of MoveInput+0x10) -> vy = max(vy, Speed).
 // - Flight (LevelTick): airborne only; abilities (0x6de78dc5, 0x10) +4 |= 3; vy = +/-Vertical Speed (jump
 // bit 7, sneak bit 0) else 0. Normal: +8 = Horizontal Speed, +0xc = 0.05. Motion: +8 = +0xc = 0,
-// horizontal velocity = H x key direction (yaw + 90 deg). Disable: +4 &= ~3.
+// horizontal velocity = H x key direction (yaw + 90 deg). Disable: bits 0-1 of +4, +8 and +0xc get back the values read
+// before the first write (same player), else +4 &= ~3.
 // - Bunny Hop: nothing when MoveInput+0x60 & 0x40; Hold Jump / Moving Only; jump request on ground. Modify
 // Velocity: horizontal velocity = Speed x direction (0 without keys).
 // - Velocity: SetActorMotionPacket (0x28) for the local player: Chance; Normal scales by H% / V%; Anchor
@@ -19,7 +20,8 @@
 namespace game {
 struct Movement3{std::mutex guard;bool step=false,spider=false,flight=false,bunny=false,velocity=false;float stepHeight=1,spiderSpeed=.2f;int flightMode=0;float flightV=.2f,flightH=.05f;
  bool bunnyModify=true,bunnyHold=false,bunnyMoving=false;float bunnySpeed=.28f;int velMode=0;int anchorDelay=5;float anchorAmount=.1f,velH=100,velV=100;bool chance=false;float chanceAmount=100;
- float savedStep=0;bool stepSaved=false,wasStep=false,wasFlight=false;int anchorTicks=0;bool anchorArmed=false,dropLatency=false;};
+ float savedStep=0;bool stepSaved=false,wasStep=false,wasFlight=false;int anchorTicks=0;bool anchorArmed=false,dropLatency=false;
+ bool flySaved=false;uint32_t savedFlyBits=0;float savedFly[2]{};uint64_t flyActor=0;};   // abilities before Flight wrote them (creative may-fly and fly speeds)
 inline Movement3& Move3(){static auto* m=new Movement3;return *m;}
 inline uintptr_t Move3Input(const Context& c){uintptr_t in{};return Element(c.registry,c.entity,"MoveInputComponent",100,&in)?in:0;}
 inline uintptr_t Move3Abilities(const Context& c){uintptr_t storage{},el{};return Storage(c.registry,0x6de78dc5u,&storage)&&InStorage(storage,c.entity,0x10,&el)?el:0;}
@@ -29,12 +31,14 @@ inline void Move3Horizontal(const Context& c,uint64_t sv,uint32_t bits,float spe
 inline void Move3TickWork(){auto& m=Move3();std::lock_guard<std::mutex> l(m.guard);Context c{};const bool have=Local(&c);
  // Step
  if(m.wasStep&&!m.step){if(have&&m.stepSaved){uintptr_t h{};if(Element(c.registry,c.entity,"MaxAutoStepComponent",4,&h))*(float*)h=m.savedStep;}m.stepSaved=false;}m.wasStep=m.step;
- if(m.wasFlight&&!m.flight&&have)if(uintptr_t ab=Move3Abilities(c))*(uint32_t*)(ab+4)&=~3u;m.wasFlight=m.flight;
+ if(m.wasFlight&&!m.flight){if(have)if(uintptr_t ab=Move3Abilities(c)){const bool same=m.flySaved&&m.flyActor==c.actor;*(uint32_t*)(ab+4)=(*(uint32_t*)(ab+4)&~3u)|(same?m.savedFlyBits:0u);
+   if(same){*(float*)(ab+8)=m.savedFly[0];*(float*)(ab+0xc)=m.savedFly[1];}}m.flySaved=false;}   // creative keeps its flight and speeds (Motion zeroes them); only for the player they were read from
+ m.wasFlight=m.flight;
  if(!have)return;uint64_t sv{};Read(c.actor+F_ACTOR(0x240),&sv);
  if(m.step){uintptr_t h{};if(Element(c.registry,c.entity,"MaxAutoStepComponent",4,&h)){if(!m.stepSaved){Read(h,&m.savedStep);m.stepSaved=true;}*(float*)h=m.stepHeight;}}
  if(m.spider&&sv){uintptr_t hc{},in=Move3Input(c);uint8_t a{},b{};uint32_t bits{};if(Element(c.registry,c.entity,"HorizontalCollisionFlagComponent",2,&hc)&&Read(hc,&a)&&Read(hc+1,&b)&&(a||b==1)&&in&&Read(in+0x10,&bits)&&(bits&(0xfu<<13))){
    float vy{};Read(sv+0x1c,&vy);if(vy<m.spiderSpeed)*(float*)(sv+0x1c)=m.spiderSpeed;}}
- if(m.flight&&sv&&!ActionOnGround(c.actor)){const uintptr_t ab=Move3Abilities(c),in=Move3Input(c);uint32_t bits{};if(ab&&in&&Read(in+0x10,&bits)){*(uint32_t*)(ab+4)|=3u;
+ if(m.flight&&sv&&!ActionOnGround(c.actor)){const uintptr_t ab=Move3Abilities(c),in=Move3Input(c);uint32_t bits{};if(ab&&in&&Read(in+0x10,&bits)){if(!m.flySaved||m.flyActor!=c.actor||!(*(uint32_t*)(ab+4)&3u)){m.savedFlyBits=*(uint32_t*)(ab+4)&3u;m.savedFly[0]=*(float*)(ab+8);m.savedFly[1]=*(float*)(ab+0xc);m.flyActor=c.actor;m.flySaved=true;}*(uint32_t*)(ab+4)|=3u;
    *(float*)(sv+0x1c)=(bits&0x80)?m.flightV:((bits&1)?-m.flightV:0.f);
    if(m.flightMode==0){*(float*)(ab+8)=m.flightH;*(float*)(ab+0xc)=.05f;}else{*(float*)(ab+8)=0;*(float*)(ab+0xc)=0;Move3Horizontal(c,sv,bits,m.flightH,false);}}}
  if(m.bunny&&sv){const uintptr_t in=Move3Input(c);uint32_t bits{};uint8_t flags{};if(in&&Read(in+0x10,&bits)&&Read(in+0x60,&flags)&&!(flags&0x40)){

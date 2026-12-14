@@ -64,7 +64,7 @@ void Load(){packs.clear();changed=false;scroll=0;error.clear();loaded=false;cons
   do{if(!(f.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)||f.cFileName[0]==L'.')continue;Pack p;if(!ReadPack(folder+L"\\"+f.cFileName,Utf8(f.cFileName),&p))continue;
    bool twice=false;for(auto& o:found)if(o.id==p.id)twice=true;if(!twice)found.push_back(p);}while(FindNextFileW(h,&f));FindClose(h);}
  nickel::json::Value entries;
- if(!nickel::packs::ReadSelection(json,originalSelection,wasMissing)||!nickel::packs::Selection(originalSelection,entries)){
+ if(!nickel::packs::ReadSelection(json,originalSelection,wasMissing)||!nickel::packs::Selection(originalSelection,entries,true)){
   error="Cannot read the active pack list. Check the file, then press Refresh.";return;}
  for(size_t i=0;i<entries.size();++i){
   const auto& entry=entries.At(i);
@@ -109,6 +109,14 @@ void ImportThread(HWND owner,std::wstring json){int result=0;
 bool Write(){
  const std::wstring file=JsonPath();if(file.empty())return false;
  using nickel::json::Value;
+ // The game may rewrite the file itself after a reload. Its new text becomes the base when it holds the same packs in
+ // the same order (its entries win, so fields it changed are kept); any other change was made outside this window and
+ // is refused below until Refresh shows it.
+ {std::string now;bool absent=false;Value fresh,before;auto ids=[](const Value& e){std::vector<std::string> out;for(size_t i=0;i<e.size();++i)out.push_back(Lower(e.At(i)["pack_id"].AsString()));return out;};
+  if(nickel::packs::ReadSelection(file,now,absent)&&(now!=originalSelection||absent!=wasMissing)&&nickel::packs::Selection(now,fresh)
+     &&nickel::packs::Selection(originalSelection,before,true)&&ids(fresh)==ids(before)){
+   for(auto& p:packs)for(size_t i=0;i<fresh.size();++i)if(Lower(fresh.At(i)["pack_id"].AsString())==p.id)p.original=fresh.At(i);
+   originalSelection=now;wasMissing=absent;}}
  Value order=Value::MakeArray();
  for(const auto& p:packs)if(p.active){
   if(p.original.IsObject()){order.Push(p.original);continue;}

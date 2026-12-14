@@ -15,7 +15,8 @@ static void SyncUtilityTicks(const FrameOptions& frame) {
         const bool on = timer && timer->enabled && !frame.pauseTiming;
         if (on) {
             auto rate = Find(*timer, "tick_rate");
-            t.rate = rate ? (float)rate->number : 20.f;
+            // Configs saved when the catalogue allowed 0 may still hold it: a 0 TPS level tick never runs again.
+            t.rate = rate ? std::max(.5f, (float)rate->number) : 20.f;
         }
         t.enabled = on;
         if (on || t.has) {
@@ -41,8 +42,10 @@ static void SyncUtilityTicks(const FrameOptions& frame) {
             std::lock_guard<std::mutex> lock(sp.guard);
             sp.enabled = on;
             if (on) {
-                auto list = Find(*spam, "messages");
-                sp.messages = list ? SplitList(list->text) : std::vector<std::string>{};
+                static TextCache messages;
+                if (TextChanged(messages, Find(*spam, "messages"))) {
+                    sp.messages = SplitList(messages.text);
+                }
                 auto delay = Find(*spam, "delay");
                 sp.delay = delay ? delay->number : 50;
             }
@@ -258,10 +261,13 @@ static void SyncNuker() {
                     auto md = Find(*nuk, "mode");
                     nk.onBreak = md && md->text == "On Break";
                 }
-                auto w = Find(*nuk, "whitelisted_blocks");
-                nk.whiteList = w ? SplitList(w->text) : std::vector<std::string>{};
-                auto b = Find(*nuk, "blacklisted_blocks");
-                nk.blackList = b ? SplitList(b->text) : std::vector<std::string>{};
+                static TextCache white, black;
+                if (TextChanged(white, Find(*nuk, "whitelisted_blocks"))) {
+                    nk.whiteList = SplitList(white.text);
+                }
+                if (TextChanged(black, Find(*nuk, "blacklisted_blocks"))) {
+                    nk.blackList = SplitList(black.text);
+                }
             }
         }
         if (on) {

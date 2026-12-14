@@ -407,10 +407,12 @@ static void SyncNavigation(HookRequests& hooks) {
                 auto st = Find(*pf, id);
                 return st ? (float)st->number : d;
             };
-            auto list = [&](const char* id) {
-                auto st = Find(*pf, id);
-                return st ? SplitList(st->text) : std::vector<std::string>{};
+            auto list = [&](const char* id, TextCache& cache, std::vector<std::string>* out) {
+                if (TextChanged(cache, Find(*pf, id))) {
+                    *out = SplitList(cache.text);
+                }
             };
+            static TextCache throwawayText, protectedText, mineText, junkText, waypointText;
             auto col = [&](const char* id, float* out, ImVec4 d) {
                 ImVec4 v = d;
                 auto st = Find(*pf, id);
@@ -433,8 +435,8 @@ static void SyncNavigation(HookRequests& hooks) {
             c.maxFall = (int)num("max_fall", 3);
             c.bucketClutch = Flag(*pf, "bucket_clutch", true);
             c.maxClutchFall = (int)num("max_clutch_fall", 40);
-            c.throwaway = list("throwaway_blocks");
-            c.protectedBlocks = list("protected_blocks");
+            list("throwaway_blocks", throwawayText, &c.throwaway);
+            list("protected_blocks", protectedText, &c.protectedBlocks);
             {
                 auto r = Find(*pf, "rotations");
                 c.silentRotations = r && r->text == "Silent";
@@ -444,9 +446,9 @@ static void SyncNavigation(HookRequests& hooks) {
             c.searchTime = (int)num("search_time", 2000);
             c.searchGreed = num("search_greed", 1.25f);
             c.cacheRadius = (int)num("cache_radius", 8);
-            c.mineBlocks = list("mine_blocks");
+            list("mine_blocks", mineText, &c.mineBlocks);
             c.fastMine = Flag(*pf, "fast_mine", false);
-            c.junkItems = list("junk_items");
+            list("junk_items", junkText, &c.junkItems);
             {
                 auto r = Find(*pf, "junk_mode");
                 c.junkMode = r && r->text == "Always" ? 1 : (r && r->text == "Off" ? 2 : 0);
@@ -461,10 +463,10 @@ static void SyncNavigation(HookRequests& hooks) {
             c.throughWalls = Flag(*pf, "through_walls", true);
             {
                 static Module* wpm = ModuleById("waypoints");
-                c.waypoints.clear();
-                if (wpm) {
-                    if (auto st = Find(*wpm, "entries")) {
-                        const std::string& all = st->text;
+                if (TextChanged(waypointText, wpm ? Find(*wpm, "entries") : nullptr)) {
+                    c.waypoints.clear();
+                    {
+                        const std::string& all = waypointText.text;
                         size_t from = 0;
                         while (from < all.size()) {
                             size_t to = all.find(',', from);

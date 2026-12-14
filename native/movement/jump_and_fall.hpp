@@ -55,7 +55,9 @@ inline void Move2TickWork(){auto& m=Move2();const bool glide=m.noFall&&m.noFallM
  if(glide)Move2GlideTick(c);
  if(!m.antiImmobile)return;uintptr_t f{};if(Element(c.registry,c.entity,"ActorDataFlagComponent",0x18,&f)){uint64_t v{};if(Read(f,&v)&&(v&(1ull<<16)))*(uint64_t*)f=v&~(1ull<<16);}}
 inline void Move2Tick(){static volatile long stopped_=0;if(!game::FeatureStopped(&stopped_))__try{Move2TickWork();}__except(game::FeatureFault("Move2Tick",&stopped_,GetExceptionInformation())){game::FeatureFlush();}}
-inline void Move2SendWork(uintptr_t packet){auto& m=Move2();if(!m.noFall||PacketIdOf(packet)!=0x90)return;if(m.noFallMode==0){Move2GlideSend(packet);return;}const bool b=m.flip;m.flip=!b;if(!b){Read(packet+0x3c,&m.savedY);return;}
+inline void Move2SendWork(uintptr_t packet){auto& m=Move2();if(PacketIdOf(packet)!=0x90)return;
+ // after No Fall (Glide) is turned off mid-glide, one more packet sends StopGliding: the server would keep the player gliding
+ const bool glide=m.noFall&&m.noFallMode==0;if(glide||m.glideSent){if(!glide)m.glideWindow=false;Move2GlideSend(packet);return;}if(!m.noFall)return;const bool b=m.flip;m.flip=!b;if(!b){Read(packet+0x3c,&m.savedY);return;}
  Context c{};if(!Local(&c))return;const uint64_t region=ActorRegion(c);float x{},y{},z{};Read(packet+0x38,&x);Read(packet+0x3c,&y);Read(packet+0x40,&z);
  if(region){const int32_t pos[3]={(int32_t)std::floor(x),(int32_t)std::floor(y+1.f),(int32_t)std::floor(z)};const uint64_t block=RegionBlock(c,region,pos);uint64_t legacy{};uint8_t flag{};if(block&&Read(block+0x68,&legacy)&&legacy&&Read(legacy+0x28,&flag)&&flag)return;}
  if(m.fallingOnly){float dy{};Read(packet+0x4c,&dy);if(dy>=0)return;uint32_t fly{};  {uintptr_t storage{},el{};if(Storage(c.registry,0x6de78dc5u,&storage)&&InStorage(storage,c.entity,0x10,&el)&&Read(el+4,&fly)&&(fly&1))return;}
