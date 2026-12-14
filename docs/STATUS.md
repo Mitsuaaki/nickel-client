@@ -66,6 +66,61 @@ Inventory HUD, Auto Eat, Anti AFK, loading through LeviLauncher's 1.26.70.3.
 - Test copies only (`NICKEL_DEV_MODULES=1`): the bench's game-side drive (`native/dev_drive.hpp`, `do:` words of
   `port70-set`), the pause screen closed and the focus loss hidden during a run, range settings set as `low:high`.
 
+### Hand checks in the owner's game (14/12 afternoon, pid 5200 = LeviLauncher "MC LASTR", Nickel-fix-1214j, test server)
+
+Done by hand (computer use), not with the bench. Every module was switched off again after its test.
+
+**Work (Speed fixed and seen working):**
+- Movement: Speed, Flight, No Fall, High Jump, Step, Spider, Jesus, Fast Stop, Bunny Hop, Reverse Step, Long Jump,
+  Parkour, Safe Walk, No Slow Down, Phase, No Jump Delay, Air Jump, Look TP, Glide, Jetpack, Auto MLG, Elytra Fly,
+  Auto Jump Reset, Knockback Desync (650 ms vs 150 ms), Anti Immobile (13.4 blocks moved during a 4 s lock),
+  Zip Line (8.0 b/s peak vs 5.6), Pearl Chaser (pearl 93 ms after the bot's).
+- Combat: Velocity, Kill Aura, Trigger Bot, Hitbox (4/4 hits beside the target vs 1/4), Piercing (hits through the
+  stone box), Hit Select (14 attacks sent for 10 landed vs 75), Click Assist (+1 attack per click), PvP Bot (walks and
+  hits; Anti Bot spares AC_Bot), Auto 360, Auto Crystal (right button held: 4 placed, 2 broken in 3 s), Auto Anchor,
+  Bow Aimbot (2/2 hits aiming 30° off vs 0/3), Auto Web, Auto Crouch Reset, Auto Totem, Quick Totem, Blink, Timer.
+- Player: Inventory Manager (diamond sword sorted to slot 1; junk stays because no droppable item is chosen),
+  Chest Filler (21 stacks in 3.2 s), Auto Tool (shovel for dirt, axe for logs), Fast Use (7 placed/s vs ~5),
+  Auto Fish (3 catches in 40 s, recasts alone), Regen (37 ores in 25 s), No Server Rotation, Anti AFK (AFK counter
+  back to 0 every 20 s), Auto Respawn (0.65 s after death).
+- Utility: Nuker, Insta Break, Auto Block.
+
+**Fixed in the working tree this afternoon (built into dist\Nickel-fix-1214l, 48/48, NOT loaded in game yet):**
+- Chest Stealer: closes the container screen when done (`native/player/inventory_transfers.hpp`, `PbCloseShownContainer`).
+- Auto Armor: swapped pieces back and forth forever with an 800 ms ping (diamond <-> iron chestplate, netherite <->
+  iron boots, 30 "armour complete" lines): it chose the next move from a state the server had not confirmed yet. Now
+  each move waits until the worn piece shows the item sent, or 2 s (`ArmorSettled` in `native/game_player.hpp`).
+  This fix is newer than the 1214l build: rebuild before checking.
+
+**Still broken, temporary DIAG lines in the code to read after a restart on the new build (remove them afterwards):**
+- Auto Mace (DIAGMACE, `game_auto_mace.hpp`), Null Movement (DIAGNULL, `movement/glide_and_vehicles.hpp`),
+  Inventory Move (DIAGINV, `movement/speed_and_sprint.hpp`).
+- Auto Crossbow (DIAGXBOW, `game_auto_crossbow.hpp`): turns itself off at once with a loaded crossbow in the hotbar;
+  `CrossbowCharged` finds no "chargedItem" tag. The DIAG line logs count, user data and tag of each crossbow.
+- Auto Armor (DIAGARMOR, `game_player.hpp`): logs each move with the worn piece, to confirm the fix.
+
+**Not conclusive / limited:**
+- Clutch: places one stone during the fall, but the player still falls ("Scaffold diag y 149 ... ok 0").
+- Right Clicker: 7 blocks in 3 s vs 3 without, well below the 10/s its 100 ms delay asks for.
+- Crystal Optimizer: re-place 694 ms after the break vs 798 ms without, both above the 600 ms ping; knockback spoils the aim.
+- Throw Aimbot: locks on a pig, but the aim arena counts hits from damage, so snowballs/eggs (0 damage) never count:
+  the test plugin should count projectile hits.
+- Anti Crystal: PNX keeps the player on the floor, no effect expected there. Fast Eat: server keeps its own eating
+  time (1545 ms vs ~1600). Criticals Packet mode: no crit on PNX (known).
+- Pearl Aimbot: pearl thrown, the turn toward the nearest NPC was not seen yet (stopped there).
+
+**Not tested yet:** Sticky Aim, Backtrack, Misplace, Item Use Delay Fix, Auto Refill (needs an item chosen),
+Faster Inventory, Teams / Anti Bot alone, Strafe, Spammer, Anti Debuff, Boat Fly, Fake Lag, then the Visuals,
+Utility and HUD categories.
+
+**Owner's state to restore:** Auto Lava was ON in the owner's config; it is a one-shot module (places one lava
+bucket and turns off), left OFF to avoid lava beside the NPCs: switch it back on by hand. Auto Mace settings were
+changed for the test (restore Players Only ON, Silent Rotations ON, Attack Range 3.0; module OFF, done).
+
+**Test-server traps:** after a death with Auto Respawn off, the death screen can stay invisible and block Right
+Shift ("game is showing another screen"); `cmd transfer s120hz 127.0.0.1 19132` in `autotest-control.txt` fixes it,
+as it fixes the arena that stops loading (blank world). Clicks do not reach vanilla screens: use keys.
+
 ### Known broken or limited
 
 | Module | State and next step |
