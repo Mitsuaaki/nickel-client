@@ -129,6 +129,10 @@ Driven with the `do:` words of `port70-set` and keys sent to the game window (no
 - Test server (`..\ClientTestServer`, not a git repository): the players-arena NPCs had no name on this PowerNukkitX
   build (the NameTag NBT key is ignored), so Teams could not be tested; `Scenario.human()` now calls `setNameTag`.
 
+- **Target HUD showed colour codes, fixed** (dist\Nickel-fix-1215n): the target's name was drawn with its codes
+  ("§aGreen_Still") when the server or an NPC plugin colours the name. `FillTarget` (`native/game_events.hpp`) now
+  removes them; the HUD shows "Green_Still", distance 2.5 and the health ring.
+
 **Not conclusive / limited:**
 - Anti Crystal: PNX keeps the player on the floor, no effect expected there. Fast Eat: server keeps its own eating
   time (1545 ms vs ~1600). Criticals Packet mode: no crit on PNX (known).

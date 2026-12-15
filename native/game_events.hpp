@@ -201,6 +201,7 @@ inline void EntityName(const Context& context,uint64_t actor,char* out,size_t ca
 inline bool FillTarget(const Context& context,uintptr_t actor,Target* target){
  uintptr_t registry{},element{};uint32_t entity{};if(!actor||actor==context.actor||!ActorEntity(actor,&registry,&entity)||Has(registry,entity,"LocalPlayerComponent"))return false;target->actor=actor;
  target->player=Has(registry,entity,"PlayerComponent");target->name[0]=0;if(target->player){if(!Text(actor+F_ACTOR(0xbe8),target->name,sizeof(target->name)))target->name[0]=0;}else EntityName(context,actor,target->name,sizeof(target->name));
+ {char* w=target->name;for(const char* r=target->name;*r;){if((unsigned char)r[0]==0xc2&&(unsigned char)r[1]==0xa7){r+=2;if(*r)++r;continue;}*w++=*r++;}*w=0;}   // without colour codes (§a ...): servers and NPC plugins colour names, the Target HUD showed them as text
  if(!Attribute(registry,entity,V70(6,7),&target->health,&target->maximum)||!(target->maximum>0)||!(target->health>0))return false;float unused{};target->absorption=0;if(Attribute(registry,entity,V70(0xd,0xe),&target->absorption,&unused))target->absorption=std::fmax(0.f,target->absorption);else target->absorption=0;
  int32_t hurt{};target->hurt=Element(registry,entity,"MobHurtTimeComponent",4,&element)&&Read(element,&hurt)?std::fmin(std::fmax(hurt/10.f,0.f),1.f):0;
  uint64_t mine{},theirs{};float a[3],b[3];if(!Read(context.actor+F_ACTOR(0x240),&mine)||!Read(actor+F_ACTOR(0x240),&theirs)||!mine||!theirs||!Floats(mine,a,3)||!Floats(theirs,b,3))return false;
