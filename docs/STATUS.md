@@ -147,6 +147,10 @@ Driven with the `do:` words of `port70-set` and keys sent to the game window (no
   and ActorEvent hooks itself (they were only installed by Target HUD and the other hit HUDs). Three hits on
   Green_Still: "8", "8", "4" above him; off: nothing.
 
+- **Totem Pop Counter showed colour codes, fixed** (dist\Nickel-fix-1215s): its lines kept the codes of the names
+  ("§9Blue_1: 2"). They are now drawn without (`native/menu.cpp`); counting still matches on the raw name. Players
+  arena: "Blue_1: 1" after his pop, "HipliCS: 0" with Include Self.
+
 **Not conclusive / limited:**
 - Anti Crystal: PNX keeps the player on the floor, no effect expected there. Fast Eat: server keeps its own eating
   time (1545 ms vs ~1600). Criticals Packet mode: no crit on PNX (known).

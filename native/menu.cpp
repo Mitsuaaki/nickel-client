@@ -1155,9 +1155,10 @@ void DrawHud(ImTextureID logo){
   if(combo&&combo->enabled){if(chain.count>0&&now-chain.lastHit>(uint64_t)(num(*combo,"reset_delay",3)*1000))chain.count=0;std::string line;if(inWorld)line=std::to_string(chain.count)+" Combo";else if(hudEditing)line="0 Combo";
    if(!line.empty())textBox("combo_counter",*combo,{line},10,stack);}
   if(totems&&totems->enabled){std::vector<std::string> lines;
+   // Names are drawn without their colour codes ("§9Blue_1" was drawn as text).
    if(inWorld){auto list=pops;if(Flag(*totems,"include_self",false)&&localName[0]&&std::none_of(list.begin(),list.end(),[&](auto& entry){return entry.first==localName;}))list.push_back({localName,0});
     std::stable_sort(list.begin(),list.end(),[](auto& a,auto& b){return a.second>b.second;});const size_t limit=(size_t)std::clamp((int)num(*totems,"max_entries",5),1,10);
-    for(size_t i=0;i<list.size()&&i<limit;++i)lines.push_back(list[i].first+": "+std::to_string(list[i].second));if(lines.empty())lines.push_back("No pops");}
+    for(size_t i=0;i<list.size()&&i<limit;++i){std::string shown;for(const char* r=list[i].first.c_str();*r;){if((unsigned char)r[0]==0xc2&&(unsigned char)r[1]==0xa7){r+=2;if(*r)++r;continue;}shown+=*r++;}lines.push_back(shown+": "+std::to_string(list[i].second));}if(lines.empty())lines.push_back("No pops");}
    else if(hudEditing)lines.push_back("Steve: 2");
    if(!lines.empty())textBox("totem_pop_counter",*totems,lines,10,stack);}
   if(targetHud&&targetHud->enabled){game::Target target{};bool have=inWorld&&everHit&&now-attackTick<=(uint64_t)(num(*targetHud,"timeout",3)*1000)&&game::ReadTarget(attackTarget,&target);if(!have&&inWorld&&Flag(*targetHud,"crosshair_target",true)){target=game::Target{};have=game::ReadCrosshairTarget(&target);}
