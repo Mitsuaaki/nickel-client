@@ -137,6 +137,10 @@ Driven with the `do:` words of `port70-set` and keys sent to the game window (no
   "§7Behind_Wall"). The list (`native/menu.cpp`) now draws them without; the other users of the player list (Nickel
   Users, Player Locator) are unchanged.
 
+- Dev drive: `module.setting=#rrggbbaa` now sets colour settings (they were read as numbers and left unchanged).
+  With it, Hurt Color checked: the hurt flash takes the chosen colour (blue #0040ffcc on the player's body in third
+  person; off: the vanilla red).
+
 **Not conclusive / limited:**
 - Anti Crystal: PNX keeps the player on the floor, no effect expected there. Fast Eat: server keeps its own eating
   time (1545 ms vs ~1600). Criticals Packet mode: no crit on PNX (known).
