@@ -2421,13 +2421,21 @@ bool DevCommand(const std::string& word){
  if(word.rfind("do:",0)!=0)return false;const size_t eq=word.find('=');const std::string verb=word.substr(3,eq==std::string::npos?std::string::npos:eq-3);
  long long a=0,b=0,c=0;(void)c;if(eq!=std::string::npos)sscanf_s(word.c_str()+eq+1,"%lld:%lld:%lld",&a,&b,&c);
  const ULONGLONG now=GetTickCount64();auto& d=game::DevDrive();const ULONGLONG until=now+(ULONGLONG)std::max(0LL,a);
+ // clicks, use and slot are action sequences: their runner is hooked by the first module that needs it, so a test that
+ // starts with no such module on queued them for nothing
+ if((verb=="clicks"||verb=="use"||verb=="slot")&&!game::screenUtility&&game::InstallScreenHook(WriteLog)==1){game::screenUtility=game::ActionGameUpdate;game::actionReceive=game::ActionReceive;}
  if(verb=="walk"||verb=="sprint"||verb=="jump"){static bool hooked=false;if(!hooked&&game::InstallFreeCameraHooks(WriteLog)==1){game::sprintDev=game::DevDriveInput;hooked=true;}
   if(verb!="jump")d.walkUntil=until;if(verb=="sprint")d.sprintUntil=until;if(verb=="jump")d.jumpUntil=until;}
  else if(verb=="clicks")game::DevDriveClicks((double)a,(int)std::max(1LL,b));
  else if(verb=="use")game::DevDriveUse((double)a);
  else if(verb=="slot")game::DevDriveSlot((int)a-1);
  else{std::lock_guard<std::mutex> lock(devGuard);
-  if(verb=="key"&&a>0&&a<256)devKeyUntil[a]=now+(ULONGLONG)std::max(0LL,b);
+  if(verb=="key"&&a>0&&a<256){devKeyUntil[a]=now+(ULONGLONG)std::max(0LL,b);
+   // The game reads the keyboard from window messages, not from GameInput: a key (not a mouse button) is also posted
+   // to the game window, down now and up after `ms`, so movement keys reach the game like a held key.
+   if(a>=8&&gameWindowForKeys){const HWND w=gameWindowForKeys;const UINT scan=MapVirtualKeyW((UINT)a,MAPVK_VK_TO_VSC);const DWORD ms=(DWORD)std::max(0LL,b);
+    PostMessageW(w,WM_KEYDOWN,(WPARAM)a,(LPARAM)(1|(scan<<16)));
+    std::thread([w,a,scan,ms]{Sleep(ms);PostMessageW(w,WM_KEYUP,(WPARAM)a,(LPARAM)(1|(scan<<16)|(1u<<30)|(1u<<31)));}).detach();}}
   else if(verb=="look"){devLookTotal[0]+=a;devLookTotal[1]+=b;}
   else if(verb=="focus"){devFocus=a!=0;if(a&&game::InstallScreenHook(WriteLog)!=1)WriteLog("Dev: no screen hook, a pause screen stays open");game::screenDev=a?game::DevDriveScreen:nullptr;}
   else if(verb=="release"){for(auto& k:devKeyUntil)k=0;game::DevDriveRelease();}}
