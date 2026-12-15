@@ -169,7 +169,31 @@ hit crystal is gone at once; off, it stays), Anti Debuff (on: no darkness or nau
 only the good effects left; off: dark screen and five effect icons), Spammer (one message per second in the server
 chat; PowerNukkitX does not sign chat, so the signed-chat case below is still open).
 
-**Not tested yet:** the Visuals, Utility and HUD categories.
+Visuals, Utility and HUD (15/12 evening, dist\Nickel-fix-1215k to -1215s, every module put back as it was):
+- Working: Nametags, Tracers, Chams, Outline ESP, True Sight, Reach Range, Walls, No Armor, Custom Crosshair,
+  Minimap, Arrows, Reach Display (2.20 blocks), Combo Counter, CPS (counts `do:key=1` clicks, not `do:clicks`), World
+  Seed (-1, said to come from the server), Visual Range (entered / left), Speedometer (5.61 b/s = action bar),
+  Keystrokes, Breadcrumbs (the trail is reset by a teleport of more than 8 blocks), Jump Circles, Wind Charge (3.03
+  blocks high), Auto Block Reset, Spear Dash, Pearl Catch (one pearl, one wind charge), Hurt Color, Replenish (5 -> 64
+  at once), Item Counter (drawn just above the hotbar, under the test's action bar), Custom Item Name (format and Hide),
+  Trajectories (snowball impact box, bow line), Xray, Chest Esp (the hidden chest too), Block Esp, Block Outline,
+  Chunk Borders, Base Finder (a few seconds to scan; the test's small base stays under Base Score 12, flagged at 2),
+  Mine Aura (a block started then left breaks on time; Range 5 also drops a block 5.15 blocks away), Bed Breaker (wool
+  then bed), Auto Sign ("Hello | Nickel" received; the default text is empty), Effect Display, Health Warning, Throw
+  Pot (at 5.0 health), Auto Disconnect (left at 5.0 health), Item Esp, Item Physics, No Render (weather, mobs, items,
+  armour stands), Hand Chams, View Model, Time Changer, Custom Sky, Zoom, Free Look, Freecam (with the W key: `do:walk`
+  moves the body itself), Sound ESP (the test's sounds play at the player: they show only with Show Self), Block Hit,
+  Item Inspect, No Particle (All Particles), Clock, Module List, Debug Overlay, Scoreboard, Chat, Nick Hider, Third
+  Person Nametags, Custom Paperdoll (moved, Hide), VSync Disabler (482 FPS vs 63), No Packet (0 packets/s), Derp
+  (~300 deg/s), Packet Logger, Server IP, Disabler (releases Blink), Death Pos.
+- Not conclusive: Air Place sends a correct placement (cell, neighbour and face checked in a DIAG) but PowerNukkitX
+  refuses any placement whose clicked block is air, so nothing is placed there; check it on another server. Ping reads
+  0 ms through the whole chain (step 9): the test server's simulated ping delays game packets, not the RakNet round
+  trip, which is ~0 on localhost. Motion Blur: `do:look` jumps in one frame, no turn to blur.
+- Not run: No Camera Bob, Waypoints (only the Death Pos one seen), Notifications, Optimizations, Click GUI, Raw Input
+  Buffer, Nickel Users (needs two sessions), Seed Ore Esp (needs a seed), Player Locator (needs BDS), Subtitles,
+  Spotify, Discord, Stream Hide, Pack Switcher (low priority). Spoofer and Edition Faker are local simulations only
+  (no real bypass), as required.
 
 **Owner's state to restore:** Auto Lava was ON in the owner's config; it is a one-shot module (places one lava
 bucket and turns off), left OFF to avoid lava beside the NPCs: switch it back on by hand. Auto Mace settings were
