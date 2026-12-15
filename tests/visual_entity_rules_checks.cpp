@@ -29,6 +29,9 @@ int main(){
   check(!teammate(r,"Steve","§a[abc] Steve","Alex","§c[ABC] Alex"),"prefix case sensitive");
   check(!teammate(r,"Steve","§aSteve","Alex","§cAlex"),"empty prefixes no match");
   r.name_prefix=false;check(!teammate(r,"Steve","§a[ABC] Steve","Alex","§c[ABC] Alex"),"name_prefix off prevents match");}
+ {auto r=enabled();check(teammate(r,"Steve","§cSteve","§cRed_Ally1","§cRed_Ally1"),"coloured name itself, same color");
+  check(!teammate(r,"Steve","§cSteve","§9Blue_1","§9Blue_1"),"coloured name itself, other color");
+  r.names={"Red_Ally1"};r.auto_color=false;check(teammate(r,"Steve","","§cRed_Ally1",""),"manual name ignores codes in the name");}
  check(!within_visual_range(-1.f,10.f),"negative squared rejected");
  check(!within_visual_range(std::numeric_limits<float>::quiet_NaN(),10.f),"NaN squared rejected");
  check(!within_visual_range(std::numeric_limits<float>::infinity(),10.f),"infinite squared rejected");

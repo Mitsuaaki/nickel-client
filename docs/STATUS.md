@@ -85,19 +85,32 @@ Done by hand (computer use), not with the bench. Every module was switched off a
   back to 0 every 20 s), Auto Respawn (0.65 s after death).
 - Utility: Nuker, Insta Break, Auto Block.
 
-**Fixed in the working tree this afternoon (built into dist\Nickel-fix-1214l, 48/48, NOT loaded in game yet):**
-- Chest Stealer: closes the container screen when done (`native/player/inventory_transfers.hpp`, `PbCloseShownContainer`).
-- Auto Armor: swapped pieces back and forth forever with an 800 ms ping (diamond <-> iron chestplate, netherite <->
-  iron boots, 30 "armour complete" lines): it chose the next move from a state the server had not confirmed yet. Now
-  each move waits until the worn piece shows the item sent, or 2 s (`ArmorSettled` in `native/game_player.hpp`).
-  Built on 15/12 into dist\Nickel-fix-1215a (48/48, with every fix and DIAG line above): load that one, not 1214l.
+### Checked in game on 15/12 (VM "Nickel Dev", game copy + test server, dist\Nickel-fix-1215e, DIAG lines removed)
 
-**Still broken, temporary DIAG lines in the code to read after a restart on the new build (remove them afterwards):**
-- Auto Mace (DIAGMACE, `game_auto_mace.hpp`), Null Movement (DIAGNULL, `movement/glide_and_vehicles.hpp`),
-  Inventory Move (DIAGINV, `movement/speed_and_sprint.hpp`).
-- Auto Crossbow (DIAGXBOW, `game_auto_crossbow.hpp`): turns itself off at once with a loaded crossbow in the hotbar;
-  `CrossbowCharged` finds no "chargedItem" tag. The DIAG line logs count, user data and tag of each crossbow.
-- Auto Armor (DIAGARMOR, `game_player.hpp`): logs each move with the worn piece, to confirm the fix.
+Driven with the `do:` words of `port70-set` and keys sent to the game window (no SendInput script).
+- Auto Armor (fix kept): 4 moves, armour complete with the best pieces, at 0 ms and at 800 ms ping (12 s), no swap back.
+- Chest Stealer (fix kept): chest 2 emptied, 9 stacks in 1.6 s, and the chest screen closed by itself.
+- Auto Crossbow: works (both loaded crossbows fired and emptied, twice). The earlier failure came from the test:
+  `do:use` did nothing because the action runner was not hooked (fixed, see below), so the crossbows were never loaded.
+- Auto Mace: works ("Mace hit on a pig: damage 22.0, falling at 19.3 b/s" after a 9.7-block fall; one hit per fall).
+- Inventory Move: works with the game window in front (4.32 b/s with the inventory open, 0 with the module off). The
+  earlier `w=0` came from the test: keys only count while the game window has the focus.
+- Null Movement: works (A then D held together: 4.3 b/s, last key wins; off: 0 b/s).
+- Strafe: works (in the air with only A held: 5.34 b/s on landing vs 4.08 off, the jump curves sideways).
+- Fake Lag: works (longest gap between move packets 449 ms with Max Freeze 400, vs 50-95 ms off).
+- Anti Bot: works (Kill Aura at 180°: 10 hits on AC_Bot off, none on).
+- Auto Refill: works in Always mode with the inventory closed ("Hotbar slot 3 refilled: cooked_beef 0 -> 64"). It
+  fills the first empty slot in its range, not necessarily the slot the item came from.
+- **Teams was broken, fixed**: when the entity name itself carries colour codes ("§cRed_Ally1", as NPC plugins and some
+  servers set it), the colour was looked for before that name in the display, so none was found and teammates were
+  hit. `teammate()` now compares names without their codes (`include/nickel/visual_entity_rules.hpp`, unit test
+  added). Kill Aura with Teams on: 0 hits on Red_Ally (8 off), Blue NPCs still hit.
+- Dev drive (test copies only, `native/menu.cpp` `DevCommand`): `do:clicks`, `do:use`, `do:slot` hook the action runner
+  themselves (they did nothing until a module using actions had been switched on); `do:key=VK:ms` also posts
+  WM_KEYDOWN / WM_KEYUP to the game window, so movement keys reach the game (the game reads the keyboard from window
+  messages, GameInput keys did not move the player). In `port70-set`, write `~` for a space in a value.
+- Test server (`..\ClientTestServer`, not a git repository): the players-arena NPCs had no name on this PowerNukkitX
+  build (the NameTag NBT key is ignored), so Teams could not be tested; `Scenario.human()` now calls `setNameTag`.
 
 **Not conclusive / limited:**
 - Clutch: places one stone during the fall, but the player still falls ("Scaffold diag y 149 ... ok 0").
@@ -109,9 +122,8 @@ Done by hand (computer use), not with the bench. Every module was switched off a
   time (1545 ms vs ~1600). Criticals Packet mode: no crit on PNX (known).
 - Pearl Aimbot: pearl thrown, the turn toward the nearest NPC was not seen yet (stopped there).
 
-**Not tested yet:** Sticky Aim, Backtrack, Misplace, Item Use Delay Fix, Auto Refill (needs an item chosen),
-Faster Inventory, Teams / Anti Bot alone, Strafe, Spammer, Anti Debuff, Boat Fly, Fake Lag, then the Visuals,
-Utility and HUD categories.
+**Not tested yet:** Sticky Aim, Backtrack, Misplace, Item Use Delay Fix, Faster Inventory, Spammer, Anti Debuff,
+Boat Fly, then the Visuals, Utility and HUD categories.
 
 **Owner's state to restore:** Auto Lava was ON in the owner's config; it is a one-shot module (places one lava
 bucket and turns off), left OFF to avoid lava beside the NPCs: switch it back on by hand. Auto Mace settings were

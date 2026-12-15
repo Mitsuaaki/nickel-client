@@ -51,8 +51,16 @@ inline bool ascii_name_equal(std::string_view a,std::string_view b){
  for(size_t i=0;i<a.size();++i){char x=a[i],y=b[i];if(x>='A'&&x<='Z')x=(char)(x+32);if(y>='A'&&y<='Z')y=(char)(y+32);if(x!=y)return false;}
  return true;
 }
-inline bool teammate(const TeamRules& rules,std::string_view selfName,std::string_view selfDisplay,std::string_view otherName,std::string_view otherDisplay){
+// Name without its formatting codes: servers and NPC plugins often colour the name itself (section sign + 'c' +
+// "Red_Ally1"); that name was then found at the start of the display, before its colour code, so no colour was read.
+inline std::string plain_name(std::string_view name){
+ std::string out;out.reserve(name.size());
+ for(size_t i=0;i<name.size();){if((unsigned char)name[i]==0xC2&&i+2<name.size()&&(unsigned char)name[i+1]==0xA7){i+=3;continue;}out+=name[i++];}
+ return out;
+}
+inline bool teammate(const TeamRules& rules,std::string_view selfNameRaw,std::string_view selfDisplay,std::string_view otherNameRaw,std::string_view otherDisplay){
  if(!rules.enabled)return false;
+ const std::string selfPlain=plain_name(selfNameRaw),otherPlain=plain_name(otherNameRaw);const std::string_view selfName=selfPlain,otherName=otherPlain;
  for(const auto& name:rules.names)if(!name.empty()&&ascii_name_equal(name,otherName))return true;
  const int selfColor=display_color(selfDisplay,selfName),otherColor=display_color(otherDisplay,otherName);
  if(rules.auto_color){if(selfColor>=0&&otherColor>=0&&selfColor==otherColor)return true;}
