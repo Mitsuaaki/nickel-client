@@ -151,6 +151,14 @@ Driven with the `do:` words of `port70-set` and keys sent to the game window (no
   ("§9Blue_1: 2"). They are now drawn without (`native/menu.cpp`); counting still matches on the raw name. Players
   arena: "Blue_1: 1" after his pop, "HipliCS: 0" with Include Self.
 
+- **Auto Anchor sent the player back to the anchor slot, fixed** (Discord bug "Safe anchor", dist\Nickel-fix-1215t):
+  a slot picked during an item sequence (taking the totem while the anchor charges) was overwritten when the sequence
+  ended, and at every step in Ghost Use. The action planner (`native/game_actions.hpp`, shared by Throw Pot, Wind Charge,
+  Pearl Catch...) now keeps the slot the player picks: a silent sequence goes on and returns there, a visible one is
+  cancelled without switching back. Anchor test (800 ms ping), slot 3 pressed 200 ms after placing: before, back on the
+  anchor; after, the sword stays held and the anchor is still charged (glowstone used) and detonated. Without a switch
+  it still returns to the anchor (Ghost Use on and off). Wind Charge still throws (3.71 high).
+
 **Not conclusive / limited:**
 - Anti Crystal: PNX keeps the player on the floor, no effect expected there. Fast Eat: server keeps its own eating
   time (1545 ms vs ~1600). Criticals Packet mode: no crit on PNX (known).

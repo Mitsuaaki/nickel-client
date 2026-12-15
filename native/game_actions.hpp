@@ -5,6 +5,8 @@
 // - Every frame: silent equipment older than 5000 ms is purged; without a valid local player everything is
 // cancelled. Each sequence checks its conditions (any false = cancelled), then runs steps from its index:
 // 0 = wait for the next frame, 1 = next step, 2 = cancel. Passing the last step finishes it with result 0.
+// - A slot the player picks during a sequence (the selection is not the one the planner left last frame) becomes
+// the original: a silent sequence goes on and returns there; a visible one is cancelled without switching back.
 // - Finishing restores the original slot and sends the original MobEquipmentPacket silently; callbacks run
 // with the result after a 5 s resync window opens.
 // - Incoming MobEquipmentPacket (0x1f) for the local player, container 0, during a sequence or the 5 s
@@ -114,7 +116,7 @@ struct ActionCtx{const Context* c;uintptr_t actor;int32_t original;int32_t silen
 using ActionStep=std::function<int(ActionCtx&)>;   // 0 wait, 1 next, 2 cancel
 using ActionCondition=std::function<bool(uintptr_t,int64_t)>;   // (actor, sequence start in ns)
 struct ActionSequence{int module=0;std::vector<ActionCondition> conditions;std::vector<ActionStep> steps;std::function<void(int)> done;int silent=0;bool rotation=false;};
-struct ActionRecord{ActionSequence seq;uintptr_t actor=0;int64_t start=0;size_t index=0;int32_t original=0,silentSlot=0;bool silentHas=false,finished=false;int result=0;};
+struct ActionRecord{ActionSequence seq;uintptr_t actor=0;int64_t start=0;size_t index=0;int32_t original=0,silentSlot=0,left=-1;bool silentHas=false,finished=false;int result=0;};   // left: selection after the last frame (-1: none yet)
 struct ActionPlanner{std::recursive_mutex guard;std::vector<ActionRecord> records;struct Recent{int32_t slot;int64_t at;};std::vector<Recent> recent;
  int64_t lastDone=0;bool hasLastDone=false,window=false,resync=false;std::atomic<bool> fault{false};};
 inline ActionPlanner& Planner(){static auto* p=new ActionPlanner;return *p;}
@@ -202,11 +204,16 @@ inline void ActionFrameWork(){auto& p=Planner();std::vector<std::pair<std::funct
  if(!p.records.empty()){
   if(!have){for(auto& r:p.records)ActionFinish(nullptr,r,1);ActionCleanup(&calls);}
   else{for(auto& r:p.records){if(r.finished)continue;if(r.actor!=c.actor){ActionFinish(&c,r,1);continue;}
+    // The player picked another slot (Auto Anchor sent them back to the anchor after they took their totem).
+    if(int32_t* s=ActionSelected(c.actor))if(*s!=(r.left>=0?r.left:r.original)){r.original=*s;
+     if(r.seq.silent!=1){ActionFinish(&c,r,1);continue;}
+     if(r.silentHas)SendMobEquipment(c,c.actor,r.silentSlot);}   // the game announced the player's slot: the silent one again
     bool ok=true;for(auto& cond:r.seq.conditions)if(!cond(r.actor,r.start)){ok=false;break;}if(!ok){ActionFinish(&c,r,1);continue;}
     while(r.index<r.seq.steps.size()){ActionCtx x{&c,r.actor,r.original,r.seq.silent,&r.silentSlot,&r.silentHas,0,false};
      const int status=r.seq.steps[r.index](x);if(x.lastHas)p.recent.push_back({x.last,ActionNs()});
      if(status==0)break;if(status==2){ActionFinish(&c,r,1);break;}++r.index;}
-    if(!r.finished&&r.index==r.seq.steps.size())ActionFinish(&c,r,0);}
+    if(!r.finished&&r.index==r.seq.steps.size())ActionFinish(&c,r,0);
+    if(!r.finished)if(int32_t* s=ActionSelected(c.actor))r.left=*s;}
    ActionCleanup(&calls);}}
  if(p.resync){bool busy=false;for(auto& r:p.records)if(r.silentHas)busy=true;
   if(!busy){p.resync=false;if(have)if(int32_t* s=ActionSelected(c.actor))SendMobEquipment(c,c.actor,*s);}}}
