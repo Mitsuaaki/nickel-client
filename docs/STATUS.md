@@ -85,7 +85,7 @@ Done by hand (computer use), not with the bench. Every module was switched off a
   back to 0 every 20 s), Auto Respawn (0.65 s after death).
 - Utility: Nuker, Insta Break, Auto Block.
 
-### Checked in game on 15/12 (VM "Nickel Dev", game copy + test server, dist\Nickel-fix-1215e, DIAG lines removed)
+### Checked in game on 15/12 (VM "Nickel Dev", game copy + test server, dist\Nickel-fix-1215e to -1215k, no DIAG left)
 
 Driven with the `do:` words of `port70-set` and keys sent to the game window (no SendInput script).
 - Auto Armor (fix kept): 4 moves, armour complete with the best pieces, at 0 ms and at 800 ms ping (12 s), no swap back.
@@ -130,15 +130,24 @@ Driven with the `do:` words of `port70-set` and keys sent to the game window (no
   build (the NameTag NBT key is ignored), so Teams could not be tested; `Scenario.human()` now calls `setNameTag`.
 
 **Not conclusive / limited:**
-- Crystal Optimizer: re-place 694 ms after the break vs 798 ms without, both above the 600 ms ping; knockback spoils the aim.
-- Throw Aimbot: locks on a pig, but the aim arena counts hits from damage, so snowballs/eggs (0 damage) never count:
-  the test plugin should count projectile hits.
 - Anti Crystal: PNX keeps the player on the floor, no effect expected there. Fast Eat: server keeps its own eating
   time (1545 ms vs ~1600). Criticals Packet mode: no crit on PNX (known).
-- Pearl Aimbot: pearl thrown, the turn toward the nearest NPC was not seen yet (stopped there).
+- Item Use Delay Fix: the log shows the patch applied and the original bytes restored; its effect (the 200 ms written
+  after an attack) was not measured.
+- Faster Inventory: on PowerNukkitX it keeps the plain inventory on purpose (the server uses window 2, see the code);
+  checked only that the inventory still opens three times in a row with it on.
 
-**Not tested yet:** Sticky Aim, Backtrack, Misplace, Item Use Delay Fix, Faster Inventory, Spammer, Anti Debuff,
-Boat Fly, then the Visuals, Utility and HUD categories.
+Also checked, working: Backtrack (Delay 1000: longest reach 4.07 on vs 3.14 off), Misplace (on: Blue_3 hit at
+reach 3.2-3.5; off: no hit on the walking Blues; Green_Still sends no move packets, so it shows nothing there), Boat
+Fly (space held: 17 blocks up at 6 b/s; `do:jump` does not reach vehicle controls, use `do:key=32`), Throw Aimbot
+(snowballs thrown 20 deg beside the pigs: 6 hits / 12 on, 0 / 12 off; the aim test now counts snowball and egg
+hits), Pearl Aimbot (pearl thrown, then a server teleport within 5 s, facing away: on, the view turns to the nearest
+NPC, to the invisible AC_Bot unless Anti Bot is on; off, the view stays), Crystal Optimizer (ping 3000 ms: on, the
+hit crystal is gone at once; off, it stays), Anti Debuff (on: no darkness or nausea during the bad-effects window,
+only the good effects left; off: dark screen and five effect icons), Spammer (one message per second in the server
+chat; PowerNukkitX does not sign chat, so the signed-chat case below is still open).
+
+**Not tested yet:** the Visuals, Utility and HUD categories.
 
 **Owner's state to restore:** Auto Lava was ON in the owner's config; it is a one-shot module (places one lava
 bucket and turns off), left OFF to avoid lava beside the NPCs: switch it back on by hand. Auto Mace settings were
@@ -153,8 +162,7 @@ as it fixes the arena that stops loading (blank world). Clicks do not reach vani
 | Module | State and next step |
 | --- | --- |
 | Quick Totem | Probably works: the earlier "failure" came from the test, whose keys did not reach Nickel (it reads window key messages; the bench's keys go through GameInput). Check by hand: open the inventory, press the Equip Key (set one first). |
-| Anti Debuff | Works on screen (nausea, darkness and blindness gone in `results\shots\anti_debuff-*.png`), but the bench cannot see it yet (the effect moves). |
-| Spammer | Messages are not sent on servers that sign chat. Needs the game's own chat send (the function the chat screen calls, 0x15ea060 on 1.26.70.3, to confirm in a disassembler), not the crafted TextPacket of `SendChat` (`native/game_packets.hpp`). |
+| Spammer | Works on the test server (no signed chat). Messages are not sent on servers that sign chat. Needs the game's own chat send (the function the chat screen calls, 0x15ea060 on 1.26.70.3, to confirm in a disassembler), not the crafted TextPacket of `SendChat` (`native/game_packets.hpp`). |
 | Fast Bow | Local only: servers compute arrow power themselves. Its description says so. |
 | Criticals Packet mode | No critical on PowerNukkitX (server-side check). Jump mode works. |
 | Pack Switcher | Low priority (owner's call): only the global pack list is switched, not server/world pack stacks. |
