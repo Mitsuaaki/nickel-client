@@ -161,7 +161,14 @@ inline bool PbChestAccepted(const PbChestTrack& t,uintptr_t packet,bool skip){if
  if(who==-1){int32_t p[3]{};if(!t.hasPos||!Read(packet+0x34,&p[0])||!Read(packet+0x38,&p[1])||!Read(packet+0x3c,&p[2]))return false;const int dx=t.pos[0]-p[0],dy=t.pos[1]-p[1],dz=t.pos[2]-p[2];return (uint32_t)(dz*dz+dy*dy+dx*dx)<=1u;}
  return t.hasUnique&&t.unique==who;}
 inline void PbChestOpen(PbChestState& s,uintptr_t packet,float startLo,float startHi){Read(packet+0x30,&s.window);Read(packet+0x31,&s.type);s.active=true;s.wait=ActionRandom(startLo,startHi);s.waitAt=ActionNs();s.waitValid=true;}
-inline void PbChestClose(const Context& c,const PbChestState& s){const uint8_t w=s.window,t=s.type;InvSend(c,0x2f,[&](uint64_t p){*(uint8_t*)(p+0x30)=w;*(uint8_t*)(p+0x31)=t;*(uint8_t*)(p+0x32)=0;});}
+// The ContainerClose packet only closes the window on the server: the container screen is closed too, from the render of
+// that screen (PbCloseShownContainer), or the player would keep looking at a window the server no longer has.
+inline std::atomic<ULONGLONG> pbCloseScreenUntil{0};
+inline void PbChestClose(const Context& c,const PbChestState& s){const uint8_t w=s.window,t=s.type;InvSend(c,0x2f,[&](uint64_t p){*(uint8_t*)(p+0x30)=w;*(uint8_t*)(p+0x31)=t;*(uint8_t*)(p+0x32)=0;});pbCloseScreenUntil=GetTickCount64()+1000;}
+inline void PbCloseShownContainer(const Context& c){const ULONGLONG until=pbCloseScreenUntil.load();if(!until)return;if(GetTickCount64()>until){pbCloseScreenUntil=0;return;}
+ static const char* const kinds[]={"chest","barrel","shulker","hopper","dispenser","dropper","furnace","smoker","brewing"};bool container=false;for(const char* k:kinds)if(strstr(currentScreen,k))container=true;
+ void* view=screenViewCurrent;uint64_t owner{};if(!container||!view||!Read((uintptr_t)view+0x40,&owner)||!owner)return;const uint64_t f=Virtual0(c,owner,0x80);if(!f)return;
+ pbCloseScreenUntil=0;static char name[32];strncpy_s(name,currentScreen,_TRUNCATE);struct{const char* data;uint64_t pad,size,capacity;} text{name,0,strlen(name),31};reinterpret_cast<void(*)(uint64_t,void*)>(f)(owner,&text);}
 // ContainerClose of the window the session follows (other windows: the inventory scheduler, another screen).
 inline bool PbChestOwnClose(const PbChestState& st,uintptr_t packet){uint8_t w{};return st.active&&Read(packet+0x30,&w)&&w==st.window;}
 inline void PbChestStealerReceive(PlayerBShared& s,uintptr_t packet,int id){auto& st=s.steal;const PbChestCfg& k=s.stealCfg;
@@ -317,7 +324,7 @@ inline void PlayerBEnable(bool stealer,bool filler,bool manager,bool refill){aut
  if(refill&&!s.refill){s.arWait=0;s.arLastAt=ActionNs();s.arLastValid=true;s.arRefilled=false;}
  s.stealer=stealer;s.filler=filler;s.manager=manager;s.refill=refill;}
 // Screen render (inventory frame, before the inventory scheduler runs its queue).
-inline void PlayerBFrameWork(){PbChestStealerFrame();PbChestFillerFrame();ManagerFrame();RefillFrame();}
+inline void PlayerBFrameWork(){{Context c{};if(Local(&c))PbCloseShownContainer(c);}PbChestStealerFrame();PbChestFillerFrame();ManagerFrame();RefillFrame();}
 inline void PlayerBFrame(){if(PlayerB().fault)return;__try{PlayerBFrameWork();}__except(EXCEPTION_EXECUTE_HANDLER){PlayerB().fault=true;if(actionLog)actionLog("Player B: fault caught, Chest Stealer / Chest Filler / Inventory Manager / Auto Refill stopped until restart");}}
 // Packet send hook: interaction tracking and ContainerClose (observation only).
 inline void PlayerBSendWork(uintptr_t packet){const int id=PacketIdOf(packet);if(id!=0x2f&&id!=0x1e)return;auto& s=PlayerB();std::lock_guard<std::recursive_mutex> lock(s.guard);if(!s.stealer&&!s.filler)return;

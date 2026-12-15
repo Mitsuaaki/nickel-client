@@ -158,7 +158,8 @@ inline bool RecentInventory(){
  return false;
 }
 struct InvModules{std::mutex guard;bool totem=false,spoof=true;int totemDelay=50;bool armor=false;int armorMode=0;float armorLow=50,armorHigh=100;
- double totemWait=0,armorWait=0;int64_t totemAt=0,armorAt=0;bool totemArmed=false,armorArmed=false,wasTotem=false,wasArmor=false;};
+ double totemWait=0,armorWait=0;int64_t totemAt=0,armorAt=0;bool totemArmed=false,armorArmed=false,wasTotem=false,wasArmor=false;
+ int armorPendingPiece=-1;std::string armorPendingName;int64_t armorPendingAt=0;};   // last armour move, until the worn piece shows it
 inline InvModules& InvMods(){static auto* m=new InvModules;return *m;}
 inline bool InvNameIs(uint64_t stack,const char* want){std::string n;return ActionName(stack,&n)&&n==want;}
 inline uint64_t EquipmentContainer(const Context& c,uintptr_t actor,int which){uintptr_t registry{},equipment{};uint32_t entity{};uint64_t box{};
@@ -172,14 +173,23 @@ inline float ArmorScore(const Context& c,uint64_t stack){const uint64_t item=Act
  auto lvl=[&](int id){const int l=EnchantLevel(c,stack,(int16_t)id);return l>0?(float)l:0.f;};return v+lvl(0)+.5f*(lvl(1)+lvl(3)+lvl(4)+lvl(5));}
 inline int ArmorDurability(const Context& c,uint64_t stack){const uint64_t item=ActionItem(stack);if(!item)return 0;const uint64_t top=Virtual0(c,item,VT_ITEM(0x120));if(!top)return 0;const int maximum=reinterpret_cast<short(*)(uint64_t)>(top)(item);
  uint64_t data{};const int damage=Read(stack+0x10,&data)&&data?NbtInt(data,"Damage"):0;return std::max(0,maximum-damage);}
-inline bool ArmorChoose(const Context& c,uintptr_t actor,int* slot,int* piece){const uint64_t armor=EquipmentContainer(c,actor,1);if(!armor)return false;const int pieces=ActionSize(c,armor);
+// The last move must show on the worn piece (server answer, up to the ping) before the next one: choosing from the
+// half-updated state sent swaps back and forth forever with an 800 ms ping. Gives up after 2 s.
+inline bool ArmorSettled(const Context& c,uintptr_t actor){auto& m=InvMods();int piece;std::string want;int64_t at;
+ {std::lock_guard<std::mutex> l(m.guard);piece=m.armorPendingPiece;want=m.armorPendingName;at=m.armorPendingAt;}if(piece<0)return true;
+ const uint64_t armor=EquipmentContainer(c,actor,1);std::string worn;
+ if(ActionMs(at)<=2000.0&&!(armor&&ActionName(ActionStackAt(c,armor,piece),&worn)&&worn==want))return false;
+ std::lock_guard<std::mutex> l(m.guard);m.armorPendingPiece=-1;return true;}
+inline bool ArmorChoose(const Context& c,uintptr_t actor,int* slot,int* piece){if(!ArmorSettled(c,actor))return false;const uint64_t armor=EquipmentContainer(c,actor,1);if(!armor)return false;const int pieces=ActionSize(c,armor);
  const uint64_t box=ActionContainer(actor);int32_t* sel=ActionSelected(actor);const int n=ActionSize(c,box);float bestGain=-1;int bestDur=-1;bool found=false;
  for(int i=0;i<n;++i){if(sel&&i==*sel)continue;const uint64_t st=ActionStackAt(c,box,i);std::string name;if(!ActionName(st,&name))continue;const int a=ArmorSlotOf(name);if(a<0||a>=pieces)continue;
   const float sc=ArmorScore(c,st);const int du=ArmorDurability(c,st);const uint64_t worn=ActionStackAt(c,armor,a);const float ws=ActionItem(worn)?ArmorScore(c,worn):0;const int wd=ActionItem(worn)?ArmorDurability(c,worn):0;
   if(!(ws<=sc&&(ws!=sc||wd<du)))continue;const float gain=sc-ws;if(!found||gain>bestGain||(gain==bestGain&&du>bestDur)){found=true;bestGain=gain;bestDur=du;*slot=i;*piece=a;}}
  return found;}
-inline int ArmorMove(const Context& c,uintptr_t actor){if(ActionCursorBusy(c,actor))return 2;int slot{},piece{};if(!ArmorChoose(c,actor,&slot,&piece))return 5;uint8_t count{};Read(ActionStackAt(c,ActionContainer(actor),slot)+0x22,&count);
- return InvMoveStack(c,actor,0xc,slot,6,piece,count);}
+inline int ArmorMove(const Context& c,uintptr_t actor){if(ActionCursorBusy(c,actor))return 2;int slot{},piece{};if(!ArmorChoose(c,actor,&slot,&piece))return 5;const uint64_t st=ActionStackAt(c,ActionContainer(actor),slot);uint8_t count{};Read(st+0x22,&count);
+ std::string name;ActionName(st,&name);const int r=InvMoveStack(c,actor,0xc,slot,6,piece,count);
+ if(r==0){auto& m=InvMods();std::lock_guard<std::mutex> l(m.guard);m.armorPendingPiece=piece;m.armorPendingName=name;m.armorPendingAt=ActionNs();}
+ return r;}
 inline void InvModulesFrameWork(){auto& m=InvMods();Context c{};bool totem,spoof,armor;int mode;{std::lock_guard<std::mutex> l(m.guard);totem=m.totem;spoof=m.spoof;armor=m.armor;mode=m.armorMode;
   if(totem&&!m.wasTotem){m.totemWait=0;m.totemAt=ActionNs();m.totemArmed=true;}m.wasTotem=totem;if(armor&&!m.wasArmor){m.armorWait=0;m.armorAt=ActionNs();m.armorArmed=true;}m.wasArmor=armor;}
  if(!Local(&c))return;
