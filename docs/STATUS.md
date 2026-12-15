@@ -90,7 +90,7 @@ Done by hand (computer use), not with the bench. Every module was switched off a
 - Auto Armor: swapped pieces back and forth forever with an 800 ms ping (diamond <-> iron chestplate, netherite <->
   iron boots, 30 "armour complete" lines): it chose the next move from a state the server had not confirmed yet. Now
   each move waits until the worn piece shows the item sent, or 2 s (`ArmorSettled` in `native/game_player.hpp`).
-  This fix is newer than the 1214l build: rebuild before checking.
+  Built on 15/12 into dist\Nickel-fix-1215a (48/48, with every fix and DIAG line above): load that one, not 1214l.
 
 **Still broken, temporary DIAG lines in the code to read after a restart on the new build (remove them afterwards):**
 - Auto Mace (DIAGMACE, `game_auto_mace.hpp`), Null Movement (DIAGNULL, `movement/glide_and_vehicles.hpp`),
