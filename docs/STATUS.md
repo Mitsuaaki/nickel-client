@@ -113,11 +113,18 @@ Driven with the `do:` words of `port70-set` and keys sent to the game window (no
   hole and nothing was left to lean on ("Scaffold diag y 149 ... ok 0", one stone placed, the player still fell). It
   now also acts on the ground when the centre of the feet is over the gap, the last moment the cell beside the edge is
   free. Sprint off the hole's edge: 7 stones placed under the player, no fall (off: the player falls).
+- **Right Clicker was broken, fixed** (dist\Nickel-fix-1215k): 9 forced clicks/s gave only 4 to 5 uses/s at any
+  Delay, because its use-delay hook only lowered the game's next use time to now + Delay, and the game calls the hook
+  again before that time. It now sets that time to 0 once per click (what Fast Use does at every call). Snowballs
+  counted by the server (aim arena): Delay 100 held 9-10/s, Delay 100 with Only When Holding off 10/s, Delay 200
+  5/s, Delay 50 15/s (the game's own ceiling is about 16/s); off, holding the button throws once. The blocks arena
+  cannot show the rate (looking at the floor, the second block would go in the player's own cell).
+- Dev drive: a button held with `do:key=1/2` now goes through the forced releases of Auto Clicker / Right Clicker,
+  like a real held button (`native/overlay.cpp`, `SyntheticButtons(buttons | DevButtons())`).
 - Test server (`..\ClientTestServer`, not a git repository): the players-arena NPCs had no name on this PowerNukkitX
   build (the NameTag NBT key is ignored), so Teams could not be tested; `Scenario.human()` now calls `setNameTag`.
 
 **Not conclusive / limited:**
-- Right Clicker: 7 blocks in 3 s vs 3 without, well below the 10/s its 100 ms delay asks for.
 - Crystal Optimizer: re-place 694 ms after the break vs 798 ms without, both above the 600 ms ping; knockback spoils the aim.
 - Throw Aimbot: locks on a pig, but the aim arena counts hits from damage, so snowballs/eggs (0 damage) never count:
   the test plugin should count projectile hits.

@@ -433,7 +433,8 @@ void FilterMouse(void* self,GameInputMouse* state){
   auto& input=nickel::practice::Input();
   if(input.window&&overlay::Playing()&&GetForegroundWindow()==GetAncestor(gameWindow,GA_ROOT))
    state->buttons=input.Sample(state->buttons,GetTickCount64());
-  state->buttons=overlay::SyntheticButtons(state->buttons)|overlay::DevButtons();overlay::DevLook(&raw[0],&raw[1]);if(!overlay::Playing())for(int i=0;i<4;++i)stream.offset[i]=0;}   // a game screen with a cursor reads absolute positions: no offset left from the menu
+  // dev buttons first, so a forced release (Auto Clicker, Right Clicker) also applies to a button the test holds
+  state->buttons=overlay::SyntheticButtons(state->buttons|overlay::DevButtons());overlay::DevLook(&raw[0],&raw[1]);if(!overlay::Playing())for(int i=0;i<4;++i)stream.offset[i]=0;}   // a game screen with a cursor reads absolute positions: no offset left from the menu
  state->positionX=raw[0]-stream.offset[0];state->positionY=raw[1]-stream.offset[1];state->wheelX=raw[2]-stream.offset[2];state->wheelY=raw[3]-stream.offset[3];
 }
 #define NICKEL_INPUT_SLOT(n) \

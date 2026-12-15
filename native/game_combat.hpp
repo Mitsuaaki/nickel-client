@@ -146,9 +146,9 @@ inline void AutoClickerWork(const char* screen){auto& s=AutoClicker();std::lock_
 inline std::atomic<uint64_t> combatUiTick{0};
 inline bool CombatNoInterface(){return overlay::GameplayInputAllowed()&&!menuPause&&GetTickCount64()-combatUiTick.load()>150;}
 struct RightClickerShared{std::mutex guard;bool enabled=false,onlyHolding=true,blocksOnly=true,useWhite=false,useBlack=false;int delayMs=100,startDelay=0,randomization=0;
- std::vector<std::string> white,black;bool clicked=false,init=false;int64_t last=0,start=0;double delay=0,interval=0,holdMs=0;ClickModel model;};
+ std::vector<std::string> white,black;bool clicked=false,init=false;int64_t last=0,start=0,clickedAt=0,grantedAt=0;double delay=0,interval=0,holdMs=0;ClickModel model;};
 inline RightClickerShared& RightClicker(){static auto* s=new RightClickerShared;return *s;}
-inline void RightClickerReset(RightClickerShared& s){s.init=false;s.model=ClickModel{};s.delay=s.interval=s.holdMs=0;s.last=0;s.start=0;}
+inline void RightClickerReset(RightClickerShared& s){s.init=false;s.model=ClickModel{};s.delay=s.interval=s.holdMs=0;s.last=0;s.start=0;s.clickedAt=s.grantedAt=0;}
 inline double RightClickerDelay(const RightClickerShared& s){return s.randomization==0?(double)s.delayMs:s.delay;}
 inline void RightClickerSchedule(RightClickerShared& s,double overshoot){double interval=0,hold=0;const float cps=1000.0f/(float)std::max(1,s.delayMs);
  ClickNext(s.model,s.randomization,cps,cps,&interval,&hold);double comp=0;if(overshoot<s.delay){comp=0.5*interval<overshoot?0.5*interval:std::max(0.0,overshoot);}
@@ -165,9 +165,13 @@ inline void RightClickerWork(){auto& s=RightClicker();std::lock_guard<std::mutex
  if(allowed&&s.useWhite){if(!item)return;allowed=InList(s.white,name);}
  if(allowed&&s.useBlack&&item)allowed=!InList(s.black,name);
  if(!allowed){return;}
- RightClickerSchedule(s,elapsed-cur);s.clicked=true;overlay::ForceButton(1,!s.onlyHolding,ClickDuration(s.holdMs,RightClickerDelay(s),s.onlyHolding));}
-inline void RightClickerUseDelay(uint64_t* next){auto& s=RightClicker();std::lock_guard<std::mutex> lock(s.guard);if(!s.enabled||!s.clicked)return;   // BlockBreakDelayEvent: use delay override
- const int64_t ms=(int64_t)std::lround(RightClickerDelay(s)),now=CombatNs();if(ms*1000000<(int64_t)*next-now)*next=(uint64_t)(now+ms*1000000);}
+ RightClickerSchedule(s,elapsed-cur);s.clicked=true;s.clickedAt=now;overlay::ForceButton(1,!s.onlyHolding,ClickDuration(s.holdMs,RightClickerDelay(s),s.onlyHolding));}
+inline void RightClickerUseDelay(uint64_t* next){auto& s=RightClicker();std::lock_guard<std::mutex> lock(s.guard);if(!s.enabled||!s.clickedAt||s.grantedAt==s.clickedAt)return;   // BlockBreakDelayEvent: use delay override
+ // Once per click, the first call after it sets the use time to 0 (as Fast Use does at every call), so the use the
+ // forced press causes is not held back by the game's own delay; a held button then waits for the next click. Seen in
+ // game on 1.26.70 (15/12): lowering it towards now + Delay or last click + Delay left 4 to 5 snowballs/s at any Delay,
+ // and 0 for 30 ms after each click let up to two uses through per click.
+ s.grantedAt=s.clickedAt;*next=0;}
 // ---- Click Assist (GameUpdate, priority 2): on each new left press, with probability Chance (integer roll 0..99),
 // adds Extra Clicks, each a forced one-pass release, spaced by a delay drawn from the Delay range.
 // With Blocks off, no assist while the crosshair is on a block.
