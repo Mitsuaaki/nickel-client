@@ -189,11 +189,19 @@ Visuals, Utility and HUD (15/12 evening, dist\Nickel-fix-1215k to -1215s, every 
 - Not conclusive: Air Place sends a correct placement (cell, neighbour and face checked in a DIAG) but PowerNukkitX
   refuses any placement whose clicked block is air, so nothing is placed there; check it on another server. Ping reads
   0 ms through the whole chain (step 9): the test server's simulated ping delays game packets, not the RakNet round
-  trip, which is ~0 on localhost. Motion Blur: `do:look` jumps in one frame, no turn to blur.
-- Not run: No Camera Bob, Waypoints (only the Death Pos one seen), Notifications, Optimizations, Click GUI, Raw Input
-  Buffer, Nickel Users (needs two sessions), Seed Ore Esp (needs a seed), Player Locator (needs BDS), Subtitles,
-  Spotify, Discord, Stream Hide, Pack Switcher (low priority). Spoofer and Edition Faker are local simulations only
-  (no real bypass), as required.
+  trip, which is ~0 on localhost.
+- Second pass (dist\Nickel-fix-1215s, keys and clicks in the menu through the screen tool): Waypoints (beam, label,
+  arrow to an off-screen one), Optimizations at 4 blocks (dropped items and mobs past it gone, armour stand kept), No
+  Camera Bob (a slit-scan of one column while walking: the wall lines wave without it, stay straight with it), Click GUI
+  (Right Shift), a module keybind set in the menu (J toggles Keystrokes), Notifications ("Keystrokes Disabled /
+  Enabled"), Motion Blur (a turn fed by `do:look` every 15 ms: smeared, doubled glass bars with it, sharp without),
+  Quick Totem (Equip Key G in the open inventory, pressed twice: one request, the server reports the totem in the
+  offhand; 3 runs out of 4. The first run showed it in the client's inventory only and the server kept the offhand
+  empty; not reproduced since, maybe a race with the test's own inventory refill).
+- Not testable here: Raw Input Buffer reads raw mouse messages, and the screen tool refuses clicks in the game (it
+  re-centres the pointer) while `do:key=1` goes through GameInput. Also Nickel Users (needs two sessions), Seed Ore
+  Esp (needs a seed), Player Locator (needs BDS), Subtitles, Spotify, Discord, Stream Hide, Pack Switcher (low
+  priority). Spoofer and Edition Faker are local simulations only (no real bypass), as required.
 
 **Owner's state to restore:** Auto Lava was ON in the owner's config; it is a one-shot module (places one lava
 bucket and turns off), left OFF to avoid lava beside the NPCs: switch it back on by hand. Auto Mace settings were
@@ -207,7 +215,7 @@ as it fixes the arena that stops loading (blank world). Clicks do not reach vani
 
 | Module | State and next step |
 | --- | --- |
-| Quick Totem | Probably works: the earlier "failure" came from the test, whose keys did not reach Nickel (it reads window key messages; the bench's keys go through GameInput). Check by hand: open the inventory, press the Equip Key (set one first). |
+| Quick Totem | Works (15/12, 3 runs out of 4): Equip Key in the open inventory puts one totem in the offhand, confirmed by the server. One unexplained run where only the client showed it. |
 | Spammer | Works on the test server (no signed chat). Messages are not sent on servers that sign chat. Needs the game's own chat send (the function the chat screen calls, 0x15ea060 on 1.26.70.3, to confirm in a disassembler), not the crafted TextPacket of `SendChat` (`native/game_packets.hpp`). |
 | Fast Bow | Local only: servers compute arrow power themselves. Its description says so. |
 | Criticals Packet mode | No critical on PowerNukkitX (server-side check). Jump mode works. |
