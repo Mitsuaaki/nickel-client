@@ -148,14 +148,14 @@ inline int ReadMobs(Mob* out,int capacity,float range){
 
 // ---- Health of nearby entities (Damage Indicators): damage is detected from the health difference between two frames.
 // Read-only: runtime id, health (attribute 6) + absorption (0xd), centre (RenderPosition), top of the box.
-struct Vital{uint64_t id;float x,top,z,health;bool player;};
+struct Vital{uint64_t id;float x,top,z,health,maximum;bool player;};
 inline int ReadVitals(Vital* out,int capacity,float range){
  Context context{};uintptr_t owners{},positions{},mine{};float origin[3];if(!Local(&context)||!Storage(context.registry,Fnv("ActorOwnerComponent"),&owners)||!Storage(context.registry,Fnv("RenderPositionComponent"),&positions)||!InStorage(positions,context.entity,12,&mine)||!Floats(mine,origin,3))return 0;
  uint64_t begin{},end{};if(!Read(owners+0x20,&begin)||!Read(owners+0x28,&end)||end<begin||(end-begin)%4||(end-begin)>4*65536)return 0;int count=0;
  for(uint64_t at=begin;at<end&&count<capacity;at+=4){uint32_t entity{};uintptr_t element{},slot{};uint64_t actor{},box{};float position[3],health{},maximum{},extra{},unused{},drop{},b[6];if(!Read(at,&entity))return count;if(entity>=0xfffc0000u||entity==context.entity)continue;
   if(!InStorage(positions,entity,12,&element)||!Floats(element,position,3)||std::fabs(position[0]-origin[0])>range||std::fabs(position[1]-origin[1])>range||std::fabs(position[2]-origin[2])>range)continue;
   if(!Attribute(context.registry,entity,V70(6,7),&health,&maximum)||!(maximum>0))continue;if(Attribute(context.registry,entity,V70(0xd,0xe),&extra,&unused)&&extra>0)health+=extra;
-  Vital vital{};if(!Element(context.registry,entity,"RuntimeIDComponent",8,&element)||!Read(element,&vital.id))continue;vital.x=position[0];vital.z=position[2];vital.top=position[1]+.25f;vital.health=health;vital.player=Has(context.registry,entity,"PlayerComponent");
+  Vital vital{};if(!Element(context.registry,entity,"RuntimeIDComponent",8,&element)||!Read(element,&vital.id))continue;vital.x=position[0];vital.z=position[2];vital.top=position[1]+.25f;vital.health=health;vital.maximum=maximum;vital.player=Has(context.registry,entity,"PlayerComponent");
   if(InStorage(owners,entity,8,&slot)&&Read(slot,&actor)&&actor&&Read(actor+F_ACTOR(0x248),&box)&&box&&Floats(box,b,6)&&Element(context.registry,entity,"OffsetsComponent",0x44,&element)&&Floats(element,&drop,1))vital.top=position[1]-drop+(b[4]-b[1]);
   out[count++]=vital;}
  return count;

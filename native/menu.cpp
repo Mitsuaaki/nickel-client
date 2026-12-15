@@ -1791,6 +1791,10 @@ void DrawHud(ImTextureID logo){
    {struct Number{float x,y,z;char text[12];double born;bool heal;};static std::vector<Number> numbers;static std::unordered_map<uint64_t,float> before;static double nextRead=0;
     if(!damage||!damage->enabled||!live){numbers.clear();before.clear();}
     else{const float keep=num(*damage,"duration",1);if(now>=nextRead){nextRead=now+.05;static game::Vital vitals[128];const int count=game::ReadVitals(vitals,128,48);std::unordered_map<uint64_t,float> seen;const bool playersOnly=Flag(*damage,"players_only",false),healing=Flag(*damage,"show_healing",false);
+      // Health Mode as in Target HUD: servers do not send other players' health, so Auto / Predicted use the prediction
+      // (attack and ActorEvent hooks; Target HUD installs them too).
+      static bool predicting=false;if(!predicting){predicting=true;game::InstallPrediction();game::InstallEvents(WriteLog);}game::PredictCleanup(true);int mode=0;if(auto st=Find(*damage,"health_mode")){const auto at=std::find(st->options.begin(),st->options.end(),st->text);mode=at==st->options.end()?0:(int)(at-st->options.begin());}
+      for(int i=0;i<count;++i)vitals[i].health=game::PredictedHealth(vitals[i].id,vitals[i].health,vitals[i].maximum,mode);
       for(int i=0;i<count;++i){const auto& vital=vitals[i];if(playersOnly&&!vital.player)continue;seen[vital.id]=vital.health;auto found=before.find(vital.id);if(found==before.end())continue;const float delta=vital.health-found->second;
        if(std::fabs(delta)>=.05f&&(delta<0||healing)&&numbers.size()<128){Number number{};number.x=vital.x+(rand()/(float)RAND_MAX*.7f-.35f);number.z=vital.z+(rand()/(float)RAND_MAX*.7f-.35f);number.y=vital.top+.25f;const float value=std::round(std::fabs(delta)*10)/10;snprintf(number.text,sizeof(number.text),value!=std::floor(value)?"%.1f":"%.0f",value);number.born=now;number.heal=delta>0;numbers.push_back(number);}}
       before.swap(seen);}

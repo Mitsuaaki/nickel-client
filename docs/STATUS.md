@@ -141,6 +141,12 @@ Driven with the `do:` words of `port70-set` and keys sent to the game window (no
   With it, Hurt Color checked: the hurt flash takes the chosen colour (blue #0040ffcc on the player's body in third
   person; off: the vanilla red).
 
+- **Damage Indicators showed nothing on players, fixed** (dist\Nickel-fix-1215p): it ignored its Health Mode setting
+  and read only the health the server sends, which servers do not send for other players, so their health never
+  changed. It now goes through `PredictedHealth` like Target HUD (Auto / Server / Predicted) and installs the attack
+  and ActorEvent hooks itself (they were only installed by Target HUD and the other hit HUDs). Three hits on
+  Green_Still: "8", "8", "4" above him; off: nothing.
+
 **Not conclusive / limited:**
 - Anti Crystal: PNX keeps the player on the floor, no effect expected there. Fast Eat: server keeps its own eating
   time (1545 ms vs ~1600). Criticals Packet mode: no crit on PNX (known).
