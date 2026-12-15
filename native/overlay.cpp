@@ -422,19 +422,24 @@ thread_local int inputDepth=0;
 // counters differ by a constant; forcing them to a single frozen value shifted one of them (Y position and wheel).
 // Each stream therefore keeps its own frozen value and offset. The key is the reading's device
 // (IGameInputReading::GetDevice, index 5 in v1 to v4); the object is only used as a key and released immediately.
-struct InputStream{bool frozen=false;int64_t offset[4]{},held[4]{};};
+struct InputStream{bool frozen=false,seen=false;int64_t offset[4]{},held[4]{},last[2]{};double carry[2]{};};   // last / carry: Sticky Aim scale
 std::map<void*,InputStream> inputStreams;
 void FilterMouse(void* self,GameInputMouse* state){
  void* device=nullptr;((void(STDMETHODCALLTYPE*)(void*,void**))(*(void***)self)[5])(self,&device);if(device)((IUnknown*)device)->Release();
  std::lock_guard<std::mutex> lock(inputMutex);const bool known=inputStreams.count(device)!=0;auto& stream=inputStreams[device];
  if(!known&&inputStreams.size()<=6)Log(("GameInput: mouse stream "+std::to_string(inputStreams.size())+(device?" (device)":" (no device)")).c_str());
  int64_t raw[4]={state->positionX,state->positionY,state->wheelX,state->wheelY};
- if(overlay::MenuIsOpen()){if(!stream.frozen){stream.frozen=true;for(int i=0;i<4;++i)stream.held[i]=raw[i]-stream.offset[i];}for(int i=0;i<4;++i)stream.offset[i]=raw[i]-stream.held[i];state->buttons=0;}else{stream.frozen=false;
+ if(overlay::MenuIsOpen()){stream.seen=false;if(!stream.frozen){stream.frozen=true;for(int i=0;i<4;++i)stream.held[i]=raw[i]-stream.offset[i];}for(int i=0;i<4;++i)stream.offset[i]=raw[i]-stream.held[i];state->buttons=0;}else{stream.frozen=false;
   auto& input=nickel::practice::Input();
   if(input.window&&overlay::Playing()&&GetForegroundWindow()==GetAncestor(gameWindow,GA_ROOT))
    state->buttons=input.Sample(state->buttons,GetTickCount64());
   // dev buttons first, so a forced release (Auto Clicker, Right Clicker) also applies to a button the test holds
-  state->buttons=overlay::SyntheticButtons(state->buttons|overlay::DevButtons());overlay::DevLook(&raw[0],&raw[1]);if(!overlay::Playing())for(int i=0;i<4;++i)stream.offset[i]=0;}   // a game screen with a cursor reads absolute positions: no offset left from the menu
+  state->buttons=overlay::SyntheticButtons(state->buttons|overlay::DevButtons());overlay::DevLook(&raw[0],&raw[1]);
+  // Sticky Aim: the part (1 - scale) of each new movement goes into the offset, so the game sees the rest only
+  const float scale=overlay::LookScale();
+  for(int i=0;i<2;++i){if(stream.seen&&scale<1.0f){stream.carry[i]+=(double)(raw[i]-stream.last[i])*(1.0-scale);const int64_t whole=(int64_t)stream.carry[i];stream.offset[i]+=whole;stream.carry[i]-=(double)whole;}else stream.carry[i]=0;stream.last[i]=raw[i];}
+  stream.seen=true;
+  if(!overlay::Playing())for(int i=0;i<4;++i)stream.offset[i]=0;}   // a game screen with a cursor reads absolute positions: no offset left from the menu
  state->positionX=raw[0]-stream.offset[0];state->positionY=raw[1]-stream.offset[1];state->wheelX=raw[2]-stream.offset[2];state->wheelY=raw[3]-stream.offset[3];
 }
 #define NICKEL_INPUT_SLOT(n) \

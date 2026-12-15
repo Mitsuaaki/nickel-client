@@ -591,7 +591,7 @@ static void SyncAntiCrystal() {
 }
 
 static void SyncStickyAim() {
-    // Sticky Aim (game_sticky_aim.hpp): GameUpdate lowers the sensitivity while the crosshair is on an entity
+    // Sticky Aim (game_sticky_aim.hpp): GameUpdate slows the camera while the crosshair is on an entity
     {
         static Module* sa = ModuleById("sticky_aim");
         auto& s = game::StickyAim();

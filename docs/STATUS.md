@@ -121,6 +121,11 @@ Driven with the `do:` words of `port70-set` and keys sent to the game window (no
   cannot show the rate (looking at the floor, the second block would go in the player's own cell).
 - Dev drive: a button held with `do:key=1/2` now goes through the forced releases of Auto Clicker / Right Clicker,
   like a real held button (`native/overlay.cpp`, `SyntheticButtons(buttons | DevButtons())`).
+- **Sticky Aim was broken, replaced** (dist\Nickel-fix-1215h): it lowered the value of option #0x18d (the layer
+  Aim Assist reads), and that value does not act as a sensitivity: the same `do:look` sweep turned the camera the
+  other way at 0.168, and three times further at 0.393. It now scales the mouse movement itself in Nickel's GameInput
+  filter (`native/overlay.cpp` `FilterMouse`, `overlay::SetLookScale`): 3 blocks from Green_Still, 20 steps of 2 deg
+  give 160 -> 199 deg off, 160 -> 180 deg on (Reduction 70), then exactly 0.6 deg per step while on him.
 - Test server (`..\ClientTestServer`, not a git repository): the players-arena NPCs had no name on this PowerNukkitX
   build (the NameTag NBT key is ignored), so Teams could not be tested; `Scenario.human()` now calls `setNameTag`.
 

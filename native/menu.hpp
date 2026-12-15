@@ -37,6 +37,9 @@ void ClearButton(int button);
 unsigned SyntheticButtons(unsigned buttons);
 void RecordClick(int button);   // counted by the CPS HUD
 int TakeSyntheticClicks(int button);
+// Sticky Aim: scale of each new camera movement (1 = unchanged), applied by the GetMouseState hook (overlay.cpp).
+void SetLookScale(float scale);
+float LookScale();
 // Dev input of the test copies (NICKEL_DEV_MODULES=1, driven by ClientTestServer\tools\autotest.py through "port70-set"):
 // keys, clicks and view turns that reach the game through its GameInput readings, and a focus that lets the game run its
 // in-world features while its window is in the background. Never active in a normal session.
