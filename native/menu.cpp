@@ -1193,8 +1193,9 @@ void DrawHud(ImTextureID logo){
   auto bound=keycodes.find("player_list");const bool held=bound==keycodes.end()||((AsyncKey(bound->second)&0x8000)!=0&&(opened||KeysAllowed()));
   static game::PlayerNames names{};static int state=-1,logged=-99;static double next=0;
   if(held&&ImGui::GetTime()>=next){next=ImGui::GetTime()+.5;uint64_t rva=0;state=game::ReadPlayerNames(&names,&rva);if(state!=logged&&WriteLog){logged=state;char line[140]{};snprintf(line,sizeof(line),"Player List: result %d, getter RVA 0x%llx, %d entries, %d names",state,(unsigned long long)rva,names.total,names.count);WriteLog(line);}}
+  // Names without colour codes: servers and NPC plugins colour the listed names (§9Blue_1 was drawn as text).
   std::vector<std::string> cells;int total=0;
-  if(held&&state==1){total=names.total;const int kept=names.total>50?std::min(names.count,49):names.count;for(int i=0;i<kept;++i)cells.push_back(names.names[i]);if(names.total>50)cells.push_back("+"+std::to_string(names.total-kept)+" more");}
+  if(held&&state==1){total=names.total;const int kept=names.total>50?std::min(names.count,49):names.count;for(int i=0;i<kept;++i){std::string cell;for(const char* r=names.names[i];*r;){if((unsigned char)r[0]==0xc2&&(unsigned char)r[1]==0xa7){r+=2;if(*r)++r;continue;}cell+=*r++;}cells.push_back(cell);}if(names.total>50)cells.push_back("+"+std::to_string(names.total-kept)+" more");}
   else if(hudEditing){cells={"Steve","Alex"};total=2;}
   if(!cells.empty()){
    auto& place=Place("player_list",10,stack);const float k=place.scale;const bool header=Flag(*playerList,"show_header",true),shadow=Flag(*playerList,"text_shadow",true);const std::string title="Players ("+std::to_string(total)+")";

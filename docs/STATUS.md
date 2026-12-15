@@ -133,6 +133,10 @@ Driven with the `do:` words of `port70-set` and keys sent to the game window (no
   ("§aGreen_Still") when the server or an NPC plugin colours the name. `FillTarget` (`native/game_events.hpp`) now
   removes them; the HUD shows "Green_Still", distance 2.5 and the health ring.
 
+- **Player List showed colour codes, fixed** (dist\Nickel-fix-1215n): the listed names kept their codes ("§9Blue_1",
+  "§7Behind_Wall"). The list (`native/menu.cpp`) now draws them without; the other users of the player list (Nickel
+  Users, Player Locator) are unchanged.
+
 **Not conclusive / limited:**
 - Anti Crystal: PNX keeps the player on the floor, no effect expected there. Fast Eat: server keeps its own eating
   time (1545 ms vs ~1600). Criticals Packet mode: no crit on PNX (known).
