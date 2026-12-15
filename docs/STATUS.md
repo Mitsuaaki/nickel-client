@@ -159,6 +159,15 @@ Driven with the `do:` words of `port70-set` and keys sent to the game window (no
   anchor; after, the sword stays held and the anchor is still charged (glowstone used) and detonated. Without a switch
   it still returns to the anchor (Ghost Use on and off). Wind Charge still throws (3.71 high).
 
+- **Trajectories learns add-on throwables** (request: a custom item that swaps places with a mob, thrown like a snowball
+  but with its own flight). Learn Custom Items (on by default): the first throw of an item Trajectories does not know is
+  followed; the launch velocity the server sends with the projectile gives speed and angle, and gravity, drag and update
+  order are fitted to the positions received. Saved per item in `%APPDATA%\Nickel\projectiles.ini`, refined over 4
+  throws, then the path and impact box are drawn. Checked with items it did not know (anchor arena): experience bottle
+  learned in one throw (speed 1.0 as sent, fit within 0.04 block), and the preview box sits where the bottle breaks.
+  A flight that does not fit (wind charge, 0.78 block) is not kept, so nothing wrong is drawn. Not tried with a real
+  add-on item: there is none on the test server.
+
 **Not conclusive / limited:**
 - Anti Crystal: PNX keeps the player on the floor, no effect expected there. Fast Eat: server keeps its own eating
   time (1545 ms vs ~1600). Criticals Packet mode: no crit on PNX (known).

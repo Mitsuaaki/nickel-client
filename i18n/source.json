@@ -770,6 +770,8 @@
   "Highlight where the projectile lands",
   "Other Players",
   "Also show paths for other players' bows and throwables",
+  "Learn Custom Items",
+  "Measures the flight of add-on items the first time you throw them, then previews them",
   "Detach the render camera and fly freely",
   "Horizontal fly speed",
   "Vertical fly speed",
@@ -2436,7 +2438,7 @@
  ],
  "launcher": [
   "NICKEL_TARGET_PID",
-  "D4DDE2EF1305543DEF081FEF32E542F12C56C59FFF84E03180AB6967CB1A2618",
+  "040DEA458863ECB90481E47E8E2652BB5E184B3D0597C1ED9C13F8018B1820F4",
   "In the launcher",
   "Discord presence",
   "Website",

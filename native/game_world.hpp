@@ -14,7 +14,8 @@ struct WorldQuad{float p[4][3],color[4];bool depth;};   // coloured quad (Jump C
 struct WorldFrame{std::vector<WorldLine> lines;std::vector<WorldBox> boxes;std::vector<WorldQuad> quads;uint64_t tick=0;uintptr_t actor=0;uint32_t worldSerial=0;int dimension=-1;};
 // Trajectories: local player, then other players with Other Players
 inline void TrajectoryWork(const Context& context,const float* camera,std::vector<WorldLine>* out){
- auto& shared=Trajectory();float color[4],thickness;bool impact,others;AcquireSRWLockShared(&shared.lock);memcpy(color,shared.color,16);thickness=shared.thickness;impact=shared.impact;others=shared.others;ReleaseSRWLockShared(&shared.lock);
+ auto& shared=Trajectory();float color[4],thickness;bool impact,others,learn;AcquireSRWLockShared(&shared.lock);memcpy(color,shared.color,16);thickness=shared.thickness;impact=shared.impact;others=shared.others;learn=shared.learn;ReleaseSRWLockShared(&shared.lock);
+ if(learn)TrajectoryLearnFrame(context);
  // client+0xe8 (1.26.70: +0xf0) lies inside the first 0x40-byte callback member of the ClientInstance (+0xb8, 1.26.70 +0xc0):
  // it reads 0 in a 1.26.70 world, so alpha stays 1. The game's own partial tick is *(*(*(client+0x1d0)+0xe8)+8) (vtable +0xd0).
  float alpha=1;{uint64_t timer{};float value{};if(context.client&&Read(context.client+F_CLIENT(0xe8),&timer)&&timer&&Read(timer+8,&value)&&std::isfinite(value))alpha=std::clamp(value,0.f,1.f);}
