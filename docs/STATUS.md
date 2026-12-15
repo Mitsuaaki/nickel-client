@@ -109,11 +109,14 @@ Driven with the `do:` words of `port70-set` and keys sent to the game window (no
   themselves (they did nothing until a module using actions had been switched on); `do:key=VK:ms` also posts
   WM_KEYDOWN / WM_KEYUP to the game window, so movement keys reach the game (the game reads the keyboard from window
   messages, GameInput keys did not move the player). In `port70-set`, write `~` for a space in a value.
+- **Clutch was broken, fixed** (dist\Nickel-fix-1215f): it only acted in the air, when the feet were already inside the
+  hole and nothing was left to lean on ("Scaffold diag y 149 ... ok 0", one stone placed, the player still fell). It
+  now also acts on the ground when the centre of the feet is over the gap, the last moment the cell beside the edge is
+  free. Sprint off the hole's edge: 7 stones placed under the player, no fall (off: the player falls).
 - Test server (`..\ClientTestServer`, not a git repository): the players-arena NPCs had no name on this PowerNukkitX
   build (the NameTag NBT key is ignored), so Teams could not be tested; `Scenario.human()` now calls `setNameTag`.
 
 **Not conclusive / limited:**
-- Clutch: places one stone during the fall, but the player still falls ("Scaffold diag y 149 ... ok 0").
 - Right Clicker: 7 blocks in 3 s vs 3 without, well below the 10/s its 100 ms delay asks for.
 - Crystal Optimizer: re-place 694 ms after the break vs 798 ms without, both above the 600 ms ping; knockback spoils the aim.
 - Throw Aimbot: locks on a pig, but the aim arena counts hits from damage, so snowballs/eggs (0 damage) never count:
