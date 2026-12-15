@@ -31,6 +31,10 @@ static void SyncPlayerTick(const FrameOptions& frame, HookRequests& hooks) {
                 if (auto v = Find(*bow, "speed")) {
                     s.bowSpeed = std::clamp(int(v->number), 2, 10);
                 }
+                s.bowRapid = Flag(*bow, "rapid_fire", false);
+                if (auto v = Find(*bow, "release_after")) {
+                    s.bowRelease = std::clamp((float)v->number, 150.f, 1000.f);
+                }
                 tick = true;
             }
             s.fastEat = ModuleEnabled(fe);

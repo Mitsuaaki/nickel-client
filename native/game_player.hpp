@@ -37,7 +37,7 @@
 namespace game {
 enum{kRotAntiAfk=10};
 struct PlayerProfile{std::string name;std::vector<std::string> items,blocks;float speed=8;};
-struct PlayerShared{int bowSpeed=0;std::mutex guard;bool fastUse=false,respawn=false,fastEat=false,afk=false,noRotation=false,debuff=false,tool=false;
+struct PlayerShared{int bowSpeed=0;bool bowRapid=false;float bowRelease=200;int64_t bowStart=0;std::mutex guard;bool fastUse=false,respawn=false,fastEat=false,afk=false,noRotation=false,debuff=false,tool=false;
  float respawnDelay=.5f;int eatSpeed=4;float afkDelay=20;bool afkJump=true,afkSwing=true,afkRotate=false;std::set<int> effects;float toolMin=0;bool toolBack=true;std::vector<PlayerProfile> profiles;
  bool deathSeen=false,sent=false;int64_t deathAt=0,sentAt=0;int64_t afkAt=0;bool afkSense=false;int toolPrevious=-1;bool toolChosen=false;bool wasTool=false,wasAfk=false,wasRespawn=false;};
 inline PlayerShared& Players(){static auto* s=new PlayerShared;return *s;}
@@ -110,10 +110,17 @@ inline void PlayerTickWork(){auto& s=Players();std::lock_guard<std::mutex> l(s.g
     if(p.object){*(uint64_t*)(p.object+0x30)=0;*(int32_t*)(p.object+0x38)=0;*(uint8_t*)(p.object+0x3c)=2;*(uint64_t*)(p.object+0x40)=id;SendPacket(c,p.object);s.sent=true;s.sentAt=ActionNs();}ReleasePacket(p);}}}
  if(!have)return;
  // Limit the extra local draw to the first twenty ticks of the same bow.
+ // Rapid Fire: once the bow has been drawn for Release After (real time, as the server counts it), the use button is
+ // released for 60 ms (synthetic, menu.cpp ForceButton); the button still held draws the next arrow.
+ if(s.bowSpeed<=1||menuPause)s.bowStart=0;
  if(s.bowSpeed>1&&!menuPause){
   const auto held=ActionHeld(c,c.actor);uintptr_t comp{};uint64_t ref{},item{};int left{};
-  if(ActionNameIs(held,"bow")&&Element(c.registry,c.entity,"ItemInUseComponent",0x10,&comp)
-     &&Read(comp,&ref)&&ref&&Read(ref,&item)&&item&&item==ActionItem(held)&&Read(comp+8,&left)){
+  const bool drawing=ActionNameIs(held,"bow")&&Element(c.registry,c.entity,"ItemInUseComponent",0x10,&comp)
+     &&Read(comp,&ref)&&ref&&Read(ref,&item)&&item&&item==ActionItem(held)&&Read(comp+8,&left);
+  if(!drawing||!s.bowRapid)s.bowStart=0;
+  else if(!s.bowStart)s.bowStart=ActionNs();
+  else if(ActionMs(s.bowStart)>=s.bowRelease){overlay::ForceButton(1,false,60000000LL);s.bowStart=0;}
+  if(drawing){
    const auto get=Virtual(c,c.actor,VT_ACTOR(0x498));
    if(get){const int duration=reinterpret_cast<int(*)(uint64_t)>(get)(c.actor);
     const int drawn=duration>36000?72000-duration:duration;   // counts down from 72000, as BowLaunchSpeed

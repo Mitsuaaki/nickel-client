@@ -225,7 +225,7 @@ as it fixes the arena that stops loading (blank world). Clicks do not reach vani
 | --- | --- |
 | Quick Totem | Works (15/12, 3 runs out of 4): Equip Key in the open inventory puts one totem in the offhand, confirmed by the server. One unexplained run where only the client showed it. |
 | Spammer | Works on the test server (no signed chat). Messages are not sent on servers that sign chat. Needs the game's own chat send (the function the chat screen calls, 0x15ea060 on 1.26.70.3, to confirm in a disassembler), not the crafted TextPacket of `SendChat` (`native/game_packets.hpp`). |
-| Fast Bow | Local only: servers compute arrow power themselves. Its description says so. |
+| Fast Bow | Draw Speed is local only: servers compute arrow power themselves. Rapid Fire (Discord request): while the use button is held, the bow is released after Release After (200 ms by default, real time as the server counts it) and draws again. Anchor arena, 3 s held: 8 arrows shot (20 -> 12), all in the target; off: one arrow on release. |
 | Criticals Packet mode | No critical on PowerNukkitX (server-side check). Jump mode works. |
 | Pack Switcher | Low priority (owner's call): only the global pack list is switched, not server/world pack stacks. |
 | Step and most of the 196 modules | Not run through the bench yet: that full run is the next step (about 2 hours). |

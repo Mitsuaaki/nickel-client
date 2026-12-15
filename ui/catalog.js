@@ -1058,7 +1058,7 @@ window.NICKEL_CATALOG = {
   {
    "id": "fast_bow",
    "name": "Fast Bow",
-   "description": "Speeds up the local bow draw; arrow power on servers stays the same",
+   "description": "Speeds up the local bow draw, or keeps shooting while you hold the bow",
    "category": "Combat",
    "settings": [
     {
@@ -1076,6 +1076,38 @@ window.NICKEL_CATALOG = {
      "dependsOn": -1,
      "dependsEqual": true,
      "dependsValue": 0
+    },
+    {
+     "id": "rapid_fire",
+     "name": "Rapid Fire",
+     "description": "Keep shooting arrows while the use button is held",
+     "kind": "bool",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 1,
+     "number": 0,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    },
+    {
+     "id": "release_after",
+     "name": "Release After",
+     "description": "Draw time of each arrow. Longer shots fly further",
+     "kind": "number",
+     "minimum": 150,
+     "maximum": 1000,
+     "step": 50,
+     "number": 200,
+     "text": "",
+     "options": [],
+     "unit": " ms",
+     "dependsOn": 1,
+     "dependsEqual": true,
+     "dependsValue": 1
     }
    ]
   },
