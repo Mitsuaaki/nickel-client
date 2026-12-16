@@ -9,7 +9,7 @@ Nickel's change history comes from its commits and, once published, its releases
 Write a short imperative commit or PR title describing the resulting behavior; release notes are written from that
 record. Do not add a handwritten entry here for each change.
 
-## 2.7.0
+## 2.7.0-beta
 
 ### Added
 
