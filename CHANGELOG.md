@@ -9,6 +9,45 @@ Nickel's change history comes from its commits and, once published, its releases
 Write a short imperative commit or PR title describing the resulting behavior; release notes are written from that
 record. Do not add a handwritten entry here for each change.
 
+## 2.7.0
+
+### Added
+
+- Auto Eat (Player): eats food from your hotbar when you are hungry or hurt (golden apples first when hurt), waits
+  while you fight or mine, then gives your slot back.
+- Auto Block (Utility): right-click a block with an empty hand, a sword or a pickaxe to place a block from your hotbar.
+- Inventory HUD (HUD): your inventory on the screen, in rows of hotbar slots with counts and durability bars.
+- Player Locator (Visuals): far players where the server places them on the locator bar, with name, distance and
+  off-screen arrows.
+- Quick Totem (Player): one key equips a totem from your inventory, without replacing a totem you already hold.
+- Fast Bow: Rapid Fire keeps shooting arrows while you hold the use button; Release After sets how long each arrow is
+  drawn.
+- Trajectories: Learn Custom Items. The first time you throw an add-on item, Nickel measures its real flight (speed,
+  angle, gravity, drag), then shows where it will land before you throw it.
+- Auto Anchor: Safe Anchor places a glowstone block between you and the anchor before it explodes.
+- Auto Lava, Raw Input Buffer, Seed Ore ESP (ores seen in loaded chunks) and Nickel Users (opt-in).
+- Click a slider's value to type it.
+
+### Fixed
+
+- Nickel works on any copy of Minecraft 1.26.70, including LeviLauncher: modules and the menu (Right Shift) no longer
+  stay off on these copies.
+- Dot commands (.goto, .mine, .schem, scripts) were sent as chat on 1.26.70.
+- Auto Anchor no longer sends you back to the anchor when you pick another slot (your totem) while it works.
+- Auto Mace hits once per fall instead of again after every cooldown.
+- Anti AFK acts only when you are really idle (it made you jump and punch every few seconds).
+- Auto Totem fills the offhand reliably; Full Bright, Chest Stealer and Auto Armor (with ping) work again.
+- Insta Break no longer leaves ghost blocks; Speed keeps your sprint.
+- Sticky Aim slows the camera on targets; Right Clicker follows its Delay; Clutch places the block on the edge.
+- Target HUD, Player List, Totem Pop Counter and Teams read names without colour codes.
+- Module settings stay active when you change world or server.
+
+### Changes
+
+- Disabler, Spoofer and Edition Faker no longer change what servers see: they only pause Blink / Fake Lag or preview
+  on this PC.
+- Fast Bow: Draw Speed is local; servers count the bow charge themselves.
+
 ## 2.6.2-beta
 
 ### Fixed
