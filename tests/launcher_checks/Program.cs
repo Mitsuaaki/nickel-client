@@ -134,7 +134,7 @@ Check("update swap: an .old that is still running is renamed aside, the swap goe
 });
 
 // ---- validated game builds
-Check("game builds: SupportedVersions is \"1.26.60 - 1.26.70\"", () => GameBuilds.SupportedVersions == "1.26.60 - 1.26.70");
+Check("game builds: SupportedVersions is \"1.26.60 - 1.26.71\"", () => GameBuilds.SupportedVersions == "1.26.60 - 1.26.71");
 Check("game builds: 1.26.60 and later versions are adapted in game, older ones refused", () =>
  GameBuilds.Adaptable(1, 26, 60) && GameBuilds.Adaptable(1, 26, 64) && GameBuilds.Adaptable(1, 26, 80) && GameBuilds.Adaptable(1, 27, 0) &&
  !GameBuilds.Adaptable(1, 26, 59) && !GameBuilds.Adaptable(1, 25, 90) && !GameBuilds.Adaptable(2, 0, 0));
