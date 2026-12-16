@@ -1,7 +1,7 @@
 # Repository agent instructions
 
 Nickel is a Minecraft: Bedrock Edition client for Windows: a C++ overlay (`native/`) loaded into the official game,
-and a WPF launcher (`desktop/`). It targets one game version at a time (currently **1.26.70.3**). These rules apply to
+and a WPF launcher (`desktop/`). It targets one game version at a time (currently **1.26.70.3** and its hotfix **1.26.71.1**). These rules apply to
 human contributors and to coding agents alike.
 
 **Start with [docs/STATUS.md](docs/STATUS.md)**: what works, what is broken, the rules that keep the client working,

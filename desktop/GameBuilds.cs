@@ -86,9 +86,23 @@ public static class GameBuilds
    new(".pdata", 0x13cad000, 0xc0e760, "fd4b02a2cac22a7e04f4ee9ba6df26d3004338e65da891393ab11a872815890a"),
    new(".reloc", 0x148c6000, 0xff1dc, "75c005279ed617f6240abfaec7744408693e065876787a4c3bdb3c897f4dc681"),
   ]),
+  // The December 2026 hotfix: 1.26.70.3's code with few changes; its ported addresses carried over function by function
+  // (native/generated_build_1_26_71_1.hpp, tools/port_relink.py).
+  new("Minecraft 1.26.71.1", 1, 26, 71, 0x100f0260,
+  [
+   new(0, 0x10cf2dd8, 0x162), new(1, 0x10cf2f3c, 0x6f4), new(3, 0x13cd5000, 0xc0ec40), new(5, 0x148ee000, 0xff3d8),
+   new(9, 0x10803440, 0x28), new(10, 0x10294f00, 0x140), new(11, 0, 0), new(12, 0x10cf58a0, 0x2270), new(13, 0, 0), new(14, 0, 0),
+  ],
+  [
+   new(".text", 0x1000, 0x100f1496, "7e4a8da4c6a8a1b9811ce604a6efb91547178c9203d3b798dddb8dc75ecf42e0"),
+   new(".rdata", 0x100f3000, 0x37f99a8, "355d2fe650398c6c341c3728ffc7a166450bd855ba654beece9a92a554695cae"),
+   new(".data", 0x138ed000, 0x3e75f4, "a406cc265ed3a8781a03f4d68207223785237185d28a5c581aa95a96d4d7b6d4"),
+   new(".pdata", 0x13cd5000, 0xc0ec40, "de205585f5f0010272f30b053ebe82144138b92d072d314ff9fcc26077328021"),
+   new(".reloc", 0x148ee000, 0xff3d8, "088802eb1520aa985563095d549436bba8d77e5855ac2ed42a57d06c67c4ea11"),
+  ]),
  ];
 
- /// <summary>The supported range for display, "1.26.60 - 1.26.70": from the first version Adaptable() to the newest validated one.</summary>
+ /// <summary>The supported range for display, "1.26.60 - 1.26.71": from the first version Adaptable() to the newest validated one.</summary>
  public static string SupportedVersions => "1.26.60 - " + Validated.Select(b => new Version(b.Major, b.Minor, b.Build)).Max();
 
  /// <summary>True for the file name of the game's executable (any folder).</summary>

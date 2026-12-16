@@ -54,6 +54,12 @@ int main(){
  {bool all=true;for(const auto& p:kPoints_1_26_70_3)all=all&&TranslateRva(kGameBuilds[3],p.from)==p.to;check(all,"every ported 1.26.70.3 code address translates exactly");}
  {bool all=true;for(const auto v:kUnported_1_26_70_3)all=all&&(!v||TranslateRva(kGameBuilds[3],v)==0u);check(all,"an address not ported to 1.26.70.3 translates to 0");}
  {bool sorted=true;for(unsigned i=1;i<CountOf(kCode_1_26_70_3);++i)sorted=sorted&&kCode_1_26_70_3[i-1].rva<kCode_1_26_70_3[i].rva;check(sorted,"the 1.26.70.3 code bytes are sorted by address");}
+ // 1.26.71.1: 1.26.70.3's addresses carried over (tools/port_relink.py): the same addresses ported, the same left out.
+ {bool all=CountOf(kPoints_1_26_71_1)==CountOf(kPoints_1_26_70_3)&&CountOf(kData_1_26_71_1)==CountOf(kData_1_26_70_3)&&kGameBuilds[4].layout==1;
+  for(const auto& p:kPoints_1_26_71_1)all=all&&TranslateRva(kGameBuilds[4],p.from)==p.to&&TranslateRva(kGameBuilds[3],p.from)!=0u;
+  for(const auto& p:kData_1_26_71_1)all=all&&TranslateRva(kGameBuilds[4],p.from)==p.to;
+  for(const auto v:kUnported_1_26_71_1)all=all&&(!v||TranslateRva(kGameBuilds[4],v)==0u);check(all,"every 1.26.70.3 address is ported to 1.26.71.1 and translates exactly");}
+ {bool sorted=CountOf(kCode_1_26_71_1)==CountOf(kCode_1_26_70_3);for(unsigned i=1;i<CountOf(kCode_1_26_71_1);++i)sorted=sorted&&kCode_1_26_71_1[i-1].rva<kCode_1_26_71_1[i].rva;check(sorted,"the 1.26.71.1 code bytes are sorted by address");}
  {const int before=currentBuild;currentBuild=0;const bool reference=V70(0x6c0,0x6c8)==0x6c0;currentBuild=3;const bool recompiled=V70(0x6c0,0x6c8)==0x6c8;currentBuild=before;
   check(reference&&recompiled,"V70 gives the reference value, or 1.26.70's in that build");}
  check(TranslateRva(kGameBuilds[1],0xf115f20u)==0xf115f00u&&TranslateRva(kGameBuilds[1],0x128c0f90u)==0x128c0f90u,"moved and unmoved data addresses");

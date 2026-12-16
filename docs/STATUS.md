@@ -11,7 +11,7 @@ checked. Update it in the same commit as the change it describes (a short line, 
    (`native/menu.cpp`, `native/game_inventory.hpp`, `native/runtime/*`, the packet hooks) serves many modules: a fix
    there is checked against every user of it.
 3. **Never guess a game address, offset, vtable slot or packet layout.** Each one belongs to the supported build
-   (Minecraft 1.26.70.3); hooks check the function bytes and refuse to install otherwise. Find a new one with a
+   (Minecraft 1.26.70.3, and 1.26.71.1 which carries the same addresses over); hooks check the function bytes and refuse to install otherwise. Find a new one with a
    disassembler and the existing patterns in `native/game_*.hpp`, not by trying values in game.
 4. **Never craft packets the server must trust** (unsigned chat packet 361, fake inventory transactions, movement the
    server corrects). Use the game's own functions; `docs/architecture/hooks.md` says how.
@@ -39,6 +39,18 @@ python -X utf8 tools\bench.py --modules <ids>                           # does a
 `autotest.py` plays each module's test with the module off then on, with the game window in the background, and writes
 `results\report-<date>.md`: verdicts BROKEN / NO EFFECT SEEN / EFFECT at the top, then what the server measured and
 what the picture showed for each module. Run it on the changed modules before and after a change and compare.
+
+## Minecraft 1.26.71.1 (December 2026 hotfix)
+
+Validated build (`native/generated_build_1_26_71_1.hpp`): 1.26.70.3's code recompiled with few changes. Every address
+ported to 1.26.70.3 sits in a function that is identical in 1.26.71.1 once relative fields are masked, and
+`tools/port_relink.py` carries them over (314 code, 13 data; the same 47 stay unported). A copy that is not exactly that
+build (LeviLauncher or another launcher's changed copy) is adapted from 1.26.70.3's functions, and `game_resolve_checks`
+checks that this gives the profile's addresses. Checked in game on the VM's copy of the Store 1.26.71.1: "code
+verified", Speed, Keystrokes, Trajectories, left / right button holds (block breaking, crossbow loading, snowballs),
+Custom Sky, Chams / Highlight hooks, held item hooks, Armor HUD icons, No Render frame effects; the launcher's
+`--check-game` says "validated" for 1.26.71.1 and 1.26.70.3. Next hotfix: run `port_relink.py` from the newest
+validated build; a function it reports as changed must be ported by hand (tools/port70/PORTING.md).
 
 ## State on 1.26.70 (branch master, 14/12/2026)
 

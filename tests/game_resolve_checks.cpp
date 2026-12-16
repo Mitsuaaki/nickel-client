@@ -140,6 +140,22 @@ int main(){
   else Check(false,"the mapped 1.26.70 copy could not be made writable");
   FreeLibrary((HMODULE)((uintptr_t)image|2));}
  else std::printf("skip 1.26.70.3: build/ingame/mc-1.26.70 is absent\n");
+ // 1.26.71.1 (a hotfix of 1.26.70.3): a copy the profile does not match (a launcher's) is adapted from 1.26.70.3's
+ // functions, and gives exactly the addresses and code bytes of the 1.26.71.1 profile (tools/port_relink.py).
+ if(uint8_t* image=MapImage(root+L"mc-1.26.71/Minecraft.Windows.exe")){
+  const GameBuildProfile& base=*AdaptFrom(v70).base;AdaptedBuild a=Timed(image,"1.26.71.1 from 1.26.70.3's functions",kSignatures70);
+  std::vector<CodeBytes> code;const bool found=a.error.empty();if(found)OntoBuild(base,a,code);const GameBuildProfile adapted=ProfileOf(a);
+  bool all=found&&code.size()==CountOf(kCode_1_26_71_1);unsigned compared=0;
+  for(const auto& p:kPoints_1_26_71_1){if(TranslateRva(adapted,p.from)!=p.to){all=false;std::printf("     point 0x%x: 0x%x, profile 0x%x\n",p.from,TranslateRva(adapted,p.from),p.to);}++compared;}
+  for(const auto& d:kData_1_26_71_1){if(TranslateRva(adapted,d.from)!=d.to){all=false;std::printf("     data 0x%x: 0x%x, profile 0x%x\n",d.from,TranslateRva(adapted,d.from),d.to);}++compared;}
+  // the adapted copy keeps 1.26.70.3's bytes (CodeIs compares them with relative fields masked): same addresses, and
+  // the same bytes once rel32 branch targets and RIP-relative displacements are masked
+  for(unsigned i=0;all&&i<code.size();++i){const auto mask=SignatureMask(kCode_1_26_71_1[i].bytes,32);all=code[i].rva==kCode_1_26_71_1[i].rva;
+   for(unsigned k=0;all&&k<24;++k)all=!mask[k]||code[i].bytes[k]==kCode_1_26_71_1[i].bytes[k];
+   if(!all)std::printf("     code 0x%x differs from the profile's\n",kCode_1_26_71_1[i].rva);}
+  Check(all&&compared>300,"1.26.71.1 adapted from 1.26.70.3's functions gives every address and code byte of its profile ("+std::to_string(compared)+" addresses)"+(found?"":" ("+a.error+")"));
+  FreeLibrary((HMODULE)((uintptr_t)image|2));}
+ else std::printf("skip 1.26.71.1: build/ingame/mc-1.26.71 is absent\n");
  // 1.26.60.5: the function that game_world / game_reach / game_hitbox use changed, so the build is refused.
  if(uint8_t* image=MapImage(root+L"mc-1.26.60/Minecraft.Windows.exe")){const AdaptedBuild a=Timed(image,"1.26.60.5");
   Check(!a.error.empty()&&a.error.find("0x4e09290")!=std::string::npos,"1.26.60.5, whose world function changed, is refused and the function named");FreeLibrary((HMODULE)((uintptr_t)image|2));}

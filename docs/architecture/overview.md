@@ -64,3 +64,6 @@ At run time `game::Rva()` translates an address to the running build and `game::
 (exactly in the reference build, with RIP-relative and rel32 fields masked in a translated one). Every game address in
 `native/` must be written as `base+Rva(0x...)`; ctest fails when one is not, or when a translated build does not
 cover it. A build whose code differs in a function Nickel uses cannot be translated and needs a real port.
+A hotfix recompiled from a ported build (1.26.71.1 from 1.26.70.3) gets its table from `tools/port_relink.py <base exe>
+<base version> <new exe> <new version>`, which finds each of the base build's ported addresses in the identical
+function of the new build and writes `native/generated_build_<version>.hpp` in the same format.
