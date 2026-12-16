@@ -2192,6 +2192,22 @@ window.NICKEL_CATALOG = {
      "dependsOn": -1,
      "dependsEqual": true,
      "dependsValue": 0
+    },
+    {
+     "id": "safe_anchor",
+     "name": "Safe Anchor",
+     "description": "Place glowstone between you and the anchor before it explodes",
+     "kind": "bool",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 1,
+     "number": 0,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
     }
    ]
   },

@@ -249,6 +249,8 @@
   "Use the anchor without visibly switching slots",
   "Switch Delay",
   "Delay before switching back to your slot",
+  "Safe Anchor",
+  "Place glowstone between you and the anchor before it explodes",
   "Place one lava bucket at a nearby target",
   "Range",
   "Maximum distance to the target",
@@ -2438,7 +2440,7 @@
  ],
  "launcher": [
   "NICKEL_TARGET_PID",
-  "040DEA458863ECB90481E47E8E2652BB5E184B3D0597C1ED9C13F8018B1820F4",
+  "725F4EF1EBDE7DC6846664731A8894AF111DC13255D2F3D7F2A83FAD3B48F687",
   "In the launcher",
   "Discord presence",
   "Website",

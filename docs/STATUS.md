@@ -168,6 +168,12 @@ Driven with the `do:` words of `port70-set` and keys sent to the game window (no
   A flight that does not fit (wind charge, 0.78 block) is not kept, so nothing wrong is drawn. Not tried with a real
   add-on item: there is none on the test server.
 
+- **Auto Anchor: Safe Anchor shield** (Discord suggestion "Safe anchor", off by default): once the anchor is charged,
+  with glowstone still in hand, a glowstone block is placed next to the anchor on the side facing the player, then the
+  anchor is detonated. Anchor test (ping 0), anchor placed 2 blocks ahead: charged, glowstone block between the player
+  and the anchor, anchor exploded behind it; glowstone 63 -> 61 (one charge, one block). Off: no block, 1 glowstone.
+  The damage saved was not measured: the test arena does not hurt the player.
+
 **Not conclusive / limited:**
 - Anti Crystal: PNX keeps the player on the floor, no effect expected there. Fast Eat: server keeps its own eating
   time (1545 ms vs ~1600). Criticals Packet mode: no crit on PNX (known).

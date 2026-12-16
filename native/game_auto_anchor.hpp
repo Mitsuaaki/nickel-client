@@ -6,6 +6,11 @@
 //   holds a respawn anchor is taken and one sequence is submitted (Ghost Use = silent switching, 1000 ms limit):
 //   find glowstone, check the cell, use the item on its top face, wait until it is charged, wait Switch Delay, switch
 //   back to the original item, check it is still charged, use the item on its top face (detonation).
+// - Safe Anchor (shield): once it is charged, with glowstone still in hand, a glowstone block is placed next to the anchor
+//   on the side facing the player (the larger of the X / Z distances to its centre, same height), by using the
+//   glowstone on the top face of the block under that cell; only when that cell is air, the one under it is not, it is
+//   not a cell the player stands in, and the player is at least 1 block from the anchor's centre. The detonation is sent
+//   right after it, without waiting for the server, so the block is there when the anchor explodes.
 // - Use on a block: arm swing (kind 3) unless silent, then an ItemUseInventoryTransaction of type 0 on the cell, the
 //   click point random within +-0.2 of the face centre.
 // - Disabling cancels the module's sequence and forgets everything.
@@ -22,7 +27,7 @@
 
 namespace game {
 constexpr int kAutoAnchor=12;
-struct AutoAnchorShared{std::mutex guard;std::atomic<bool> enabled{false},ghost{true},resetPending{false};std::atomic<int> switchDelay{50};
+struct AutoAnchorShared{std::mutex guard;std::atomic<bool> enabled{false},ghost{true},shield{false},resetPending{false};std::atomic<int> switchDelay{50};
  struct Cell{int32_t pos[3];int64_t at;};std::vector<Cell> cells;bool active=false;int32_t target[3]{};volatile long fault=0;};
 inline AutoAnchorShared& AutoAnchor(){static auto* s=new AutoAnchorShared;return *s;}
 
@@ -33,6 +38,10 @@ inline bool AnchorIs(const Context& c,const int32_t* pos){uint64_t legacy{};char
 // respawn_anchor_charge of the block's states (CompoundTag at block+0xf0; 1.26.70: +0xf8); false when the state is missing.
 inline bool AnchorCharge(const Context& c,const int32_t* pos,int32_t* charge){const uint64_t block=AnchorBlock(c,pos);if(!block)return false;
  const uint64_t states=SusTag(c,block+F_BLOCK(0xf0),"states",10);const uint64_t tag=states?SusTag(c,states,"respawn_anchor_charge",3):0;return tag&&Read(tag+8,charge);}
+// Name of the block at a cell ("" without one).
+inline std::string AnchorBlockName(const Context& c,const int32_t* pos){uint64_t legacy{};char name[96]{};const uint64_t block=AnchorBlock(c,pos);
+ return block&&Read(block+0x68,&legacy)&&legacy&&Text(legacy+F_BLOCKLEGACY(0xe8),name,sizeof(name))?std::string(name):std::string();}
+inline bool AnchorAir(const Context& c,const int32_t* pos){const std::string n=AnchorBlockName(c,pos);return n.empty()||n.find("air")!=std::string::npos;}
 inline bool AnchorCharged(const Context& c,const int32_t* pos){int32_t charge{};return AnchorIs(c,pos)&&AnchorCharge(c,pos,&charge)&&charge>0;}
 
 // Use the held item on a block face (game transaction type 0), as the original's use-on-block helper.
@@ -69,6 +78,14 @@ inline void AutoAnchorWork(){auto& s=AutoAnchor();if(s.resetPending.exchange(fal
  q.steps.push_back([target,stillTarget](ActionCtx& x){return stillTarget()&&AnchorIs(*x.c,target.data())?1:2;});
  q.steps.push_back(StepUseOnBlock(target,1));
  q.steps.push_back([target](ActionCtx& x){return !AnchorIs(*x.c,target.data())||AnchorCharged(*x.c,target.data())?1:0;});
+ if(s.shield)q.steps.push_back([target](ActionCtx& x){float me[3]{};if(!ActionPosition(x.actor,me))return 1;
+   const float dx=me[0]-(target[0]+.5f),dz=me[2]-(target[2]+.5f);if(std::max(std::fabs(dx),std::fabs(dz))<1.f)return 1;
+   int32_t cell[3]={target[0],target[1],target[2]};if(std::fabs(dx)>=std::fabs(dz))cell[0]+=dx>0?1:-1;else cell[2]+=dz>0?1:-1;
+   const int32_t under[3]={cell[0],cell[1]-1,cell[2]};
+   const int fx=(int)std::floor(me[0]),fz=(int)std::floor(me[2]),fy=(int)std::floor(me[1]);
+   if(cell[0]==fx&&cell[2]==fz&&cell[1]<=fy&&cell[1]>=fy-2)return 1;   // the player stands there
+   if(!AnchorAir(*x.c,cell)||AnchorAir(*x.c,under))return 1;
+   ActionSilentBegin(x);if(ActionNameIs(ActionHeld(*x.c,x.actor),"glowstone")){if(x.silent!=1)ActionSwing(*x.c,x.actor,3);ActionUseOnBlock(*x.c,x.actor,under,1);}ActionSilentEnd(x);return 1;});
  if(const int delay=s.switchDelay;delay>0)q.steps.push_back(StepWait((double)delay));
  q.steps.push_back(StepSwitchBack());
  q.steps.push_back([target,stillTarget](ActionCtx& x){return stillTarget()&&AnchorCharged(*x.c,target.data())?1:2;});

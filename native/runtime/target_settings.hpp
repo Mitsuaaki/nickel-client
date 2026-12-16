@@ -82,6 +82,7 @@ static void SyncAutoAnchor() {
         auto& s = game::AutoAnchor();
         const bool on = aa && aa->enabled;
         s.ghost = Flag(*aa, "ghost_use", true);
+        s.shield = Flag(*aa, "safe_anchor", false);
         if (auto d = Find(*aa, "switch_delay")) {
             s.switchDelay = (int)std::lround(d->number);
         }
