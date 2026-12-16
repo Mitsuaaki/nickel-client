@@ -9,6 +9,13 @@ Nickel's change history comes from its commits and, once published, its releases
 Write a short imperative commit or PR title describing the resulting behavior; release notes are written from that
 record. Do not add a handwritten entry here for each change.
 
+## 2.7.1-beta
+
+### Added
+
+- Minecraft 1.26.71 is supported (the December 2026 update), from the Microsoft Store / Xbox app and from other
+  launchers such as LeviLauncher. The launcher shows 1.26.60 - 1.26.71.
+
 ## 2.7.0-beta
 
 ### Added
