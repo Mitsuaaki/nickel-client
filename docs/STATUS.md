@@ -1,5 +1,12 @@
 # Current state and how to continue
 
+## Xbox account controls
+
+The title-screen Xbox account entry and F4 open explicit account actions outside
+worlds. The launcher can restore the supported 1.26.71.1 Minecraft sign-out
+control with a verified backup and rollback. See [accounts.md](accounts.md) for
+the optional public GDK build and the Windows account-switch limitations.
+
 Read this file before changing anything. It says what works, what is broken, what was tried, and how a change is
 checked. Update it in the same commit as the change it describes (a short line, no history or dates in the code).
 

@@ -11,6 +11,7 @@
 // 1.26.70 (reports/port-1.26.70/core.md): item vtable -8 from +0x100 on (+0x118 max durability, +0x138 glint, +0x3b0 icon),
 // item fields +0x10 from +0x150 on, tags 0x38 bytes each (HashedString grew by 8: flag byte at +0x28, old last word at +0x30).
 #pragma once
+#include "../include/nickel/account_input.hpp"
 #include "game_events.hpp"
 #include <atomic>
 #include <cstring>
@@ -78,7 +79,7 @@ inline void ReadScreenName(void* view){uint64_t holder{},object{};currentScreen[
 // Last non-empty screen name, published for other threads (currentScreen is zeroed after every render and is only valid on the render thread).
 // Seqlock: odd sequence = write in progress. ScreenSnapshot copies a consistent name into out[32]; false if no screen was seen yet.
 inline std::atomic<uint64_t> screenPublished[4]{};inline std::atomic<uint32_t> screenSeq{0};
-inline void ScreenPublish(const char* name){uint64_t words[4]{};std::memcpy(words,name,31);const uint32_t seq=screenSeq.load(std::memory_order_relaxed);screenSeq.store(seq+1,std::memory_order_relaxed);std::atomic_thread_fence(std::memory_order_release);
+inline void ScreenPublish(const char* name){nickel::accounts::surface().observe(name);uint64_t words[4]{};std::memcpy(words,name,31);const uint32_t seq=screenSeq.load(std::memory_order_relaxed);screenSeq.store(seq+1,std::memory_order_relaxed);std::atomic_thread_fence(std::memory_order_release);
  for(int i=0;i<4;++i)screenPublished[i].store(words[i],std::memory_order_relaxed);screenSeq.store(seq+2,std::memory_order_release);}
 inline bool ScreenSnapshot(char out[32]){for(int tries=0;tries<8;++tries){const uint32_t before=screenSeq.load(std::memory_order_acquire);if(before&1)continue;uint64_t words[4];for(int i=0;i<4;++i)words[i]=screenPublished[i].load(std::memory_order_relaxed);
   std::atomic_thread_fence(std::memory_order_acquire);if(screenSeq.load(std::memory_order_relaxed)!=before)continue;std::memcpy(out,words,32);out[31]=0;return out[0]!=0;}
