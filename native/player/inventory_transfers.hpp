@@ -118,10 +118,27 @@ inline bool PbOpenEnum(const Context& c,uintptr_t actor,uint8_t window,uint8_t t
  for(int name:{7,0x3a,0x1e}){uint64_t out[2]{};reinterpret_cast<uint64_t*(*)(uint64_t,uint64_t*,int)>(c.base+Rva(0x3a6e6b0))(model,out,name);const bool found=out[0]!=0;PbRelease(c,out[1]);if(found){*e=name;return true;}}
  return false;}
 
-// ---- transfer (type 1 = whole stack to an empty slot, type 2 = swap / place). Same request as InvMoveStack, except that
+// Item limit byte checked on the current Bedrock layout. Unknown limits use whole-stack transfers.
+inline int PbItemLimit(uint64_t item){
+ if(!item||!V70(0,1))return 0;
+ uint8_t limit{};
+ if(!Read(item+0xa8,&limit))return 0;
+ return limit==64||limit==16||limit==1?int(limit):0;
+}
+// Merges keep the source and destination network IDs. Only the counts in temporary stack copies change.
+inline bool PbPlainMerge(uint64_t src,uint64_t dst,int count){
+ const auto item=ActionItem(src);
+ if(!item||ActionItem(dst)!=item||!PbCount(dst)||count<1||count>PbCount(src))return false;
+ uint64_t ta{},tb{},ba{},bb{};uint16_t a{},b{};
+ return Read(src+0x10,&ta)&&!ta&&Read(dst+0x10,&tb)&&!tb&&
+        Read(src+0x18,&ba)&&Read(dst+0x18,&bb)&&ba==bb&&
+        Read(src+0x20,&a)&&Read(dst+0x20,&b)&&a==b&&PbCount(dst)+count<=PbItemLimit(item);
+}
+// ---- transfer (1 = whole, 2 = swap, 3 = merge, 4 = split one plain item into an empty slot).
 // the request is opened in screen mode (0) when a chest enum is involved or "inventory_screen" is shown, and type 1 is
 // refused (1) when the destination is not empty. Results: 0 done, 1 refused, 2 busy, 4 same slot, 5 invalid.
 inline int PbTransfer(const Context& c,uintptr_t actor,int type,uint8_t srcC,int srcSlot,uint8_t dstC,int dstSlot,int count){
+ if((type==3||type==4)&&!((srcC==0xc&&PbChestEnum(dstC))||(dstC==0xc&&PbChestEnum(srcC))))return 5;
  if(ActionCursorBusy(c,actor))return 2;uint64_t mgr{};if(!Read(actor+F_ACTOR(0xae0),&mgr)||!mgr)return 1;
  const uint64_t enabled=Virtual0(c,mgr,8);if(!enabled||!(reinterpret_cast<bool(*)(uint64_t)>(enabled)(mgr)))return 1;
  const bool screen=PbChestEnum(srcC)||PbChestEnum(dstC)||InvScreenOpen();
@@ -132,17 +149,35 @@ inline int PbTransfer(const Context& c,uintptr_t actor,int type,uint8_t srcC,int
   const uint64_t local=ActionContainer(actor);
   const uint64_t srcStack=srcC==0xc?ActionStackAt(c,local,srcSlot):ActionStackAt(c,src.container,srcSlot),dstStackLocal=dstC==0xc?ActionStackAt(c,local,dstSlot):ActionStackAt(c,dst.container,dstSlot);
   const int have=PbCount(srcStack);
+  uint64_t splitTag{};
+  uint64_t empty=0;
+  if(type==3&&count==have){
+   const auto cursor=PbContainer(c,mgr,0x3b);
+   if(cursor&&ActionSize(c,cursor)>0)empty=ActionStackAt(c,cursor,0);
+  }
   if(!(count<=have&&(count==have||type!=2)))result=5;
   else if(src.container==dst.container&&srcSlot==dstSlot)result=4;
-  else if(type==1&&(count!=have||StackItem(dstStackLocal)))result=1;
+  else if(type==1&&(count!=have||!dstStackLocal||StackItem(dstStackLocal)))result=1;
+  else if(type==4&&(count!=1||have<=1||have>PbItemLimit(ActionItem(srcStack))||
+          !Read(srcStack+0x10,&splitTag)||splitTag||!dstStackLocal||StackItem(dstStackLocal)||PbCount(dstStackLocal)))result=1;
+  else if(type==3&&(!PbPlainMerge(srcStack,dstStackLocal,count)||
+          (count==have&&(!empty||PbCount(empty)||ActionItem(empty)))))result=1;
   else{const uint64_t dstModel=ActionStackAt(c,dst.container,dstSlot);const InvSlotInfo si=InvInfo(src,srcStack),di=InvInfo(dst,dstModel);
    alignas(16) uint8_t oldSrc[0x100]{},oldDst[0x100]{};auto copy=reinterpret_cast<void(*)(void*,uint64_t)>(c.base+Rva(0x1a52620));auto kill=[&](void* stack){reinterpret_cast<void(*)(void*,int)>(c.base+Rva(0x2f5950))(stack,0);};
-   copy(oldSrc,srcStack);copy(oldDst,dstStackLocal);
+   if(type==4){
+    // Predict both counts from private copies. The request refers to the original, empty destination.
+    copy(oldSrc,srcStack);copy(oldDst,srcStack);
+    oldSrc[0x22]=uint8_t(count);oldDst[0x22]=uint8_t(have-count);
+   }else if(type==3){
+    copy(oldSrc,dstStackLocal);copy(oldDst,count==have?empty:srcStack);
+    oldSrc[0x22]=uint8_t(PbCount(dstStackLocal)+count);
+    oldDst[0x22]=uint8_t(have-count);
+   }else{copy(oldSrc,srcStack);copy(oldDst,dstStackLocal);}
    const uint64_t setSrc=Virtual0(c,src.container,0x68),setDst=Virtual0(c,dst.container,0x68);
    if(setSrc)reinterpret_cast<void(*)(uint64_t,int,void*,int)>(setSrc)(src.container,srcSlot,oldDst,0);if(setDst)reinterpret_cast<void(*)(uint64_t,int,void*,int)>(setDst)(dst.container,dstSlot,oldSrc,0);
    if(srcC==0xc&&local&&local!=src.container){const uint64_t f=Virtual0(c,local,0x68);if(f)reinterpret_cast<void(*)(uint64_t,int,void*,int)>(f)(local,srcSlot,oldDst,0);}
    if(dstC==0xc&&local&&local!=dst.container){const uint64_t f=Virtual0(c,local,0x68);if(f)reinterpret_cast<void(*)(uint64_t,int,void*,int)>(f)(local,dstSlot,oldSrc,0);}
-   const bool place=type==1||ActionItem((uint64_t)oldDst)==0;invWriteAddress=c.base+Rva(0x2b80b40);uint8_t* action=place?InvNewAction(1,(uint8_t)count,si,di):InvNewAction(2,0,si,di);
+   const bool place=type==1||type==3||type==4||ActionItem((uint64_t)oldDst)==0;invWriteAddress=c.base+Rva(0x2b80b40);uint8_t* action=place?InvNewAction(1,(uint8_t)count,si,di):InvNewAction(2,0,si,di);
    uint8_t* owned=action;reinterpret_cast<void(*)(uint64_t,uint8_t**)>(c.base+Rva(0x2b72b40))(mgr,&owned);if(owned)InvActionDtor(owned,1);
    kill(oldDst);kill(oldSrc);result=0;}}
  reinterpret_cast<void(*)(uint64_t)>(c.base+Rva(0x2b71680))(mgr);reinterpret_cast<void(*)(uint64_t)>(c.base+Rva(0x2b72860))(mgr);

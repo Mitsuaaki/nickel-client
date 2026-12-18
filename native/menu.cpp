@@ -97,6 +97,7 @@
 #include "game_items.hpp"
 #include "game_sound.hpp"
 #include "player/inventory_transfers.hpp"
+#include "player/inventory_tweaks.hpp"
 #include "public_page.hpp"      // PUBLIC: what the pages do (public_ui.hpp draws them); no sign-in, an install key
 #include "generated_arrow_shape.hpp"
 #include "../include/nickel/visual_projection.hpp"
@@ -125,8 +126,17 @@ static bool CombatAttackCancel(uintptr_t local,uintptr_t target){const bool canc
 static void CombatGameUpdates(){game::CombatGameUpdate();game::AutoEatTick();game::PlayerCGameUpdate();game::BowAimbotTick();game::MoveCGameUpdate();game::MovementDGameUpdate();}
 static void CombatScreens(const char* screen){game::CombatScreen(screen);game::BowAimbotScreen();game::MoveCScreen();}
 // Player inventory modules on the screen render (before the inventory scheduler runs its queue) and their receive subscribers.
-static void PlayerInventoryFrames(){game::InvModulesFrame();game::PlayerBFrame();}
-static bool PlayerReceives(uintptr_t packet){game::PlayerBReceive(packet);return game::PlayerReceive(packet);}
+static void PlayerInventoryFrames(){
+ if(game::InventoryTweaksFrame())return;
+ game::InvModulesFrame();game::PlayerBFrame();
+}
+static void PlayerInventorySend(uintptr_t packet){
+ if(game::InvTweaks().enabled&&game::PacketIdOf(packet)==0x2f)game::IvReceive(packet);
+ game::PlayerBSend(packet);
+}
+static bool PlayerReceives(uintptr_t packet){
+ if(game::InvTweaks().enabled)game::IvReceive(packet);
+ game::PlayerBReceive(packet);return game::PlayerReceive(packet);}
 static bool BuildCancels(){return game::SchematicCancelBuild()||game::AutoCrystalBuildCancelGuarded();}
 
 namespace overlay {
@@ -338,6 +348,7 @@ void Save(const Module& module,const Setting* setting=nullptr){
  if(setting){auto value=(setting->kind=="number"||setting->kind=="bool")?std::to_string(setting->number):setting->kind=="range"?std::to_string(setting->number)+";"+setting->text:setting->text;pendingSaves.Put(configPath,Wide(module.id),Wide(setting->id),Wide(value).c_str());}
  else pendingSaves.Put(configPath,Wide(module.id),L"enabled",module.enabled?L"1":L"0");
 }
+#include "menu_inventory.hpp"
 std::string Plain(double value,double step){char text[48]{};snprintf(text,sizeof(text),step>=1?"%.0f":step>=.1?"%.1f":"%.2f",value);return text;}
 std::string Unit(const Setting& setting,double value){if(value==1&&(setting.unit==" blocks"||setting.unit==" chunks"||setting.unit==" ticks"))return setting.unit.substr(0,setting.unit.size()-1);return setting.unit;}
 std::string Number(const Setting& setting){return Plain(setting.number,setting.step)+Unit(setting,setting.number);}
@@ -377,6 +388,7 @@ std::vector<Module> defaults;
 void ReadPreferences(){
  ++settingsRevision;FlushSaves();WritePrivateProfileStringW(nullptr,nullptr,nullptr,configPath.c_str());   // flush the Windows INI cache (file was replaced)
  config::LoadPreferences(configPath,defaults,modules,keybinds,keycodes);
+ inventoryui::loadLocks();
 }
 }
 
@@ -467,6 +479,7 @@ void HandleKey(unsigned vk,long long lparam){
  // re-binding a Keystrokes key: Escape cancels, Backspace / Delete goes back to the game's binding, any other key is taken
  if(keystrokeListening>=0){const int index=keystrokeListening;keystrokeListening=-1;if(vk==VK_ESCAPE)return;KeystrokeBind(index,vk==VK_BACK||vk==VK_DELETE?0:(int)vk);return;}
  if(vk==VK_SHIFT||vk==VK_RSHIFT||vk==VK_LSHIFT||vk==VK_CONTROL||vk==VK_MENU||vk==VK_LWIN||vk==VK_RWIN)return;
+ if(opened&&inventoryui::record(vk))return;
  if(opened&&packsOpen){for(auto& item:modules)if(item.id=="pack_switcher"&&(vk==VK_ESCAPE||SettingKey(item,"manager_key")==(int)vk)&&gameWindowForKeys){ToggleMenu(gameWindowForKeys);break;}return;}   // pack window: Escape or its key closes it
  if(opened&&seedOpen){auto bound=keycodes.find("world_seed");if(vk==VK_ESCAPE||(bound!=keycodes.end()&&bound->second==(int)vk))CloseSeedWindow();return;}   // World Seed window
  if(opened&&waypointsOpen)return;   // Waypoints manager: text input goes through ImGui
@@ -669,6 +682,54 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
    y+=8;
   }
  }
+ const bool tweaker=!profile&&m.id=="inventory_tweaks";
+ if(tweaker){
+  using namespace inventoryui;
+  if(listeningModule==&m&&listeningSetting&&opened){
+   if(ImGui::IsMouseClicked(0))record(VK_LBUTTON);
+   else if(ImGui::IsMouseClicked(1))record(VK_RBUTTON);
+   else if(ImGui::IsMouseClicked(2))record(VK_MBUTTON);
+   else if(io.MouseWheel!=0)record(nickel::tweaks::Wheel);
+  }
+  for(int i=0;i<2;++i){
+   const bool active=shortcuts==(i==1);const float left=i?150.f:24.f;
+   const char* title=lang::Tr(i?"Shortcuts":"Actions");
+   d->AddRectFilled(R(left,0),R(left+123,28),active?Rgba(97,210,177,.17f*opacity):Rgba(255,255,255,.05f*opacity),5*s);
+   Label(d,semibold,14*s,R(left+(123-TextWidth(semibold,14,title))/2,5),title,
+      active?Rgba(132,240,201,opacity):muted);
+   if(Hit(i?"##tweakKeys":"##tweakActions",R(left,0),{123*s,28*s})){
+    shortcuts=i==1;listeningSetting=nullptr;listeningModule=nullptr;errorUntil=0;
+   }
+  }
+  y+=35;
+  auto caption=[&](const char* value,bool warn=false){
+   Label(d,regular,12*s,R(24,0),Fit(regular,12,lang::Tr(value),249).c_str(),warn?Rgba(255,151,121,opacity):muted);y+=19;
+  };
+  if(shortcuts){
+   if(errorUntil>GetTickCount64())caption(errorMessage,true);
+   else caption("Click to bind. Del clears. Esc cancels.");
+   caption("Wheel up: store. Wheel down: take.");
+   if(Hit("##resetTweaks",R(24,0),ImVec2(249*s,22*s))){
+    for(auto& setting:m.settings)if(setting.kind=="key"){setting.text.clear();Save(m,&setting);}
+    listeningSetting=nullptr;listeningModule=nullptr;
+   }
+   Label(d,semibold,13*s,R(24,1),"Reset shortcuts",Rgba(130,226,205,opacity));y+=31;
+  }else{
+   for(int i:{0,1,2,8,9}){
+    if(const auto* bind=Find(m,nickel::tweaks::bindingIds[i])){
+     const auto name=label(code(*bind));
+     Label(d,regular,12*s,R(24,0),bind->name.c_str(),muted);
+     Label(d,semibold,12*s,R(273-TextWidth(semibold,12,name.c_str()),0),name.c_str(),Rgba(157,226,208,opacity));y+=20;
+    }
+   }
+   if(game::InvTweaks().packLocks.load()){
+    Label(d,semibold,12*s,R(24,2),"Unlock inventory slots",Rgba(243,195,101,opacity));
+    if(Hit("##clearInvPins",R(24,0),{249*s,22*s})){game::InvTweaks().packLocks=0;game::InvTweaks().saveLocks=true;}
+    y+=24;
+   }
+   y+=6;
+  }
+ }
  if(!profile&&m.id=="seed_ore_esp"){
   std::string status;
   {auto& s=game::Survey();std::lock_guard<std::mutex> lock(s.guard);status=s.frame.status;}
@@ -706,6 +767,7 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
   ImGui::PopStyleColor();ImGui::PopStyleVar(2);if(done){*out=typed;typing.clear();typingValue=false;}return done;};
  for(auto& setting:m.settings){
   if(setting.kind=="hidden"||!shown(setting))continue;
+  if(tweaker&&inventoryui::shortcuts!=(setting.kind=="key"))continue;
   if(const char* heading=panel::Heading(m.id,setting.id)){
    const bool hand=m.id=="view_model";
    Label(d,semibold,12*s,R(24,2),Fit(semibold,12,heading,hand?108:248).c_str(),Acc(opacity));
@@ -916,7 +978,7 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
     y+=cy+10;
    }else if(setting.kind=="key"){
     // Key setting: "Press a key..." while listening, otherwise the key name.
-    const bool waiting=listeningSetting==&setting;const std::string label=waiting?"Press a key...":setting.text.empty()?"None":setting.text.substr(0,setting.text.find('|'));const float w=pill(label.c_str(),Rgba(255,255,255,(waiting?.16f:.08f)*opacity),muted,48);
+    const bool waiting=listeningSetting==&setting;const std::string label=waiting?"Press a key...":tweaker?inventoryui::label(inventoryui::code(setting)):setting.text.empty()?"None":setting.text.substr(0,setting.text.find('|'));const float w=pill(label.c_str(),Rgba(255,255,255,(waiting?.16f:.08f)*opacity),muted,48);
     rowLabel(w);
     if(Hit("##key",R(273-w,-1),ImVec2(w*s,20*s))){listeningSetting=waiting?nullptr:&setting;listeningModule=&m;}y+=33;
    }else{
@@ -1554,6 +1616,53 @@ void DrawHud(ImTextureID logo){
      if(shadow)hudText(regular,font,ImVec2(x+pad+shade,y+(row-font)/2+shade),text.c_str(),IM_COL32(0,0,0,160));hudText(regular,font,ImVec2(x+pad,y+(row-font)/2),text.c_str(),IM_COL32(224,224,224,255));y+=row;}};
    column(left,false);column(right,true);}}
  d=worldList;   // module work and world visuals: drawn in every game screen
+ if(!opened&&!hudEditing&&game::InvTweaks().enabled){
+  const auto display=game::InventoryTweaksView();const auto time=GetTickCount64();
+  if(display.w>0&&display.h>0&&time>=display.stamp&&time-display.stamp<=140){
+   const auto sx=io.DisplaySize.x/display.w,sy=io.DisplaySize.y/display.h;
+   const ImU32 accent=display.dropping?IM_COL32(255,106,108,255):display.warning?IM_COL32(255,177,106,255):IM_COL32(113,233,178,255);
+   for(const auto& rect:display.selected)if(rect.size>0){
+    const ImVec2 low{rect.x*sx+1,rect.y*sy+1},high{(rect.x+rect.size)*sx-1,(rect.y+rect.size)*sy-1};
+    worldList->AddRectFilled(low,high,(accent&0xffffff)|IM_COL32(0,0,0,43),3.f);
+    worldList->AddRect(low,high,accent,3.f,0,1.7f);
+   }
+   for(const auto& rect:display.locked)if(rect.size>0){
+    const float k=std::clamp(rect.size*sx*.021f,.65f,1.75f);
+    const float x=rect.x*sx+8*k,y=rect.y*sy+8*k;
+    const auto gold=IM_COL32(255,209,108,255);
+    worldList->AddRectFilled({x-7*k,y-7*k},{x+7*k,y+7*k},IM_COL32(37,27,17,217),3*k);
+    worldList->AddRect({x-2.6f*k,y-5*k},{x+2.6f*k,y+2*k},gold,2.4f*k,0,1.5f*k);
+    worldList->AddRectFilled({x-4.2f*k,y-k},{x+4.2f*k,y+5*k},gold,k);
+    worldList->AddCircleFilled({x,y+1.6f*k},k,IM_COL32(68,45,24,255),8);
+   }
+   if(display.status&&display.grid.ready()){
+    const float k=std::clamp(io.DisplaySize.y/900.f,.8f,1.4f);
+    std::string label=lang::Tr(display.status);
+    if(!display.item.empty()){
+     if(!label.empty())label+="  ";
+     const auto name=PrettyId(display.item);
+     label+=Fit(regular,13,name,130);
+    }
+    if(display.stacks){
+     if(!label.empty())label+="  ";
+     label+="\xC3\x97"+std::to_string(display.items)+"  \xC2\xB7  ";
+     if(display.done)label+=std::to_string(display.done)+"/";
+     label+=std::to_string(display.stacks)+" "+lang::Tr("stacks");
+    }
+    const float fs=std::min(13*k,13*k*(io.DisplaySize.x-36.f)/std::max(1.f,hudWidth(semibold,13*k,label.c_str())));
+    const float width=hudWidth(semibold,fs,label.c_str())+22*k,height=(display.preview?31:26)*k;
+    const auto [x,y]=game::iv::feedbackPosition(display.grid,{io.DisplaySize.x,io.DisplaySize.y},
+                                                {sx,sy},{width,height},8*k);
+    worldList->AddRectFilled({x,y},{x+width,y+height},IM_COL32(14,19,25,232),6*k);
+    worldList->AddRectFilled({x+4*k,y+6*k},{x+6*k,y+20*k},accent,k);
+    hudText(semibold,fs,{x+12*k,y+5*k},label.c_str(),IM_COL32(235,242,247,255));
+    if(display.preview){
+     worldList->AddRectFilled({x+6*k,y+25*k},{x+width-6*k,y+27*k},IM_COL32(107,83,70,200),2);
+     worldList->AddRectFilled({x+6*k,y+25*k},{x+6*k+display.hold*(width-12*k),y+27*k},accent,2);
+    }
+   }
+  }
+ }
  runtime::ApplyModuleFrame(options);
  // ---- Visuals: No Particle, No Render, Optimizations (game_filter.hpp).
  // Particles defaults to Critical Hit + Sharpness.
@@ -2658,6 +2767,16 @@ bool DevCommand(const std::string& word){
 int DevGameKeys(void* states,int written,int capacity){   // GameInputKeyState: scanCode, codePoint, virtualKey, isDeadKey (12 bytes)
  struct Key{uint32_t scanCode,codePoint;uint8_t virtualKey;bool isDeadKey;uint8_t pad[2];};static_assert(sizeof(Key)==12,"GameInputKeyState");
  Key* keys=(Key*)states;int n=written;
+ if(keys&&game::InvTweaks().enabled&&written>=0&&written<=capacity){
+  n=0;
+  for(int i=0;i<written;++i){
+   const auto vk=keys[i].virtualKey?keys[i].virtualKey:MapVirtualKeyW(keys[i].scanCode,MAPVK_VSC_TO_VK);
+   if(nickel::tweaks::capture().claim(vk))continue;
+   if(i!=n)keys[n]=keys[i];
+   ++n;
+  }
+  written=n;
+ }
  for(int vk=8;vk<256&&n<capacity;++vk){if(!DevKey(vk))continue;bool seen=false;for(int i=0;i<written;++i)if(keys&&keys[i].virtualKey==vk)seen=true;if(seen)continue;
   if(keys){keys[n]=Key{MapVirtualKeyW((UINT)vk,MAPVK_VK_TO_VSC),0,(uint8_t)vk,false,{}};}++n;}
  return n;}

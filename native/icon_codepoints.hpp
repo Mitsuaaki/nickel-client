@@ -97,6 +97,7 @@ inline constexpr ModuleIcon kModuleIcons[] = {
   {"auto_totem", 0xE36E},   // heart-pulse
   {"auto_armor", 0xE158},   // shield
   {"chest_stealer", 0xE2CC},   // package-open
+  {"inventory_tweaks", 0xE2CC},   // package-open
   {"inventory_manager", 0xE041},   // archive
   {"auto_tool", 0xE1B1},   // wrench
   {"fast_eat", 0xE2F6},   // utensils
