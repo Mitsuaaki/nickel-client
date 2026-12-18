@@ -1,5 +1,6 @@
-#include <d3d12sdklayers.h>
 // In-process DXGI/ImGui renderer: hooks the game's swap chain, draws the Nickel menu and HUD, and routes input.
+#include "transient_state.hpp"
+#include <d3d12sdklayers.h>
 #include <Windows.h>
 #include <d3d11.h>
 #include "suggestion_rules.hpp"
@@ -32,7 +33,19 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND,UINT,WPARAM,LP
 namespace {
 HMODULE ownModule{};HWND gameWindow{};WNDPROC previousProc{};IDXGISwapChain* activeSwap{};
 std::recursive_mutex renderMutex;std::mutex queueMutex;auto& observedQueue=*new ComPtr<ID3D12CommandQueue>;
-std::atomic<bool> toggleRequested{},closeRequested{},rendererReady{};thread_local bool insidePresent=false;
+// Preserve input order when focus changes and a menu key arrive between two frames.
+enum class MenuCommand { None, Toggle, Close, Open };
+std::atomic<MenuCommand> menuCommand{MenuCommand::None};
+void QueueMenuToggle(){
+ auto previous=menuCommand.load();
+ for(;;){
+  const auto next=previous==MenuCommand::Close?MenuCommand::Open:
+    previous==MenuCommand::Open?MenuCommand::Close:
+    previous==MenuCommand::Toggle?MenuCommand::None:MenuCommand::Toggle;
+  if(menuCommand.compare_exchange_weak(previous,next))return;
+ }
+}
+std::atomic<bool> rendererReady{};thread_local bool insidePresent=false;
 HANDLE readyEvent{};ULONGLONG submittedFrames=0;std::wstring directory;std::ofstream logFile;std::mutex logMutex;
 enum class Backend{None,DX11,DX12};Backend backend=Backend::None;
 ImGuiContext* context{};ImTextureID logo{};unsigned imageWidth{},imageHeight{};std::vector<unsigned char> pixels;
@@ -58,10 +71,29 @@ FARPROC Export12(const char*name){auto dll=GetModuleHandleW(L"d3d12.dll");if(!dl
 HRESULT CreateDevice12(IUnknown*adapter,D3D_FEATURE_LEVEL level,REFIID iid,void**out){auto create=(HRESULT(WINAPI*)(IUnknown*,D3D_FEATURE_LEVEL,REFIID,void**))Export12("D3D12CreateDevice");return create?create(adapter,level,iid,out):E_NOINTERFACE;}
 HRESULT SerializeRootSignature12(const D3D12_ROOT_SIGNATURE_DESC*desc,D3D_ROOT_SIGNATURE_VERSION version,ID3DBlob**blob,ID3DBlob**error){auto pack=(HRESULT(WINAPI*)(const D3D12_ROOT_SIGNATURE_DESC*,D3D_ROOT_SIGNATURE_VERSION,ID3DBlob**,ID3DBlob**))Export12("D3D12SerializeRootSignature");return pack?pack(desc,version,blob,error):E_NOINTERFACE;}
 Present originalPresent[2]{};Present1 originalPresent1[2]{};Resize originalResize[2]{};Resize1 originalResize1[2]{};Execute originalExecute{};
-void Log(const char* message){std::lock_guard<std::mutex> lock(logMutex);if(logFile)logFile<<GetTickCount64()<<" "<<message<<std::endl;}
+void Log(const char* message){
+ std::lock_guard<std::mutex> lock(logMutex);
+ if(!logFile.is_open())return;
+ // Check infrequently to keep logging off the critical path.
+ static unsigned lines=0;
+ if((lines++&127u)==0&&logFile.tellp()>=std::streamoff(2*1024*1024)){
+  const auto file=directory+L"\\overlay.log";
+  logFile.close();
+  MoveFileExW(file.c_str(),(file+L".previous").c_str(),MOVEFILE_REPLACE_EXISTING);
+  logFile.open(std::filesystem::path(file),std::ios::app);
+ }
+ if(logFile)logFile<<GetTickCount64()<<" "<<message<<std::endl;
+}
 bool Check(HRESULT result,const char* where){if(FAILED(result)){Log(where);return false;}return true;}
 bool OwnProbeProcess(){wchar_t image[32768]{};GetModuleFileNameW(nullptr,image,32768);auto name=wcsrchr(image,L'\\');return !_wcsicmp(name?name+1:image,L"Nickel.OverlayProbe.exe");}
-bool FenceWait(UINT64 value){if(!value||fence12->GetCompletedValue()>=value)return true;if(FAILED(fence12->SetEventOnCompletion(value,fenceEvent)))return false;return WaitForSingleObject(fenceEvent,2000)==WAIT_OBJECT_0;}
+bool FenceWait(UINT64 value){
+ return nickel::WaitForSubmission(value,[]{return fence12->GetCompletedValue();},[&]{
+  return SUCCEEDED(fence12->SetEventOnCompletion(value,fenceEvent))&&WaitForSingleObject(fenceEvent,2000)==WAIT_OBJECT_0;
+ });
+}
+UINT64 resizeWait=0;
+bool retryResizeSignal=false;
+void FinishResize();
 bool Flush12(){if(!queue12||!fence12)return true;auto value=++fenceValue;return SUCCEEDED(queue12->Signal(fence12.Get(),value))&&FenceWait(value);}
 void DecodeLogo(){
  if(FAILED(CoInitializeEx(nullptr,COINIT_MULTITHREADED)))return;
@@ -91,9 +123,9 @@ LRESULT CALLBACK WindowProc(HWND hwnd,UINT message,WPARAM wparam,LPARAM lparam){
  if(overlay::DevFocus()&&(message==WM_KILLFOCUS||(message==WM_ACTIVATE&&LOWORD(wparam)==WA_INACTIVE)||(message==WM_ACTIVATEAPP&&!wparam)||(message==WM_NCACTIVATE&&!wparam)))
   return message==WM_NCACTIVATE?TRUE:0;
  const bool menuKey=(message==WM_KEYDOWN||message==WM_SYSKEYDOWN)&&!(lparam&(1LL<<30))&&overlay::MenuKeyMatches(wparam,lparam);
- if(menuKey&&!overlay::RecordingKey()&&overlay::CanToggleNow()){toggleRequested.store(true);return 0;}
- if(message==WM_KILLFOCUS||message==WM_DESTROY)closeRequested.store(true);
- if(message==WM_KEYDOWN&&wparam==VK_ESCAPE&&overlay::MenuIsOpen()&&!overlay::RecordingKey()){closeRequested.store(true);return 0;}
+ if(menuKey&&!overlay::RecordingKey()&&overlay::CanToggleNow()){QueueMenuToggle();return 0;}
+ if(message==WM_KILLFOCUS||message==WM_DESTROY)menuCommand.store(MenuCommand::Close);
+ if(message==WM_KEYDOWN&&wparam==VK_ESCAPE&&overlay::MenuIsOpen()&&!overlay::RecordingKey()){menuCommand.store(MenuCommand::Close);return 0;}
  if(InputForMenu(message)){std::lock_guard<std::mutex> lock(inputQueueMutex);
   // Consecutive mouse moves collapse into the last one (only the final position matters); buttons, keys, wheel and focus events are never dropped, only an absurd backlog evicts the oldest move first.
   if(message==WM_MOUSEMOVE&&!inputQueue.empty()&&inputQueue.back().message==WM_MOUSEMOVE)inputQueue.back()={hwnd,message,wparam,lparam};
@@ -208,7 +240,7 @@ ImTextureID RequestBlur(ImDrawList* list){
  if(backend==Backend::DX11){ComPtr<ID3D11Texture2D> buffer;D3D11_TEXTURE2D_DESC desc{};if(FAILED(activeSwap->GetBuffer(0,IID_PPV_ARGS(&buffer))))return 0;buffer->GetDesc(&desc);w=desc.Width;h=desc.Height;pixelFormat=desc.Format;single=desc.SampleDesc.Count==1;}
  else{if(frames.empty()||!frames[0].buffer)return 0;auto desc=frames[0].buffer->GetDesc();w=(UINT)desc.Width;h=desc.Height;pixelFormat=desc.Format;single=desc.SampleDesc.Count==1;}
  if(blur.width!=w||blur.height!=h){
-  if(backend==Backend::DX12&&blur.width!=0)Flush12();ReleaseBlur();
+  if(backend==Backend::DX12&&blur.width!=0&&!Flush12())return 0;ReleaseBlur();
   if(!single||w<16||h<16||!(backend==Backend::DX11?CreateBlur11(w,h,pixelFormat):CreateBlur12(w,h,pixelFormat))){ReleaseBlur();blur.failed=true;Log("Background blur unavailable: resources could not be created");return 0;}
   blur.width=w;blur.height=h;Log(backend==Backend::DX11?"Background blur ready (DX11)":"Background blur ready (DX12)");}
  list->AddCallback(backend==Backend::DX11?BlurCallback11:BlurCallback12,nullptr);list->AddCallback(ImDrawCallback_ResetRenderState,nullptr);
@@ -268,7 +300,7 @@ void CleanupRenderer(){
  ReleaseBlur();ReleaseMotion();for(int i=0;i<7;++i)dynamicImages[i]=DynamicImage{};currentFrame=nullptr;backendFrames=0;
  rendererReady=false;if(readyEvent)ResetEvent(readyEvent);if(context){ImGui::SetCurrentContext(context);overlay::CloseMenu(gameWindow);if(ImGui::GetIO().BackendRendererUserData){if(backend==Backend::DX11)ImGui_ImplDX11_Shutdown();if(backend==Backend::DX12)ImGui_ImplDX12_Shutdown();}ImGui_ImplWin32_Shutdown();ImGui::DestroyContext(context);context=nullptr;}
  if(gameWindow&&previousProc&&IsWindow(gameWindow))SetWindowLongPtrW(gameWindow,GWLP_WNDPROC,(LONG_PTR)previousProc);previousProc=nullptr;gameWindow=nullptr;
- target11.Reset();image11.Reset();context11.Reset();device11.Reset();frames.clear();rtvHeap.Reset();srvHeap.Reset();list12.Reset();image12.Reset();fence12.Reset();queue12.Reset();device12.Reset();if(fenceEvent){CloseHandle(fenceEvent);fenceEvent=nullptr;}backend=Backend::None;logo=0;activeSwap=nullptr;
+ target11.Reset();image11.Reset();context11.Reset();device11.Reset();frames.clear();rtvHeap.Reset();srvHeap.Reset();list12.Reset();image12.Reset();fence12.Reset();resizeWait=0;retryResizeSignal=false;queue12.Reset();device12.Reset();if(fenceEvent){CloseHandle(fenceEvent);fenceEvent=nullptr;}backend=Backend::None;logo=0;activeSwap=nullptr;
 }
 // Each Initialize failure reason is written once to overlay.log; renderer behaviour is unchanged.
 std::atomic<unsigned> reportedReasons{0};
@@ -345,13 +377,24 @@ void HideRender(){auto& h=Hide();auto index=h.chain->GetCurrentBackBufferIndex()
  if(h.chain->Present(0,DXGI_PRESENT_DO_NOT_WAIT)==DXGI_ERROR_WAS_STILL_DRAWING)return;}
 void Draw(IDXGISwapChain* swap,UINT flags){
  if(flags&DXGI_PRESENT_TEST)return;std::lock_guard<std::recursive_mutex> lock(renderMutex);
- if(!context&&!Initialize(swap))return;if(swap!=activeSwap)return;ImGui::SetCurrentContext(context);
+ if(!context&&!Initialize(swap))return;if(swap!=activeSwap)return;
+ if(resizeWait&&fence12){
+  if(retryResizeSignal){
+   if(!queue12||FAILED(queue12->Signal(fence12.Get(),resizeWait)))return;
+   retryResizeSignal=false;
+  }
+  if(fence12->GetCompletedValue()<resizeWait)return;
+  FinishResize();
+ }
+ ImGui::SetCurrentContext(context);
  // After a resize only the swap chain buffers were released (ReleaseForResize): rebuild them here. The ImGui DX12 backend bakes the
  // buffer count and the RTV format in, so a change of either needs the full teardown and a fresh Initialize on the next Present.
  if(backend==Backend::DX12&&frames.empty()){DXGI_SWAP_CHAIN_DESC now{};if(FAILED(swap->GetDesc(&now))||now.BufferCount!=backendFrames||now.BufferDesc.Format!=format||!BuildFrames(swap)){Log("Resize: swap chain format or buffer count changed, or its buffers could not be rebuilt; renderer restarted");CleanupRenderer();return;}}
  if(!rendererReady.load()){rendererReady=true;if(readyEvent)SetEvent(readyEvent);}   // ready again after a resize
  hideFrame=backend==Backend::DX12&&overlay::streamHide.load()&&!Hide().failed;
- if(toggleRequested.exchange(false))overlay::ToggleMenu(gameWindow);if(closeRequested.exchange(false))overlay::CloseMenu(gameWindow);
+ const auto command=menuCommand.exchange(MenuCommand::None);
+ if(command==MenuCommand::Close)overlay::CloseMenu(gameWindow);
+ else if(command==MenuCommand::Toggle||(command==MenuCommand::Open&&!overlay::MenuIsOpen()))overlay::ToggleMenu(gameWindow);
  {std::vector<InputMessage> pending;{std::lock_guard<std::mutex> queueLock(inputQueueMutex);pending.swap(inputQueue);}for(auto& input:pending){if((input.message==WM_KEYDOWN||input.message==WM_SYSKEYDOWN)&&!(input.lparam&(1LL<<30)))overlay::HandleKey((unsigned)input.wparam,input.lparam);ImGui_ImplWin32_WndProcHandler(input.hwnd,input.message,input.wparam,input.lparam);}}
  // new font sizes baked between two frames: drop the font texture, the backend recreates it in NewFrame
  if(overlay::FontsRebuild()){if(backend==Backend::DX11)ImGui_ImplDX11_InvalidateDeviceObjects();else{Flush12();ImGui_ImplDX12_InvalidateDeviceObjects();}}
@@ -386,15 +429,33 @@ HRESULT DispatchPresent1(IDXGISwapChain1* swap,UINT interval,UINT flags,const DX
 // DXGI_ERROR_INVALID_CALL and stops). A failed GPU wait is not reported to the game, which treats any error as fatal.
 // Only what references the swap chain buffers or is sized to the window is released; the ImGui context, fonts, backend,
 // descriptor heap, queue objects, dynamic images and the window procedure survive (the menu is still closed, as before).
-void ReleaseForResize(IDXGISwapChain* swap){std::lock_guard<std::recursive_mutex> lock(renderMutex);if(swap!=activeSwap)return;insidePresent=true;rendererReady=false;if(readyEvent)ResetEvent(readyEvent);   // not ready until the next Present rebuilds the buffers
- if(backend==Backend::DX12&&!Flush12()&&!Flush12())Log("Resize: GPU wait timed out; overlay resources released anyway");
- ReleaseBlur();ReleaseMotion();currentFrame=nullptr;if(context){ImGui::SetCurrentContext(context);overlay::CloseMenu(gameWindow);}
- target11.Reset();
- // list12 is closed but may still name the old buffers: reset it on an allocator that is about to be destroyed, then close it again.
+void FinishResize(){
+ resizeWait=0;retryResizeSignal=false;
+ ReleaseBlur();ReleaseMotion();target11.Reset();
  if(list12&&!frames.empty()&&frames[0].allocator&&SUCCEEDED(list12->Reset(frames[0].allocator.Get(),nullptr)))list12->Close();
- frames.clear();rtvHeap.Reset();insidePresent=false;}
-HRESULT DispatchResize(IDXGISwapChain* swap,UINT count,UINT width,UINT height,DXGI_FORMAT newFormat,UINT flags,Resize original){ReleaseForResize(swap);std::lock_guard<std::recursive_mutex> lock(renderMutex);return original(swap,count,width,height,newFormat,KeepTearing(swap,flags));}
-HRESULT DispatchResize1(IDXGISwapChain3* swap,UINT count,UINT width,UINT height,DXGI_FORMAT newFormat,UINT flags,const UINT* masks,IUnknown*const* queues,Resize1 original){static std::atomic<bool> seen{false};if(!seen.exchange(true))Log("Swap chain resized through ResizeBuffers1; overlay buffers released first");ReleaseForResize(swap);std::lock_guard<std::recursive_mutex> lock(renderMutex);return original(swap,count,width,height,newFormat,KeepTearing(swap,flags),masks,queues);}
+ frames.clear();rtvHeap.Reset();
+}
+void ReleaseForResize(IDXGISwapChain* swap){
+ if(swap!=activeSwap)return;
+ insidePresent=true;rendererReady=false;currentFrame=nullptr;
+ if(readyEvent)ResetEvent(readyEvent);
+ if(context){ImGui::SetCurrentContext(context);overlay::CloseMenu(gameWindow);}
+ if(backend==Backend::DX12&&queue12&&fence12&&device12){
+  const auto pending=++fenceValue;
+  retryResizeSignal=FAILED(queue12->Signal(fence12.Get(),pending));
+  const bool simulate=OwnProbeProcess()&&GetEnvironmentVariableW(L"NICKEL_PROBE_DEFER_RESIZE",nullptr,0)>0;
+  if((simulate||retryResizeSignal||!FenceWait(pending))&&SUCCEEDED(device12->GetDeviceRemovedReason())){
+   // Let DXGI own the back buffers during ResizeBuffers. Keep our allocators,
+   // descriptors and post-processing resources alive until the fence completes.
+   for(auto& frame:frames)frame.buffer.Reset();
+   if(!resizeWait)Log("Resize: waiting for GPU before rebuilding the overlay");
+   resizeWait=pending;insidePresent=false;return;
+  }
+ }
+ FinishResize();insidePresent=false;
+}
+HRESULT DispatchResize(IDXGISwapChain* swap,UINT count,UINT width,UINT height,DXGI_FORMAT newFormat,UINT flags,Resize original){std::lock_guard<std::recursive_mutex> lock(renderMutex);ReleaseForResize(swap);return original(swap,count,width,height,newFormat,KeepTearing(swap,flags));}
+HRESULT DispatchResize1(IDXGISwapChain3* swap,UINT count,UINT width,UINT height,DXGI_FORMAT newFormat,UINT flags,const UINT* masks,IUnknown*const* queues,Resize1 original){static std::atomic<bool> seen{false};if(!seen.exchange(true))Log("Swap chain resized through ResizeBuffers1; overlay buffers released first");std::lock_guard<std::recursive_mutex> lock(renderMutex);ReleaseForResize(swap);return original(swap,count,width,height,newFormat,KeepTearing(swap,flags),masks,queues);}
 HRESULT STDMETHODCALLTYPE PresentA(IDXGISwapChain* s,UINT i,UINT f){return DispatchPresent(s,i,f,originalPresent[0]);}HRESULT STDMETHODCALLTYPE PresentB(IDXGISwapChain* s,UINT i,UINT f){return DispatchPresent(s,i,f,originalPresent[1]);}
 HRESULT STDMETHODCALLTYPE Present1A(IDXGISwapChain1* s,UINT i,UINT f,const DXGI_PRESENT_PARAMETERS* p){return DispatchPresent1(s,i,f,p,originalPresent1[0]);}HRESULT STDMETHODCALLTYPE Present1B(IDXGISwapChain1* s,UINT i,UINT f,const DXGI_PRESENT_PARAMETERS* p){return DispatchPresent1(s,i,f,p,originalPresent1[1]);}
 HRESULT STDMETHODCALLTYPE Resize1A(IDXGISwapChain3* s,UINT c,UINT w,UINT h,DXGI_FORMAT f,UINT flags,const UINT* m,IUnknown*const* q){return DispatchResize1(s,c,w,h,f,flags,m,q,originalResize1[0]);}HRESULT STDMETHODCALLTYPE Resize1B(IDXGISwapChain3* s,UINT c,UINT w,UINT h,DXGI_FORMAT f,UINT flags,const UINT* m,IUnknown*const* q){return DispatchResize1(s,c,w,h,f,flags,m,q,originalResize1[1]);}
@@ -508,7 +569,7 @@ DWORD WINAPI Worker(void*){
 }
 }
 BOOL APIENTRY DllMain(HMODULE module,DWORD reason,LPVOID){if(reason==DLL_PROCESS_ATTACH){ownModule=module;DisableThreadLibraryCalls(module);auto thread=CreateThread(nullptr,0,Worker,nullptr,0,nullptr);if(thread)CloseHandle(thread);}return TRUE;}
-extern "C" __declspec(dllexport) BOOL NickelProbeOpenMenu(){if(!OwnProbeProcess())return FALSE;toggleRequested=true;return TRUE;}
+extern "C" __declspec(dllexport) BOOL NickelProbeOpenMenu(){if(!OwnProbeProcess())return FALSE;menuCommand.store(MenuCommand::Open);return TRUE;}
 extern "C" __declspec(dllexport) BOOL NickelProbeGetState(NickelProbeState* state){if(!OwnProbeProcess())return FALSE;if(!state||state->size!=sizeof(NickelProbeState)||state->version!=NickelProbeStateVersion)return FALSE;std::lock_guard<std::recursive_mutex> lock(renderMutex);if(context)ImGui::SetCurrentContext(context);state->rendererReady=rendererReady?TRUE:FALSE;state->menuOpen=overlay::MenuIsOpen()?TRUE:FALSE;state->submittedFrames=submittedFrames;return TRUE;}
 extern "C" __declspec(dllexport) BOOL NickelProbeStop(){if(!OwnProbeProcess())return FALSE;MH_DisableHook(MH_ALL_HOOKS);std::lock_guard<std::recursive_mutex> lock(renderMutex);insidePresent=true;if(backend==Backend::DX12&&!Flush12()){insidePresent=false;return FALSE;}CleanupRenderer();{std::lock_guard<std::mutex> queueLock(queueMutex);observedQueue.Reset();}MH_Uninitialize();insidePresent=false;Log("Own-process probe shutdown completed");return TRUE;}
 

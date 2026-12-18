@@ -85,12 +85,13 @@ enum class InstallStatus : uint8_t {
     NotInstalled,   // Update / Uninstall of an id without a record
     BadPackage,     // the bytes do not match their hash, are too large, hold a NUL byte, or a script is not UTF-8
     InvalidName,
-    Failed,         // the disk refused; nothing changed
+    Failed,
+    RecoveryRequired, // the automatic rollback could not finish
 };
 
 inline const char* InstallStatusName(InstallStatus status) {
     static const char* const kNames[] = {"done", "name conflict", "modified", "not installed", "bad package",
-            "invalid name", "failed"};
+            "invalid name", "failed", "recovery required"};
     const size_t index = static_cast<size_t>(status);
     return index < sizeof(kNames) / sizeof(kNames[0]) ? kNames[index] : "unknown";
 }
@@ -489,8 +490,8 @@ public:
         std::vector<InstallRecord> records = records_[Slot(package.kind)];
         records.push_back(record);
         if (!SaveLocked(package.kind, records)) {
-            UndoWrite(package.kind, name, record.sha256, replacedScript, configBackup);
-            outcome.status = InstallStatus::Failed;
+            outcome.status = UndoWrite(package.kind, name, record.sha256, replacedScript, configBackup)
+                    ? InstallStatus::Failed : InstallStatus::RecoveryRequired;
             return outcome;
         }
         outcome.record = record;
@@ -792,9 +793,8 @@ private:
         if (!MoveFileExW(temporary.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH)) {
             const DWORD error = GetLastError();
             DeleteFileW(temporary.c_str());
-            if (!backup.empty()) {
-                MoveFileExW(backup.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH);
-            }
+            if (!backup.empty() && !MoveFileExW(backup.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH))
+                return InstallStatus::RecoveryRequired;
             return error == ERROR_ALREADY_EXISTS || error == ERROR_FILE_EXISTS ? InstallStatus::NameConflict
                                                                                : InstallStatus::Failed;
         }
@@ -827,22 +827,26 @@ private:
     // Takes back an install whose record could not be saved. A replaced file is put back: the engine's backup of a
     // script (RestoreBackup swaps it with the PUBLIC file, which becomes the backup; the restored script stays held
     // until Start), or the moved config. Only a fresh install is removed.
-    void UndoWrite(Kind kind, const std::string& name, const std::string& sha, bool replacedScript,
+    bool UndoWrite(Kind kind, const std::string& name, const std::string& sha, bool replacedScript,
             const std::wstring& configBackup) {
         if (kind == Kind::Script) {
-            if (options_.scripts != nullptr) {
-                if (replacedScript) {
-                    options_.scripts->RestoreBackup(name, sha);
-                } else {
-                    options_.scripts->Remove(name, sha);
-                }
-            }
-        } else if (!configBackup.empty()) {
-            MoveFileExW(configBackup.c_str(), FilePath(Kind::Config, name).c_str(),
-                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
-        } else {
-            DeleteFileW(FilePath(Kind::Config, name).c_str());
+            if (!options_.scripts) return false;
+            const auto result = replacedScript ? options_.scripts->RestoreBackup(name, sha)
+                                               : options_.scripts->Remove(name, sha);
+            return result == overlay::ScriptFileResult::Done;
         }
+        // Never discard a replacement created by another writer during the failed install.
+        const auto target = FilePath(Kind::Config, name);
+        const auto copy = BackupPath(name);
+        if (copy.empty() || !MoveFileExW(target.c_str(), copy.c_str(), MOVEFILE_WRITE_THROUGH)) return false;
+        std::string data;
+        if (!detail::ReadAll(copy, &data, 16u << 20) || detail::HashHex(data) != sha) {
+            if (!MoveFileExW(copy.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH)) return false;
+            return false;
+        }
+        if (!configBackup.empty() && !MoveFileExW(configBackup.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH))
+            return false;
+        return DeleteFileW(copy.c_str()) != 0;
     }
 
     InstallOutcome UpdateLocked(const Package& package, bool replaceLocalEdits) {

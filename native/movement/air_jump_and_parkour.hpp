@@ -1,6 +1,6 @@
 // Movement modules, group B: Air Jump, Long Jump, Reverse Step, Safe Walk, Jesus, Parkour.
 //
-// - Air Jump (LevelTick, client level): when the jump bit (bit 25 of MoveInput+0x10, true for one tick on a key press) is
+// - Air Jump (LevelTick, client level): when a new jump press (one-tick bit 25 or a rising held bit 7) is
 //   set while the player is NOT on the ground (OnGroundFlagComponent 0xc29078a0), an empty LocalPlayerJumpRequestComponent
 //   (0xda6293f1) is added to the local entity in the game's EnTT registry, exactly like a ground jump request. The sparse
 //   set insertion (pages of 0x800 entries at +8/+0x10/+0x18, packed array +0x20/+0x28/+0x30, deletion policy byte +0x40,
@@ -44,6 +44,7 @@
 #include "game_sticky_aim.hpp"
 #include "game_map.hpp"
 #include <MinHook.h>
+#include "air_jump_press.hpp"
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -54,6 +55,7 @@
 
 namespace game {
 struct MovementB{
+ AirJumpPress jumpPress;   // client level tick only
  std::atomic<bool> airJump{false},longJump{false},reverseStep{false},safeWalk{false},jesus{false};
  std::atomic<bool> wasLongJump{false};
  std::atomic<long> clientThread{0};
@@ -149,8 +151,10 @@ inline bool MoveBDirection(const Context& c,float* x,float* z){
 
 // ---- Air Jump -----------------------------------------------------------------------------------------------------
 inline void AirJumpWork(const Context& c){
- uintptr_t input=Move3Input(c);uint32_t bits{};if(!input||!Read(input+0x10,&bits)||!((bits>>25)&1))return;
- if(LocalHas(c,0xc29078a0u))return;
+ auto& press=MoveB().jumpPress;
+ uintptr_t input=Move3Input(c);uint32_t bits{};
+ if(menuPause.load()||!input||!Read(input+0x10,&bits)){press.reset();return;}
+ if(!press.read(c.actor,c.registry,c.entity,bits)||LocalHas(c,0xc29078a0u))return;
  uintptr_t registry{};uint32_t entity{};if(!ActorEntity(c.actor,&registry,&entity))return;
  uintptr_t storage{};if(!Storage(registry,0xda6293f1u,&storage))return;   // created by the game on the first ground jump
  uint32_t packed{};if(Packed(storage,entity,&packed))return;
@@ -187,7 +191,9 @@ inline void MoveBTickWork(){
  auto& m=MoveB();
  if(m.wasLongJump&&!m.longJump){std::lock_guard<std::mutex> lock(m.guard);m.ljVelocity=0;m.ljTicks=0;m.ljActive=false;m.ljLeft=false;m.ljPending=false;}
  m.wasLongJump=m.longJump.load();
- Context c{};if(!Local(&c)||!MoveBClientLevel(c))return;
+ Context c{};if(!Local(&c)){m.jumpPress.reset();return;}
+ if(!MoveBClientLevel(c))return;
+ if(!m.airJump)m.jumpPress.reset();
  m.clientThread.store((long)GetCurrentThreadId());
  if(m.airJump)AirJumpWork(c);
  if(m.longJump)LongJumpTickWork(c);

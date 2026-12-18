@@ -273,8 +273,9 @@ inline void PredictCleanup(bool local){auto& p=Predict();std::lock_guard<std::mu
  for(auto it=p.map.begin();it!=p.map.end();){const Prediction& r=it->second;if(r.hurt&&(double)(now-r.hurtNs)/1e6>30000.0&&r.attacked&&(double)(now-r.attackNs)/1e6>30000.0)it=p.map.erase(it);else ++it;}}
 // Displayed health by Health Mode (0 Auto: server health once it has dropped, otherwise the prediction;
 // 1 Server; 2 Predicted: prediction as soon as a hit is recorded)
-inline float PredictedHealth(uint64_t id,float serverHealth,float max,int mode){if(mode==1)return serverHealth;auto& p=Predict();std::lock_guard<std::mutex> lock(p.guard);auto f=p.map.find(id);
+inline float PredictedHealth(uint64_t id,float serverHealth,float max,int mode,bool* estimated=nullptr){if(estimated)*estimated=false;if(mode==1)return serverHealth;auto& p=Predict();std::lock_guard<std::mutex> lock(p.guard);auto f=p.map.find(id);
  if(mode==0){if(max>serverHealth){p.map[id].server=true;return serverHealth;}if(f==p.map.end()||f->second.server)return serverHealth;}
+ if(estimated)*estimated=mode==2||f!=p.map.end();
  if(f==p.map.end())return mode==2?max:serverHealth;const float h=f->second.health;return std::max(0.f,max<h?max:h);}
 inline void InstallPrediction(){predictAttack=PredictAttackGuarded;predictActorEvent=PredictActorEvent;predictLevelEvent=PredictLevelGuarded;}
 inline bool ReadCrosshairTarget(Target* target){

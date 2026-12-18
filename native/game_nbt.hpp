@@ -103,11 +103,23 @@ inline bool ReadJavaStructure(const Tag& r,Data& d){const Tag* size=r.get("size"
 inline bool ReadSponge(const Tag& root,Data& d){const Tag* r=root.get("Schematic");if(!r||r->type!=Compound)r=&root;const Tag* w=r->get("Width");const Tag* h=r->get("Height");const Tag* l=r->get("Length");if(!r->get("Version")||!w||!h||!l)return false;
  const Tag* pal=r->get("Palette");const Tag* data=r->get("BlockData");if(const Tag* bl=r->get("Blocks")){if(!pal)pal=bl->get("Palette");if(!data)data=bl->get("Data");}if(!pal||!data)return false;
  d.sx=(int)w->i;d.sy=(int)h->i;d.sz=(int)l->i;if(d.sx<=0||d.sy<=0||d.sz<=0)return false;const size_t total=(size_t)d.sx*d.sy*d.sz;if(total>0x4000000)return false;   // not a game address: size limit
- int maxId=-1;for(auto& [k,v]:pal->comp)maxId=std::max<int>(maxId,(int)v.i);if(maxId<0||maxId>65535)return false;d.palette.resize(maxId+1);for(auto& p:d.palette){p.name="minecraft:air";p.states=MakeCompound();}
+ int maxId=-1;for(auto& [k,v]:pal->comp){if(v.i<0||v.i>65535)return false;maxId=std::max<int>(maxId,(int)v.i);}if(maxId<0||maxId>65535)return false;d.palette.resize(maxId+1);for(auto& p:d.palette){p.name="minecraft:air";p.states=MakeCompound();}
  for(auto& [k,v]:pal->comp)d.palette[(size_t)v.i]=JavaEntry(k);d.l0.assign(total,-1);d.l1.assign(total,-1);
- size_t at=0,index=0;while(at<data->array.size()&&index<total){uint32_t value=0;int shift=0;for(;;){const uint8_t b=(uint8_t)data->array[at++];value|=(uint32_t)(b&0x7f)<<shift;shift+=7;if(!(b&0x80)||at>=data->array.size())break;}
+ // Each cell must have one complete palette index. Never turn a truncated file into a partial build.
+ size_t at=0,index=0;
+ while(index<total){
+  uint32_t value=0;
+  for(unsigned shift=0;;shift+=7){
+   if(at>=data->array.size()||shift>28)return false;
+   const uint8_t byte=(uint8_t)data->array[at++];
+   if(shift==28&&(byte&0xf0))return false;
+   value|=uint32_t(byte&0x7f)<<shift;
+   if(!(byte&0x80))break;
+  }
+  if(value>=d.palette.size())return false;
   const int x=(int)(index%d.sx),z=(int)((index/d.sx)%d.sz),y=(int)(index/((size_t)d.sx*d.sz));d.l0[Index(d,x,y,z)]=(int32_t)value;++index;}   // Sponge order: y, z, x
- if(const Tag* off=r->get("Offset"))if(off->array.size()>=3){d.hasOrigin=true;d.ox=(int)off->array[0];d.oy=(int)off->array[1];d.oz=(int)off->array[2];}d.format=2;return true;}
+ if(at!=data->array.size())return false;
+ if(const Tag* off=r->get("Offset")){if(off->array.size()!=3)return false;d.hasOrigin=true;d.ox=(int)off->array[0];d.oy=(int)off->array[1];d.oz=(int)off->array[2];}d.format=2;return true;}
 inline bool ReadLitematic(const Tag& r,Data& d){const Tag* regions=r.get("Regions");if(!regions||regions->comp.empty())return false;
  // Regions merged into their bounding box (positions relative to the schematic origin).
  int lo[3]={1<<30,1<<30,1<<30},hi[3]={-(1<<30),-(1<<30),-(1<<30)};

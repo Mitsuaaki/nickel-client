@@ -40,8 +40,8 @@
 // bridges and down swims, jump for pillars / ladders / swim up / in water / ascends and parkour; the view pitches to the
 // first step at least 3 blocks away (+1.2, clamped -20..40). Long falls with the bucket flag place water on the highest
 // full block under the player (within 12 blocks, aim within 12 deg, before the fall speed would make it late) and pick
-// it up again on landing. Stuck 100 ticks -> stuck spot + new search; far from the path -> new search; a step that is no
-// longer valid (checked every 10 ticks) -> new search; new searches are at least 500 ms apart. Progress watchdog: 200 ticks
+// it up again on landing. A blocked landing or 45 ticks without reaching a step stops movement for a new plan.
+// The next eight steps are checked every ten ticks. Progress watchdog: 80 ticks
 // of steering without entering a cell not visited in the last 600 ticks or getting a block closer -> stuck spot + new
 // search; the third time in a row the goal is given up with the place and the move that kept failing.
 // Movement keys are written into the SprintIntent input (strafe / forward from the difference between the steering yaw
@@ -58,9 +58,10 @@
 //   Follow: the named player's cell (kept while the player is airborne); stop within Follow Distance (1.5 more to start
 //   again), new near goal when the player moved more than max(distance / 2, 2) and 500 ms passed; dead / missing: wait or go
 //   to the last seen cell once; 30 s lost -> finished.
-//   Mine / Chop: targets from the sub-chunk palettes within Cache Radius x 16 (nearest 96, without blocks skipped for 600 ticks,
-//   24 kept, rescanned every 20 ticks); "next to any target" goal; a target in reach with a free side is broken in place (3
-//   attempts, then skipped), drops are walked over for 60 ticks, Fast Mine takes the target nearest to the view and skips the
+//   Mine / Chop: scan nearby chunks first, at most 96 candidates per tick, keeping up to 24 matches at a time.
+//   Visible Only in Mine requires a clear ray to a face, walks without digging or
+//   placing, and waits for respawns when no targets remain. Otherwise a target in reach with a free side is broken in place.
+//   Walk to a confirmed drop for up to 60 ticks unless the inventory already gained items. Fast Mine takes the target nearest to the view and skips the
 //   drops; no target: random column goal within 48 blocks; Junk Items dropped (When Full / Always) with Inventory::dropSlot
 //   every 1000 ms, otherwise Stop When Full; count reached -> finished. Partial paths: next segment searched 1500 ms later.
 //   Tunnel: 1x2 along the facing axis, liquid next to the next cells or no path stops it, goal up to 8 blocks ahead.
@@ -71,8 +72,8 @@
 //   path support blocks (scaffolding, taken from the executor's placed cells; forgotten once air / liquid / the schematic
 //   block) are left out, and the missing-material counts are reset. Target choice: skip cells remembered as failed (400
 //   ticks); a cell to fill needs a matching stack in the inventory (else its block name is counted as missing) and prefers a
-//   solid neighbour; the first one that can be acted on now is taken, else the first reachable-by-walking one. None ->
-//   fails "Missing materials: name xN, ..." ("-" when empty). Acting now = the player box is outside the cell and, from the
+//   solid neighbour. Among supported targets, prioritize work in reach, shorter trips and the previous material.
+//   Acting now = the player box is outside the cell and, from the
 //   eye, the cell centre is within reach and either a free face of a block to clear is visible (game clip toward the face
 //   point 0.4 out) or a placement face passes the search (allowed faces from pillar_axis, slab / stair half from
 //   vertical_half / upside_down_bit -> click height 0.25 / 0.75, line-of-sight clip). Otherwise the goal is the set of
@@ -114,6 +115,7 @@
 #include "game_player.hpp"
 #include "game_movement_sim.hpp"
 #include "game_schematic.hpp"
+#include "movement/path_finder_rules.hpp"
 #include <algorithm>
 #include <map>
 #include <array>
@@ -135,11 +137,13 @@ namespace game {
 constexpr int kRotPathFinder=19,kRotPearlChaser=20,kActPathFinder=18,kActPearlChaser=19;
 
 // ============================================================================================ settings and shared state
-struct PfConfig{bool allowBreak=true,allowPlace=true,allowParkour=true,allowSprint=true,avoidMobs=true,pauseOnInput=true,bucketClutch=true,fastMine=false,stopWhenFull=true,saveTools=true,autoEat=true,renderPath=true,showThinking=true,throughWalls=true,silentRotations=false;
+struct PfConfig{bool smartMining=true,smoothMovement=true,autoResume=true,pathHud=true,mineStats=true;
+ bool allowBreak=true,allowPlace=true,allowParkour=true,allowSprint=true,avoidMobs=true,pauseOnInput=true,bucketClutch=true,visibleOnly=true,fastMine=false,stopWhenFull=true,saveTools=true,autoEat=true,renderPath=true,showThinking=true,throughWalls=true,silentRotations=false;
  int maxFall=3,maxClutchFall=40,searchTime=2000,cacheRadius=8,wanderRadius=96,junkMode=0;float smoothing=50,turnSpeed=45,searchGreed=1.25f,followDistance=3;
  std::vector<std::string> throwaway,protectedBlocks,mineBlocks,junkItems,waypoints;float pathColor[4]{1,.541f,.239f,1},thinkingColor[4]{1,.541f,.239f,.5f},goalColor[4]{1,.698f,.478f,1};};
-struct PfCommandRequest{int kind=0;int pos[3]{};int radius=0;std::string name;int count=0;std::vector<std::string> blocks;};   // 1 goto 2 follow 3 mine 4 wander 5 tunnel 6 chop 7 stop 8 pause 9 resume 10 recalculate 11 goto death 12 goto axis 13 build
+struct PfCommandRequest{PfMineArea area;int kind=0;int pos[3]{};int radius=0;std::string name;int count=0;std::vector<std::string> blocks;};   // 14 set area, 15 show area, 16 stats; 1 goto 2 follow 3 mine 4 wander 5 tunnel 6 chop 7 stop 8 pause 9 resume 10 recalculate 11 goto death 12 goto axis 13 build
 struct PfShared{std::mutex guard;PfConfig cfg;std::atomic<bool> enabled{false};std::deque<PfCommandRequest> queue;
+ std::vector<std::string> hud;
  int state=0,process=0,remaining=0;std::string detail;   // status: 0 Idle 1 Planning 2 Moving 3 Acting 4 Paused
  std::vector<std::array<float,3>> pathPoints,thinkPoints;bool hasGoal=false;float goalBox[6]{};PfConfig drawCfg;
  // executor input, written on the tick thread, applied in SprintIntent
@@ -151,11 +155,6 @@ inline void(*volatile pfSay)(const std::string&)=nullptr;   // chat feedback (wi
 inline void PfMessage(const std::string& text){if(auto f=pfSay)f(text);else if(actionLog)actionLog(("Path Finder: "+text).c_str());}
 
 // ============================================================================================ world model
-struct PfP{int x=0,y=0,z=0;};
-inline bool operator==(const PfP& a,const PfP& b){return a.x==b.x&&a.y==b.y&&a.z==b.z;}
-inline bool operator!=(const PfP& a,const PfP& b){return !(a==b);}
-inline PfP PfAdd(const PfP& a,int dx,int dy,int dz){return PfP{a.x+dx,a.y+dy,a.z+dz};}
-inline uint64_t PfKey(const PfP& p){return ((uint64_t)(uint32_t)(p.x&0x3ffffff)<<38)|((uint64_t)(uint32_t)(p.z&0x3ffffff)<<12)|(uint64_t)((p.y+64)&0xfff);}
 // Record fields: passable, solid = standable, top = standing height, speed factor, climbable, closed door, replaceable,
 // place = full solid face to place against, gravity, avoid = hazard, cls = liquid (1 water, 2 lava), hard = hardness.
 struct PfRec{uint8_t known=0,passable=0,solid=0,climb=0,door=0,replace=0,place=0,gravity=0,avoid=0,cls=0;float top=1.f,speed=1.f,hard=-1.f;uint64_t block=0;};
@@ -368,7 +367,7 @@ struct PfHeapEntry{double f,h,g;uint32_t idx;};
 struct PfStep{PfP from,to;uint8_t type=0;double cost=0;PfP brk[4];uint8_t nbrk=0;bool hasPlace=false;PfP place;bool hasDoor=false;PfP door;bool bucket=false;};
 inline PfStep PfStepOf(const PfP& from,const PfMove& m){PfStep s;s.from=from;s.to=m.pos;s.type=m.type;s.cost=m.cost;s.nbrk=std::min<uint8_t>(m.res.nbreaks,4);
  for(int i=0;i<s.nbrk;++i)s.brk[i]=PfP{m.res.breaks[i][0],m.res.breaks[i][1],m.res.breaks[i][2]};s.hasPlace=m.res.support;s.place=m.res.supportCell;s.hasDoor=m.res.door;s.door=m.res.doorCell;s.bucket=m.res.bucket;return s;}
-struct PfSearch{PfView view;PfGoal goal;PfP start;std::vector<PfNode> nodes;std::unordered_map<uint64_t,uint32_t> index;std::vector<PfHeapEntry> heap;
+struct PfSearch{std::unordered_set<uint64_t> blocked;PfView view;PfGoal goal;PfP start;std::vector<PfNode> nodes;std::unordered_map<uint64_t,uint32_t> index;std::vector<PfHeapEntry> heap;
  int status=0;bool grounded=false;uint32_t endNode=0;double bestVal[7]{};uint32_t bestNode[7]{};double greed=1.25;int64_t began=0;double maxMs=2000;int cap=0;std::vector<PfStep> moves;
  std::vector<std::array<float,3>> sample;};
 inline bool PfHeapLess(const PfHeapEntry& a,const PfHeapEntry& b){if(a.f!=b.f)return a.f>b.f;return a.h>b.h;}   // std heap: "less" = worse
@@ -379,7 +378,9 @@ inline void PfSearchBegin(PfSearch& S){S.nodes.clear();S.index.clear();S.heap.cl
 inline double PfFactor(PfSearch& S,const PfP& p){double f=1.0;if(S.view.avoid.count(PfKey(p)))f=S.view.avoidFactor;
  for(auto& r:S.view.regions){const int a=p.x-r.c.x,b=p.y-r.c.y,c=p.z-r.c.z;if(a*a+b*b+c*c<=r.r2)f*=r.f;}return f;}
 inline void PfExpand(PfSearch& S,uint32_t i){std::vector<PfMove> moves;const PfP from=S.nodes[i].p;PfMoves(S.view,from,moves);
- for(auto& m:moves){const int placed=S.nodes[i].placed+(m.res.support?1:0);if(placed>S.cap)continue;
+ for(auto& m:moves){
+  if(!S.blocked.empty()&&S.blocked.count(PfKey(m.pos)))continue;
+  const int placed=S.nodes[i].placed+(m.res.support?1:0);if(placed>S.cap)continue;
   const double factor=PfFactor(S,m.pos);const double step=factor*m.cost;const double g2=S.nodes[i].g+step;const uint64_t key=PfKey(m.pos);auto f=S.index.find(key);uint32_t idx;
   if(f==S.index.end()){PfNode nn;nn.p=m.pos;nn.h=S.goal.h(m.pos)*S.greed;nn.g=1e300;idx=(uint32_t)S.nodes.size();S.nodes.push_back(nn);S.index.emplace(key,idx);}
   else{idx=f->second;if(S.nodes[idx].g<=g2)continue;}
@@ -415,19 +416,47 @@ struct PfSelf{Context c{};uintptr_t actor=0;uint64_t region=0;float eye[3]{},bb[
 struct PfExec{float yaw=0,mv[2]{};bool sprint=false,jump=false,sneak=false,active=false,holdJump=false;int stall=0;
  PfP water;bool waterPending=false;int waterTicks=0;std::vector<PfP> placed;
  float look[3]{};bool hasLook=false;float fixedYaw=0;bool fixedOn=false;PfP brkPos;bool breaking=false;uint8_t face=0xff;int brkTicks=0;double clock=0;
- PfP placePos;bool placing=false;int placeTries=0,placeCooldown=0;PfP doorPos;bool doorOn=false;int doorCooldown=0;float tolerance=12.f;int minDurability=0;bool toolWorn=false;};
+ PfP placePos;bool placing=false;int placeTries=0,placeCooldown=0;PfP doorPos;bool doorOn=false;int doorCooldown=0,doorTries=0;float tolerance=12.f;int minDurability=0;bool toolWorn=false;};
 struct PfOut{uint8_t status=0;float yaw=0,pitch=0;bool hasRot=false,instant=false,acted=false;};   // status: 0 moving, 1 arrived, 2 stuck, 3 off path, 4 failed
-struct PfStuck{PfP p;int64_t at=0;int count=0;};
+struct PfStuck{PfP p;int64_t at=0;int count=0;int64_t blockedUntil=0;};
 // Process tick result: 0 continue (with or without a goal), 1 finished, 2 failed; the goal id changes when the process makes a new
 // goal; break / place restrict the search options; retarget keeps following the current path while the new search runs.
 struct PfProcOut{int result=0;bool hasGoal=false;uint64_t goalId=0;PfGoal goal;bool brk=true,place=true,retarget=false;std::string status,message;};
 struct PfGotoState{PfGoal goal;std::string label;int fails=0;uint64_t goalId=0;};
 struct PfWanderState{int radius=96;bool hasGoal=false;PfP target;uint64_t goalId=0;std::mt19937 rng{std::random_device{}()};};
-struct PfFollowState{std::string name;float distance=3;int radius=3;bool hasLast=false;PfP last;bool hasGoal=false;PfP goalAt;uint64_t goalId=0;int64_t goalNs=0;bool goalTimer=true;
+struct PfFollowState{PfFollowMotion motion;int64_t predictAfter=0;std::string name;float distance=3;int radius=3;bool hasLast=false;PfP last;bool hasGoal=false;PfP goalAt;uint64_t goalId=0;int64_t goalNs=0;bool goalTimer=true;
  bool lastSeenGoal=false;uint64_t lastSeenId=0;bool lost=false,lostTimer=false;int64_t lostNs=0;bool close=false,chaseLast=true;};
-struct PfMineTry{int count=0;int64_t at=0;};
+// Quantities per item type ignore hotbar changes, stack splits and pickaxe wear.
+struct PfMineInventory{
+ std::array<std::pair<uint64_t,int>,36> items{};int used=0;bool valid=false;
+ void add(uint64_t item,int count){
+  for(int i=0;i<used;++i)if(items[i].first==item){items[i].second+=count;return;}
+  if(used<36)items[used++]={item,count};}
+ int quantity(uint64_t item)const{
+  for(int i=0;i<used;++i)if(items[i].first==item)return items[i].second;
+  return 0;}
+ template<class Accept> int increase(const PfMineInventory& before,Accept accept)const{
+  if(!valid||!before.valid)return 0;
+  int result=0;
+  for(int i=0;i<used;++i){
+   const int delta=items[i].second-before.quantity(items[i].first);
+   if(delta>0&&accept(i))result+=delta;
+  }
+  return result;}
+ bool gainedSince(const PfMineInventory& before)const{return increase(before,[](int){return true;})>0;}
+};
+struct PfDropSnapshot{
+ std::vector<std::pair<uintptr_t,int>> stacks;
+ bool fresh(uintptr_t actor,int count)const{
+  for(const auto& item:stacks)if(item.first==actor)return count>item.second;
+  return true;}
+};
 struct PfMineState{std::vector<std::string> patterns;std::string label;int count=0,radius=128,mined=0,rescan=0;int64_t tick=0;std::vector<PfP> targets;bool anyGoal=false;uint64_t anyId=0;
- std::unordered_map<uint64_t,int64_t> skip;std::unordered_map<uint64_t,PfMineTry> tries;bool fixed=false;PfP target;bool collecting=false;PfP pickup;int pickupTicks=0;uint64_t pickupId=0;
+ PfMineInventory before;bool sawDrop=false;
+ PfLoot selectedLoot,loot;PfDropSnapshot nearby;int received=0;bool observed=false,tracking=false;
+ int64_t receiptUntil=0;
+ PfSessionTime time;std::vector<PfP> candidates,chunks,recent;size_t cursor=0;PfP scanOrigin;
+ std::unordered_map<uint64_t,int64_t> skip;bool fixed=false,started=false,visible=false;int workTicks=0,waitTicks=0;PfP target;bool collecting=false;PfP pickup;int pickupTicks=0;uint64_t pickupId=0;
  bool searching=false;PfP searchAt;uint64_t searchId=0;std::mt19937 rng{std::random_device{}()};std::unordered_map<uint64_t,uint8_t> match;};
 struct PfTunnelState{int dx=0,dz=1,length=0,progress=0,goalIdx=0;bool started=false,gap=false,hasGoal=false;PfP origin;PfP goalAt;uint64_t goalId=0;};
 // Build: a schematic cell to fill (block) or to clear (block 0); half 0 none / 1 bottom / 2 top; occupied = the world cell holds
@@ -437,8 +466,10 @@ struct PfBuildState{std::vector<PfBuildTarget> targets;PfBuildTarget cur;bool pl
  std::unordered_map<uint64_t,int64_t> failed;std::map<std::string,int> missing;std::unordered_set<uint64_t> orientFailed;   // failed: cell -> tick it is retried from
  bool goalOn=false;PfP goalFor;PfGoal goal;uint64_t goalId=0;   // last stand-cell goal and the cell it was made for
  std::vector<PfP> scaffold;std::unordered_set<uint64_t> scaffoldSet;bool scBreaking=false;PfP scAt;
- bool moveTimer=true;int64_t moveNs=0;uint64_t moveBlock=0;int moveCount=0;};   // inventory -> hotbar moves
+ uint64_t lastMaterial=0;bool moveTimer=true;int64_t moveNs=0;uint64_t moveBlock=0;int moveCount=0;};   // inventory -> hotbar moves
 struct PfController{
+ PfMineArea area;bool interrupted=false;std::string note;int64_t noteUntil=0,nextSpawnerScan=0;
+ int actionTicks=0;PfP actionCell;
  int proc=kPfNone,state=0;PfGoal goal;bool hasGoal=false;uint64_t goalId=0,nextId=1;std::string status;std::unique_ptr<PfSearch> search;bool replanSearch=false;PfWorld world;PfOpt lastOpt;bool procBreak=true,procPlace=true;
  std::vector<PfStep> path;bool hasPath=false,pathComplete=false,arrived=false,noPath=false;PfExec exec;int64_t tick=0,planAt=0;
  int dimension=-1;   // dimension of the last tick (-1 unknown): a change ends the running process
@@ -475,7 +506,7 @@ inline void PfToWorld(float lx,float lz,float yaw,float* wx,float* wz){const flo
 inline float PfTurn(float cur,float want,float turn){float d=fmodf(want-cur+180.f,360.f);if(d<0.f)d+=360.f;d-=180.f;d=std::max(-turn,std::min(turn,d));float r=fmodf(cur+d+180.f,360.f);if(r<0.f)r+=360.f;return r-180.f;}
 inline bool PfLookAngles(const PfExec& e,const PfSelf& s,float* yaw,float* pitch){if(!e.hasLook)return false;const float dx=e.look[0]-s.eye[0],dy=e.look[1]-s.eye[1],dz=e.look[2]-s.eye[2];
  *pitch=std::atan2(dy,std::sqrt(dx*dx+dz*dz))*-57.29578f;*yaw=e.fixedOn?e.fixedYaw:std::atan2(-dx,dz)*57.29578f;return true;}
-inline bool PfWithin(const PfSelf& s,float yaw,float pitch,float tol){return std::fabs(fmodf(yaw-s.yaw,360.f))<=tol&&std::fabs(pitch-s.pitch)<=tol;}
+inline bool PfWithin(const PfSelf& s,float yaw,float pitch,float tol){return std::fabs(PfAngleDelta(yaw,s.yaw))<=tol&&std::fabs(pitch-s.pitch)<=tol;}
 
 // ---- live block checks (game blocks, not the cache)
 inline uint64_t PfLiveBlock(const PfSelf& s,const PfP& p){return s.region?PfBlockRaw(s.c,s.region,p.x,p.y,p.z):0;}
@@ -503,7 +534,7 @@ inline void PfUseOn(const PfSelf& s,const PfP& p,uint8_t face,const float* rel){
 inline void PfInputHold(PfExec& e,const PfSelf& s){e.yaw=s.yaw;e.mv[0]=e.mv[1]=0;e.sprint=e.jump=e.sneak=false;e.active=true;e.holdJump=false;}
 inline void PfLookOut(const PfExec& e,const PfSelf& s,PfOut& out){float y,p;out.hasRot=PfLookAngles(e,s,&y,&p);if(out.hasRot){out.yaw=y;out.pitch=p;}}
 inline void PfStopDestroy(PfExec& e,const PfSelf* s){if(e.breaking&&s){const uint64_t gm=PfGm(*s);const uint64_t f=gm?Virtual0(s->c,gm,0x20):0;if(f){int32_t at[3]={e.brkPos.x,e.brkPos.y,e.brkPos.z};reinterpret_cast<void(*)(uint64_t,int32_t*)>(f)(gm,at);}}e.breaking=false;}
-inline void PfResetInteraction(PfExec& e,const PfSelf* s){PfStopDestroy(e,s);e.placing=false;e.doorOn=false;e.hasLook=false;e.placeTries=0;e.placeCooldown=0;e.doorCooldown=0;}
+inline void PfResetInteraction(PfExec& e,const PfSelf* s){PfStopDestroy(e,s);e.placing=false;e.doorOn=false;e.hasLook=false;e.placeTries=0;e.placeCooldown=0;e.doorCooldown=0;e.doorTries=0;}
 inline void PfExecClear(PfExec& e,const PfSelf* s){PfResetInteraction(e,s);e.waterPending=false;e.waterTicks=0;e.yaw=0;e.mv[0]=e.mv[1]=0;e.sprint=e.jump=e.sneak=false;e.active=false;e.holdJump=false;}
 // Stand towards point P while acting: move at min(2d, 1) towards P in the look yaw when farther than 0.2.
 inline void PfHold(PfExec& e,const PfSelf& s,const float* P,PfOut& out){
@@ -531,10 +562,10 @@ inline int PfBestTool(const PfSelf& s,uint64_t block,int current,int minDur){con
  int best=-1;float score=-1.f;const uint64_t cur=ActionStackAt(s.c,box,current);if(PfToolOk(s.c,cur,minDur)){best=current;score=PfToolSpeed(s.c,cur,block);}
  for(int i=0;i<n;++i){const uint64_t st=ActionStackAt(s.c,box,i);if(!PfToolOk(s.c,st,minDur))continue;const float v=PfToolSpeed(s.c,st,block);if(v>score){score=v;best=i;}}return best;}
 // Break one cell: 1 done (air or liquid), 0 working / waiting for the aim, 2 failed (out of reach, no game mode, 600 ticks, worn tool).
-inline int PfBreak(PfExec& e,const PfSelf& s,const PfP& p,float reach){
- uint8_t a{},b{};const uint64_t block=PfLiveBlock(s,p);if(!BlockFlags(block,&a,&b)||a==0||(b&2)){if(e.breaking&&e.brkPos==p)e.breaking=false;e.hasLook=false;return 1;}
+inline int PfBreakBlock(PfExec& e,const PfSelf& s,const PfP& p,float reach,uint64_t block,bool* started,uint8_t visibleFace=0xff){
+ uint8_t a{},b{};if(!BlockFlags(block,&a,&b)||a==0||(b&2)){if(e.breaking&&e.brkPos==p)e.breaking=false;e.hasLook=false;return 1;}
  if(!PfInReach(s,p,reach))return 2;
- const uint8_t face=(e.breaking&&e.brkPos==p&&e.face<6)?e.face:PfFace(s,p);PfAimFace(e,p,face);
+ const uint8_t face=visibleFace<6?visibleFace:(e.breaking&&e.brkPos==p&&e.face<6)?e.face:PfFace(s,p);PfAimFace(e,p,face);
  float yaw,pitch;PfLookAngles(e,s,&yaw,&pitch);if(!PfWithin(s,yaw,pitch,e.tolerance))return 0;
  const uint64_t gm=PfGm(s);const uint64_t box=ActionContainer(s.actor);int32_t* sel=ActionSelected(s.actor);if(!gm||!box||!sel)return 2;
  uint8_t* destroying=(uint8_t*)(s.actor+F_ACTOR(0xb4a));const uint8_t was=*destroying;*destroying=1;int32_t at[3]={p.x,p.y,p.z};bool done=false;int result=0;
@@ -548,15 +579,21 @@ inline int PfBreak(PfExec& e,const PfSelf& s,const PfP& p,float reach){
   if(any<0){if(safe>=0)*sel=safe;go=true;}
   else if(safe>=0&&PfToolSpeed(s.c,ActionStackAt(s.c,box,any),block)<=PfToolSpeed(s.c,ActionStackAt(s.c,box,safe),block)){*sel=safe;go=true;}
   if(!go){e.toolWorn=true;result=2;}
-  else{const uint64_t f=Virtual0(s.c,gm,0x08);if(f)reinterpret_cast<bool(*)(uint64_t,int32_t*,uint8_t,bool*)>(f)(gm,at,face,&done);ActionSwing(s.c,s.actor,2);
+  else{const uint64_t f=Virtual0(s.c,gm,0x08);if(f){reinterpret_cast<bool(*)(uint64_t,int32_t*,uint8_t,bool*)>(f)(gm,at,face,&done);if(started)*started=true;}ActionSwing(s.c,s.actor,2);
    e.brkPos=p;e.breaking=true;e.face=face;e.brkTicks=0;e.clock=BbGmClock(gm);if(done)e.breaking=false;}}
  *destroying=was;return result;}
+inline int PfBreak(PfExec& e,const PfSelf& s,const PfP& p,float reach){return PfBreakBlock(e,s,p,reach,PfLiveBlock(s,p),nullptr);}
+// Three unanswered uses are enough to try a different route.
+inline bool PfDoorBlocked(const PfExec& e,const PfP& p){
+ return e.doorOn&&e.doorPos==p&&e.doorTries>=3&&e.doorCooldown<=0;}
 // Door: 1 used, 0 cooling down / waiting for the aim, 2 out of reach.
 inline int PfDoor(PfExec& e,const PfSelf& s,const PfP& p,float reach){
+ if(PfDoorBlocked(e,p))return 2;
+ if(!e.doorOn||e.doorPos!=p)e.doorTries=0;
  if(e.doorOn&&e.doorPos==p&&e.doorCooldown>0){--e.doorCooldown;return 0;}
  if(!PfInReach(s,p,reach))return 2;const uint8_t face=PfFace(s,p);PfAimFace(e,p,face);float yaw,pitch;PfLookAngles(e,s,&yaw,&pitch);if(!PfWithin(s,yaw,pitch,e.tolerance))return 0;
  static const float n[6][3]={{0,-1,0},{0,1,0},{0,0,-1},{0,0,1},{-1,0,0},{1,0,0}};float rel[3];for(int i=0;i<3;++i)rel[i]=n[face][i]*.5f+.5f;
- PfUseOn(s,p,face,rel);ActionSwing(s.c,s.actor,3);e.doorPos=p;e.doorOn=true;e.doorCooldown=10;return 1;}
+ PfUseOn(s,p,face,rel);ActionSwing(s.c,s.actor,3);e.doorPos=p;e.doorOn=true;++e.doorTries;e.doorCooldown=10;return 1;}
 // Place a throwaway block: 1 the cell is no longer replaceable, 0 working, 2 no block / too many tries.
 inline int PfPlace(PfExec& e,const PfSelf& s,const PfP& p,float reach,const std::vector<std::string>& throwaway){
  if(!e.placing||e.placePos!=p){e.placePos=p;e.placing=true;e.placeTries=0;e.placeCooldown=0;}
@@ -641,28 +678,44 @@ inline float PfSimApproach(const MsSim& base,PfExec in,const float* target,float
 // Parkour take-off: one simulated tick with the current input (jump released); jump when the player would leave the ground.
 inline bool PfSimLeaves(const MsSim& base,PfExec in){MsSim sim=base;in.jump=false;MsInput rec;PfSimInput(rec,in,sim.state,false);MsOutput out;MsTick(sim.env,out,sim.state,rec);
  return !MsOutGround(out)&&!MsOutFailed(out);}
+inline bool PfPlainWalk(const PfStep& step){
+ return step.type<=1&&step.from.y==step.to.y&&!step.nbrk&&!step.hasDoor&&!step.hasPlace;}
+// Anticipate a turn with the view, but keep the motion vector on the walkable segment.
+inline float PfCornerYaw(const PfStep& a,const PfStep& b,float distance,float yaw,bool* slow){
+ if(!PfPlainWalk(a)||!PfPlainWalk(b)||distance>=1.35f)return yaw;
+ const float next=PfYawFromTo((float)b.from.x,(float)b.from.z,(float)b.to.x,(float)b.to.z);
+ const float change=PfAngleDelta(next,yaw);
+ if(std::fabs(change)>65.f&&distance<1.f)*slow=true;
+ if(std::fabs(change)>120.f)return yaw;
+ const float weight=std::clamp((1.35f-distance)/1.1f,0.f,1.f);
+ return yaw+std::clamp(change,-60.f,60.f)*.55f*weight*weight;}
 // Sprint jump (faster than sprinting): the path goes on straight and level for at least 6 blocks of plain walk / diagonal
 // steps (nothing to break, place or open), the player is within 0.3 of that line and faces along it within 10 degrees.
 // The 6 blocks leave room to land (a jump covers about 4.3) and slow down before a turn, a drop or the goal.
 inline bool PfHopRun(const std::vector<PfStep>& path,const PfSelf& s,float yaw){
+ if(path.empty()||!PfPlainWalk(path[0]))return false;
  const PfStep& a=path[0];const int dx=a.to.x-a.from.x,dz=a.to.z-a.from.z;if(a.type>1||a.from.y!=a.to.y||(!dx&&!dz))return false;size_t n=1;
- for(;n<path.size();++n){const PfStep& b=path[n];if(b.type>1||b.to.y!=a.to.y||b.to.x-b.from.x!=dx||b.to.z-b.from.z!=dz||b.nbrk||b.hasPlace||b.hasDoor)break;}
+ for(;n<path.size()&&n<9;++n){const PfStep& b=path[n];if(b.type>1||b.to.y!=a.to.y||b.to.x-b.from.x!=dx||b.to.z-b.from.z!=dz||b.nbrk||b.hasPlace||b.hasDoor)break;}
  const float len=std::sqrt((float)(dx*dx+dz*dz)),ux=dx/len,uz=dz/len,ex=path[n-1].to.x+.5f-s.pos[0],ez=path[n-1].to.z+.5f-s.pos[2];
  if(ex*ux+ez*uz<6.f||0.3f<std::fabs(ex*uz-ez*ux))return false;
  const float rad=yaw*0.017453292f;return 0.985f<std::cos(rad)*uz-std::sin(rad)*ux;}   // forward of a yaw is (-sin, cos)
 inline void PfSteer(PfController& k,const PfSelf& s,const PfConfig& cfg,PfOut& out){
  PfExec& e=k.exec;const std::vector<PfStep>& path=k.path;const PfStep& st=path[0];const float px=s.pos[0],py=s.pos[1],pz=s.pos[2];
  float to0[3];PfCentre(st.to,to0);const float d0=std::sqrt((to0[2]-pz)*(to0[2]-pz)+(to0[0]-px)*(to0[0]-px));float tgt[3]={to0[0],to0[1],to0[2]};size_t n=1;
- if(d0<0.55f&&n<path.size()&&st.type<2&&path[1].type<2)PfCentre(path[1].to,tgt);
+ if(d0<0.55f&&n<path.size()&&PfPlainWalk(st)&&PfPlainWalk(path[1])){
+  const int dot=(st.to.x-st.from.x)*(path[1].to.x-st.to.x)+(st.to.z-st.from.z)*(path[1].to.z-st.to.z);
+  if(!cfg.smoothMovement||dot>0)PfCentre(path[1].to,tgt);}
  const float dx=tgt[0]-px,dz=tgt[2]-pz,dl=std::sqrt(dx*dx+dz*dz);float from[3];PfCentre(st.from,from);
  float want=s.yaw;if((to0[2]-from[2])*(to0[2]-from[2])+(to0[0]-from[0])*(to0[0]-from[0])>9.999999974752427e-07f)want=PfYawFromTo(from[0],from[2],to0[0],to0[2]);
  if(0.4f<dl)want=PfYawFromTo(px,pz,tgt[0],tgt[2]);
+ bool slow=false;
+ if(cfg.smoothMovement&&path.size()>1&&s.onGround)want=PfCornerYaw(st,path[1],d0,want,&slow);
  const float yaw=PfTurn(s.yaw,want,cfg.turnSpeed);e.yaw=yaw;e.mv[0]=e.mv[1]=0;e.sprint=e.jump=e.sneak=false;e.active=true;
  const bool closeTo=d0<0.3f,last=n>=path.size(),vert=(uint8_t)(st.type-7)<6;float fwd=0;
- if(0.001f<dl&&!(closeTo&&(last||vert))){float mag=1.f;if(last||vert){const float two=dl+dl;mag=1.f<two?1.f:std::max(0.25f,two);}
+ if(0.001f<dl&&!(closeTo&&(last||vert))){float mag=slow?.8f:1.f;if(last||vert){const float two=dl+dl;mag=1.f<two?1.f:std::max(0.25f,two);}
   float lx,lz;PfToLocal(dx/dl,dz/dl,yaw,&lx,&lz);e.mv[0]=mag*lx;e.mv[1]=mag*lz;fwd=e.mv[1];}
  const uint8_t t=st.type;bool sprint=false;
- if(t<7&&((0x4bu>>t)&1)&&cfg.allowSprint&&!s.inWater&&0.8999999761581421f<=fwd)sprint=1.5f<d0||!last;
+ if(!slow&&t<7&&((0x4bu>>t)&1)&&cfg.allowSprint&&!s.inWater&&0.8999999761581421f<=fwd)sprint=1.5f<d0||!last;
  e.sprint=sprint;MsSim sim;const bool simOk=MsInit(s.c,s.region,&PfSimShapes(),sim);if(!simOk)sim.state.m[0x1d6]=(uint8_t)s.onGround;
  switch(t){
   case 2:e.sneak=true;sprint=false;break;
@@ -693,6 +746,24 @@ inline bool PfOffPath(const PfController& k,const PfSelf& s){if(k.path.empty())r
   double t=0;if(l2>0)t=((P[2]-a[2])*d[2]+(P[0]-a[0])*d[0]+(P[1]-a[1])*d[1])/l2;t=t<0?0:(t>1?1:t);const double q[3]={P[0]-(d[0]*t+a[0]),P[1]-(d[1]*t+a[1]),P[2]-(d[2]*t+a[2])};
   best=std::min(best,std::sqrt(q[0]*q[0]+q[1]*q[1]+q[2]*q[2]));}
  return (double)kPfOffPath<best;}
+// Read the next walking cell again even during an ongoing A* search. Never mutate its cached cells.
+inline bool PfWalkOpen(const PfRec& feet,const PfRec& head,const PfRec& floor){
+ return feet.known&&head.known&&feet.passable&&head.passable&&!feet.avoid&&!head.avoid&&feet.cls!=2&&head.cls!=2&&
+        ((floor.solid&&!floor.avoid)||feet.climb||feet.cls==1);}
+inline bool PfLiveWalk(PfWorld& w,const PfSelf& s,const PfStep& step){
+ auto read=[&](const PfP& p){
+  const auto b=PfLiveBlock(s,p);PfRec r=PfRecOf(w,b,p);
+  if(w.layerAt&&r.passable&&!r.climb){
+   const auto extra=PfLayerRaw(w.layerAt,w.region,p.x,p.y,p.z);
+   if(extra&&extra!=b){const auto& layer=PfRecOf(w,extra,p);if(layer.cls)r=layer;}}
+  return r;};
+ const auto& p=step.to;
+ if(!PfWalkOpen(read(p),read(PfAdd(p,0,1,0)),read(PfAdd(p,0,-1,0))))return false;
+ if(step.type==1){
+  for(const PfP& side:{PfP{p.x,p.y,step.from.z},PfP{step.from.x,p.y,p.z}}){
+   if(!read(side).passable||!read(PfAdd(side,0,1,0)).passable)return false;}}
+ return true;}
+inline void PfNote(PfController& k,const std::string& message){k.note=message;k.noteUntil=k.tick+60;}
 // Step actions: break the listed cells, open the door, place the support (an ascend places it standing still; a pillar
 // jumps first and places once one block up), standing towards the start centre while acting.
 inline bool PfAct(PfController& k,const PfSelf& s,const PfConfig& cfg,float reach,PfOut& out){
@@ -715,10 +786,20 @@ inline PfOut PfExecute(PfController& k,const PfSelf& s,const PfConfig& cfg,float
  if(k.pathComplete&&k.path.empty()){PfExecClear(e,&s);out.status=1;return out;}
  if(k.path.empty()){PfExecClear(e,&s);return out;}
  if(e.breaking){bool listed=false;for(int i=0;i<k.path[0].nbrk;++i)if(k.path[0].brk[i]==e.brkPos)listed=true;if(!listed)PfResetInteraction(e,&s);}
- if(PfAct(k,s,cfg,reach,out))return out;
+ const auto& step=k.path.front();
+ const bool checkLanding=s.onGround&&!step.hasPlace&&!step.nbrk&&(step.type==3||step.type==6);
+ if((PfPlainWalk(step)||checkLanding)&&!PfLiveWalk(k.world,s,step)){
+  PfExecClear(e,&s);out.status=4;PfNote(k,"Route changed");return out;}
+ if(PfAct(k,s,cfg,reach,out)){
+  if(k.actionCell!=step.to){k.actionCell=step.to;k.actionTicks=0;}
+  if(e.breaking)k.actionTicks=0;
+  else if(++k.actionTicks>100)out.status=4;
+  if(out.status==4){PfNote(k,step.hasDoor?"Door blocked":"Interaction blocked");k.actionTicks=0;PfExecClear(e,&s);}
+  return out;}
+ k.actionTicks=0;
  PfSteer(k,s,cfg,out);
  if(k.path[0].type==5&&k.path[0].bucket){float y,p;if(PfClutch(e,s,&y,&p)){out.yaw=y;out.pitch=p;out.hasRot=true;out.instant=true;e.stall=0;}}
- const int old=e.stall++;if(old<100){if(PfOffPath(k,s))out.status=3;}else{e.stall=0;out.status=2;}
+ const int old=e.stall++;if(old<45){if(PfOffPath(k,s))out.status=3;}else{e.stall=0;out.status=2;}
  return out;}
 
 // ---- avoid regions: hostile mobs every tick, spawners every 40 ticks
@@ -732,7 +813,10 @@ inline void PfSubSpawners(PfController& k,const Context& c,uint64_t storage,int 
   if(f==k.spawnerBlocks.end()){std::string n;m=XrayBlockName((uintptr_t)block,&n)&&(n=="minecraft:mob_spawner"||n=="minecraft:trial_spawner")?1:0;k.spawnerBlocks.emplace(block,m);}else m=f->second;hit[i]=m;any=any||m;}
  if(!any)return;const int bits=PfBitsRaw(bitsOf,storage);if(bits<=0){if(hit[0])for(int at=0;at<4096;++at)found.push_back(PfP{bx+(at>>8),by+(at&15),bz+((at>>4)&15)});return;}if(bits>32)return;
  uint64_t words[2]{};if(!PfPaletteRaw(wordsOf,storage,words)||!words[0]||!words[1])return;const uint32_t per=32/bits,mask=bits==32?0xffffffffu:((1u<<bits)-1);
- for(uint32_t at=0;at<4096;++at){const uint32_t word=at/per;uint32_t value{};if(word>=words[0]||!Read(words[1]+4ull*word,&value))continue;const uint32_t pick=(value>>((at%per)*bits))&mask;
+ uint32_t value{};bool readable=false;
+     for(uint32_t at=0;at<4096;++at){const uint32_t word=at/per;
+      if(at%per==0)readable=word<words[0]&&Read(words[1]+4ull*word,&value);
+      if(!readable)continue;const uint32_t pick=(value>>((at%per)*bits))&mask;
   if(pick<entries&&hit[pick])found.push_back(PfP{bx+(int)(at>>8),by+(int)(at&15),bz+(int)((at>>4)&15)});}}
 inline void PfSpawnerScan(PfController& k,const PfSelf& s,const PfConfig& cfg,const PfP& cell){
  k.spawners.clear();if(!s.region)return;const uint64_t chunkAt=Virtual(s.c,s.region,VT_BLOCKSOURCE(0x148));int16_t lowest{};if(!chunkAt||!Read(s.region+0x3a,&lowest))return;
@@ -748,11 +832,14 @@ inline void PfAvoidUpdate(PfController& k,const PfSelf& s,const PfConfig& cfg){
   if(!ActorEntity(a,&reg,&en)||!Element(reg,en,"ActorTypeComponent",4,&el)||!Read(el,&type)||!(type&0x100)||(type&0xb00)!=0xb00||!ActorPos(a,p))return true;
   float lift=0;uintptr_t off{};if(Element(reg,en,"OffsetsComponent",0x44,&off))Read(off,&lift);if(!(lift>=0.f&&lift<8.f))lift=0;
   const PfP m{(int)std::floor(p[0]),(int)std::floor(p[1]-lift),(int)std::floor(p[2])};if(std::abs(cell.x-m.x)<=R&&std::abs(cell.z-m.z)<=R)k.mobRegions.push_back({m,16,6.0});return true;});
- if(k.tick%40==0||k.spawners.empty())PfSpawnerScan(k,s,cfg,cell);for(auto& p:k.spawners)k.mobRegions.push_back({p,64,4.0});}
+ if(k.tick>=k.nextSpawnerScan){PfSpawnerScan(k,s,cfg,cell);k.nextSpawnerScan=k.tick+40;}
+ for(auto& p:k.spawners)k.mobRegions.push_back({p,64,4.0});}
 // Stuck spots: entries expire after 1200 ticks; a spot hit again after more than 19 ticks counts up, and the third time
 // resets it and tells the process that no path was found.
-inline void PfStuckAdd(PfController& k,const PfP& p){k.stuck.erase(std::remove_if(k.stuck.begin(),k.stuck.end(),[&](const PfStuck& x){return k.tick-x.at>1200;}),k.stuck.end());
- for(auto& x:k.stuck)if(x.p==p){if(k.tick-x.at>19){x.at=k.tick;const int old=x.count++;if(old>1){x.count=0;k.noPath=true;}}return;}k.stuck.push_back({p,k.tick,1});}
+inline void PfStuckAdd(PfController& k,const PfP& p,bool rejected=false){k.stuck.erase(std::remove_if(k.stuck.begin(),k.stuck.end(),[&](const PfStuck& x){return k.tick-x.at>1200;}),k.stuck.end());
+ for(auto& x:k.stuck)if(x.p==p){
+  if(rejected)x.blockedUntil=k.tick+40;
+  if(k.tick-x.at>19){x.at=k.tick;const int old=x.count++;if(old>1){x.count=0;k.noPath=true;}}return;}k.stuck.push_back({p,k.tick,1,rejected?k.tick+40:0});}
 
 // ---- progress watchdog
 inline void PfProgressReset(PfController& k){k.progTicks=0;k.progFires=0;k.progBest=1e300;k.giveUp=false;k.unreachable=false;k.failReason.clear();}
@@ -763,7 +850,7 @@ inline std::string PfCellText(const PfP& p){return std::to_string(p.x)+" "+std::
 // ---- search start and results
 inline void PfReleaseInputs(PfShared& sh){sh.active=false;sh.jump=false;sh.sneak=false;sh.holdJump=false;sh.lastJump=false;}
 inline void PfReset(PfController& k,const PfSelf* s){PfExecClear(k.exec,s);k.exec.placed.clear();k.proc=kPfNone;k.state=0;k.hasGoal=false;k.goalId=0;k.search.reset();k.replanSearch=false;k.path.clear();k.hasPath=false;k.pathComplete=false;
- k.arrived=false;k.noPath=false;k.walkPass=k.walkFail=false;k.status.clear();k.procBreak=k.procPlace=true;k.eating=false;PfProgressReset(k);k.visited.clear();auto& sh=PathFinder();PfReleaseInputs(sh);RotRelease(kRotPathFinder);std::lock_guard<std::mutex> l(sh.guard);sh.pathPoints.clear();sh.thinkPoints.clear();sh.hasGoal=false;}
+ k.interrupted=false;k.actionTicks=0;k.note.clear();k.noteUntil=0;k.arrived=false;k.noPath=false;k.walkPass=k.walkFail=false;k.status.clear();k.procBreak=k.procPlace=true;k.eating=false;PfProgressReset(k);k.visited.clear();auto& sh=PathFinder();PfReleaseInputs(sh);RotRelease(kRotPathFinder);std::lock_guard<std::mutex> l(sh.guard);sh.hud.clear();sh.detail.clear();sh.state=sh.process=sh.remaining=0;sh.pathPoints.clear();sh.thinkPoints.clear();sh.hasGoal=false;}
 inline void PfBuildOpt(PfController& k,const PfSelf& s,const PfConfig& cfg,PfOpt& o){o=PfOpt();o.sprint=cfg.allowSprint;o.parkour=cfg.allowParkour;o.brk=cfg.allowBreak&&k.procBreak;o.place=cfg.allowPlace&&k.procPlace;o.maxFall=std::max(1,cfg.maxFall);
  o.blocks=PfThrowawayCount(s,cfg.throwaway);int slot{},dim=0;ReadDimension(&dim);o.bucketFall=cfg.bucketClutch&&PfHotbarName(s,"water_bucket",&slot)&&dim!=1?cfg.maxClutchFall:0;}
 // Least cost of entering a block goal: the break cost of its cell and of the head cell above when they hold blocks (a closed
@@ -807,7 +894,9 @@ inline void PfStartSearch(PfController& k,const PfSelf& s,const PfConfig& cfg,bo
  if(!second)PfWorldBegin(k.world,s.c,cfg,s.cell.x,s.cell.z);auto S=std::make_unique<PfSearch>();S->view.w=&k.world;PfBuildOpt(k,s,cfg,S->view.o);k.lastOpt=S->view.o;   // lastOpt: everything allowed, a walk path is valid under it too
  S->start=from?*from:PfStartCell(k,s);k.walkPass=!second&&PfWalkFirst(k,S->start)&&PfWalkOpt(S->view.o);
  S->goal=k.goal;S->goal.extra=PfGoalEntry(S->view,S->goal);k.contSearch=from!=nullptr;if(!from)k.contPending=false;S->grounded=!from&&(s.onGround||s.inWater||s.climb);S->greed=std::max(1.0,(double)cfg.searchGreed);S->maxMs=std::max(250,cfg.searchTime)*(k.walkPass?kPfWalkShare:1.0);S->cap=S->view.o.blocks;S->view.regions=k.mobRegions;
- for(auto& x:k.stuck)if(k.tick-x.at<=1200)S->view.regions.push_back({x.p,0,20.0});
+ for(auto& x:k.stuck)if(k.tick-x.at<=1200){
+  if(k.tick<x.blockedUntil)S->blocked.insert(PfKey(x.p));
+  S->view.regions.push_back({x.p,0,20.0});}
  PfSearchBegin(*S);k.search=std::move(S);k.replanSearch=replan;if(!replan){k.path.clear();k.hasPath=false;k.pathComplete=false;}}
 // New search from the current position, at least 500 ms after the previous one (the path is followed meanwhile).
 inline void PfReplan(PfController& k,const PfSelf& s,const PfConfig& cfg){if(!k.hasGoal||(k.search&&!k.replanSearch))return;const int64_t now=PfNow();if(ActionMs(k.planAt)<=500.0)return;k.planAt=now;PfStartSearch(k,s,cfg,true);}
@@ -821,15 +910,15 @@ inline void PfWatch(PfController& k,const PfSelf& s,const PfConfig& cfg,const Pf
  const double h=k.goal.h(cell);if(h<k.progBest-kPfSprint){k.progBest=h;progress=true;k.progFires=0;k.gotoS.fails=0;}
  if(progress){k.progTicks=0;k.progFires=0;return;}
  if(out.acted||out.status==1||k.path.empty()||k.search)return;
- if(++k.progTicks<200)return;
+ if(++k.progTicks<80)return;
  k.progTicks=0;const PfStep& st=k.path[0];
  if(++k.progFires>=3){k.progFires=0;k.giveUp=true;k.noPath=true;
-  k.failReason="no progress for 30 s around "+PfCellText(cell)+", the next move ("+PfMoveName(st.type)+" to "+PfCellText(st.to)+") keeps failing";return;}
- PfStuckAdd(k,st.to);k.planAt=0;PfReplan(k,s,cfg);}
+  k.failReason="repeatedly blocked around "+PfCellText(cell)+", the next move ("+PfMoveName(st.type)+" to "+PfCellText(st.to)+") keeps failing";return;}
+ PfNote(k,"No progress, trying a detour");PfStuckAdd(k,st.to);k.planAt=0;PfReplan(k,s,cfg);}
 // Proof of unreachability: every cell reachable from the player's own standing cell (not a later segment's start, not a
 // cell in the air) was expanded without reaching an unloaded chunk or the Cache Radius, and no placement budget pruned a
 // route (nodes are keyed by position only, so a cheaper route with more placed blocks can hide one within the budget).
-inline bool PfProven(const PfSearch& S,const PfWorld& w,bool continued){return S.status==2&&!w.edge&&!continued&&S.grounded&&S.nodes.size()>1&&(S.cap==0||!S.view.o.place);}
+inline bool PfProven(const PfSearch& S,const PfWorld& w,bool continued){return S.status==2&&S.blocked.empty()&&!w.edge&&!continued&&S.grounded&&S.nodes.size()>1&&(S.cap==0||!S.view.o.place);}
 // Search result: a full or partial path replaces the current one; no path at all tells the process (no path notification).
 inline void PfFinishSearch(PfController& k,const PfSelf& s,const PfConfig& cfg,bool){
  if(k.walkPass){k.walkPass=false;PfSearch& W=*k.search;
@@ -864,10 +953,22 @@ inline void PfFinishSearch(PfController& k,const PfSelf& s,const PfConfig& cfg,b
 inline void PfSearchTick(PfController& k,const PfSelf& s,const PfConfig& cfg){
  PfSearch& S=*k.search;const double slice=k.hasPath&&!k.path.empty()?4.0:10.0;const int64_t t0=PfNow();while(S.status==0&&ActionMs(t0)<slice&&ActionMs(S.began)<S.maxMs)PfSearchStep(S,32);
  if(S.status!=0)PfFinishSearch(k,s,cfg,false);else if(ActionMs(S.began)>=S.maxMs)PfFinishSearch(k,s,cfg,true);}
-// Validity (every 10 ticks): from the second step on, each step's move must still be generated from its start cell with a finite cost.
-inline bool PfPathValid(PfController& k){if(k.path.size()<2)return true;k.world.cells.clear();PfView v;v.w=&k.world;v.o=k.lastOpt;std::vector<PfMove> moves;
- for(size_t i=1;i<k.path.size();++i){const PfStep& st=k.path[i];moves.clear();PfMoves(v,st.from,moves);bool found=false;
-  for(auto& m:moves)if(m.type==st.type&&m.pos==st.to&&m.cost<kPfInf){found=true;break;}if(!found)return false;}return true;}
+// Check a rolling window rather than rebuilding every move of a long path.
+inline bool PfStepMatches(const PfStep& st,const PfMove& move){
+ if(st.type!=move.type||move.pos!=st.to||move.cost>=kPfInf)return false;
+ const auto& r=move.res;
+ if((r.support&&(!st.hasPlace||r.supportCell!=st.place))||(r.door&&(!st.hasDoor||r.doorCell!=st.door)))return false;
+ for(int i=0;i<r.nbreaks;++i){
+  PfP p{r.breaks[i][0],r.breaks[i][1],r.breaks[i][2]};
+  if(std::find(st.brk,st.brk+st.nbrk,p)==st.brk+st.nbrk)return false;}
+ return !r.bucket||st.bucket;}
+inline bool PfPathValid(PfController& k){
+ if(k.path.size()<2)return true;
+ k.world.cells.clear();PfView v;v.w=&k.world;v.o=k.lastOpt;std::vector<PfMove> moves;
+ for(size_t i=1;i<std::min<size_t>(9,k.path.size());++i){
+  const PfStep& st=k.path[i];moves.clear();PfMoves(v,st.from,moves);
+  if(std::none_of(moves.begin(),moves.end(),[&](const PfMove& m){return PfStepMatches(st,m);}))return false;}
+ return true;}
 
 // ---- processes
 // Goto: finished when the path arrived or the goal holds (search cell, or the cell of the feet when standing on a slab /
@@ -893,7 +994,7 @@ inline bool PfFindTarget(const PfSelf& s,const std::string& name,float* feet,boo
 inline void PfFollowTick(PfController& k,const PfSelf& s,const PfP& cell,PfProcOut& o){auto& f=k.follow;const int64_t now=PfNow();float p[3];bool dead=false,air=false;
  const bool found=PfFindTarget(s,f.name,p,&dead,&air);
  if(!found||dead){
-  if(!f.lost){f.lost=true;f.lostNs=now;f.lostTimer=true;}
+  f.motion={};if(!f.lost){f.lost=true;f.lostNs=now;f.lostTimer=true;}
   if(f.lostTimer&&ActionMs(f.lostNs)>30000.0){o.result=1;o.message="Lost track of "+f.name+".";return;}
   f.close=false;
   if(dead){f.hasGoal=false;o.status="Waiting for "+f.name+" to respawn";return;}
@@ -905,11 +1006,18 @@ inline void PfFollowTick(PfController& k,const PfSelf& s,const PfP& cell,PfProcO
  if(f.lost){f.lost=false;f.lastSeenGoal=false;f.hasGoal=false;f.chaseLast=true;}
  if(!(air&&f.hasLast)){f.last=PfP{(int)std::floor(p[0]),(int)std::floor(p[1]),(int)std::floor(p[2])};f.hasLast=true;}
  const PfP t=f.last;const float dx=(float)(t.x-cell.x),dy=(float)(t.y-cell.y),dz=(float)(t.z-cell.z);const float dist=std::sqrt(dz*dz+dy*dy+dx*dx);
+ if(k.noPath||(k.arrived&&f.hasGoal&&dist>f.distance)){f.predictAfter=k.tick+40;f.hasGoal=false;}
+ PfP aim=t;
+ if(!air){
+  const auto predicted=f.motion.sample(t,p[0],p[2],k.tick);
+  if(k.tick>=f.predictAfter&&dist>f.distance+2.f&&predicted!=t&&s.region){
+   PfStep projected;projected.to=predicted;
+   if(PfLiveWalk(k.world,s,projected))aim=predicted;}}
  if(dist<=f.distance||(dist<=1.5f+f.distance&&f.close)){f.close=true;f.hasGoal=false;}
  else{f.close=false;bool make=!f.hasGoal;
-  if(f.hasGoal){const float thr=std::max(f.distance*0.5f,2.0f);const float mx=(float)(t.x-f.goalAt.x),my=(float)(t.y-f.goalAt.y),mz=(float)(t.z-f.goalAt.z);
+  if(f.hasGoal){const float thr=std::max(f.distance*0.5f,2.0f);const float mx=(float)(aim.x-f.goalAt.x),my=(float)(aim.y-f.goalAt.y),mz=(float)(aim.z-f.goalAt.z);
    if(!(std::sqrt(mz*mz+my*my+mx*mx)<=thr)&&f.goalTimer&&ActionMs(f.goalNs)>500.0)make=true;}
-  if(make){f.goalAt=t;f.hasGoal=true;f.goalId=k.nextId++;f.goalNs=now;f.goalTimer=true;}}
+  if(make){f.goalAt=aim;f.hasGoal=true;f.goalId=k.nextId++;f.goalNs=now;f.goalTimer=true;}}
  o.retarget=true;o.status="Following "+f.name;if(f.hasGoal){o.hasGoal=true;o.goal.kind=1;o.goal.p=f.goalAt;o.goal.radius=f.radius;o.goalId=f.goalId;}}
 // Mine / Chop block pattern against a block id: "*core", "core*" or "*core*" -> core contained in the id; an id with a namespace
 // -> equal; otherwise the id without its namespace equals the pattern, or the ore names: pattern (+ "_ore" unless it already
@@ -923,39 +1031,147 @@ inline bool PfMinePattern(const std::string& full,const std::string& pat){
  if(name==pat)return true;const std::string base=pat.size()>=4&&pat.compare(pat.size()-4,4,"_ore")==0?pat:pat+"_ore";
  return name==base||name=="deepslate_"+base||name=="nether_"+base;}
 inline bool PfMineMatch(const std::vector<std::string>& patterns,const std::string& name){for(auto& t:patterns)if(PfMinePattern(name,t))return true;return false;}
-inline void PfMineScan(PfController& k,const PfSelf& s,const PfP& cell){auto& m=k.mine;std::vector<PfP> found;
- if(s.region){const uint64_t chunkAt=Virtual(s.c,s.region,VT_BLOCKSOURCE(0x148));int16_t lowest{};if(chunkAt&&Read(s.region+0x3a,&lowest)){const int R=(m.radius+15)/16,pcx=cell.x>>4,pcz=cell.z>>4;
-   for(int dx=-R;dx<=R;++dx)for(int dz=-R;dz<=R;++dz){const uint64_t chunk=PfChunkPtr(chunkAt,s.region,pcx+dx,pcz+dz);if(!chunk)continue;uint64_t begin{},end{};
+// Palette scans suggest positions. Only the live block can authorize a mining action.
+enum class PfMineBlock{Unknown,Target,Empty,Other};
+inline PfMineBlock PfMineInspect(const PfMineState& m,uint64_t block){
+ uint8_t a{},b{};if(!BlockFlags(block,&a,&b))return PfMineBlock::Unknown;
+ if(a==0||(b&2))return PfMineBlock::Empty;
+ std::string name;if(!XrayBlockName(block,&name)||name.empty())return PfMineBlock::Unknown;
+ return PfMineMatch(m.patterns,name)?PfMineBlock::Target:PfMineBlock::Other;}
+// Drop stale candidates from both the aim list and the path goal between scans.
+template<class Inspect> inline void PfMinePrune(PfMineState& m,Inspect inspect){
+ auto end=std::remove_if(m.targets.begin(),m.targets.end(),[&](const PfP& p){return inspect(p)!=PfMineBlock::Target;});
+ if(end!=m.targets.end()){m.targets.erase(end,m.targets.end());m.anyGoal=false;}}
+inline bool PfClip(const PfSelf&,const float*,const float*,int,int32_t*,uint8_t*,float*);
+// Aim at a face whose centre is visible from the eye. An open side behind a wall is not enough.
+template<class Hit> inline int PfMineFace(const float* eye,const PfP& p,Hit hit){
+ for(int face=0;face<6;++face){
+  const int* n=BbNormal(face);
+  const float centre[3]={p.x+.5f+n[0]*.5f,p.y+.5f+n[1]*.5f,p.z+.5f+n[2]*.5f};
+  if((eye[0]-centre[0])*n[0]+(eye[1]-centre[1])*n[1]+(eye[2]-centre[2])*n[2]<=0)continue;
+  const float to[3]={centre[0]-.01f*n[0],centre[1]-.01f*n[1],centre[2]-.01f*n[2]};
+  if(hit(to,face))return face;}
+ return -1;}
+inline int PfMineVisibleFace(const PfSelf& s,const PfP& p){
+ return PfMineFace(s.eye,p,[&](const float* to,int face){
+  const int* n=BbNormal(face);if(!PfCellClear(s,PfAdd(p,n[0],n[1],n[2])))return false;
+  int32_t got[3]{};uint8_t f{};float h[3]{};
+  const int steps=3+(int)(std::abs(to[0]-s.eye[0])+std::abs(to[1]-s.eye[1])+std::abs(to[2]-s.eye[2]));
+  return PfClip(s,s.eye,to,steps,got,&f,h)&&f==face&&got[0]==p.x&&got[1]==p.y&&got[2]==p.z;});}
+// Scan nearby chunks first. A group that contains only covered ore must not hide the next group.
+inline void PfMineChunks(PfMineState& m,const PfP& cell,const PfMineArea& area){
+ m.chunks.clear();m.candidates.clear();m.cursor=0;m.scanOrigin=cell;
+ const int radius=(m.radius+15)/16;
+ for(int x=(cell.x>>4)-radius;x<=(cell.x>>4)+radius;++x)
+  for(int z=(cell.z>>4)-radius;z<=(cell.z>>4)+radius;++z)
+   if(area.overlapsChunk(x,z))m.chunks.push_back({x,0,z});
+ auto cost=[&](const PfP& c){
+  const int dx=cell.x-std::clamp(cell.x,c.x*16,c.x*16+15),dz=cell.z-std::clamp(cell.z,c.z*16,c.z*16+15);
+  return dx*dx+dz*dz;};
+ std::sort(m.chunks.begin(),m.chunks.end(),[&](const PfP& a,const PfP& b){return cost(a)>cost(b);});}
+inline void PfMineReadChunks(PfMineState& m,const PfSelf& s,const PfMineArea& area){
+ auto& found=m.candidates;found.clear();m.cursor=0;
+ const PfP cell=m.scanOrigin;
+ const uint64_t chunkAt=s.region?Virtual(s.c,s.region,VT_BLOCKSOURCE(0x148)):0;
+ int16_t lowest{};if(!chunkAt||!Read(s.region+0x3a,&lowest)){m.chunks.clear();return;}
+ const int64_t start=PfNow();
+ for(int j=0;j<12&&!m.chunks.empty();++j){
+  if(j>0&&(ActionMs(start)>=2.0||found.size()>=4096))break;
+  const auto pos=m.chunks.back();m.chunks.pop_back();
+  const uint64_t chunk=PfChunkPtr(chunkAt,s.region,pos.x,pos.z);if(!chunk)continue;uint64_t begin{},end{};
     if(!Read(chunk+F_LEVELCHUNK(0x1c8),&begin)||!Read(chunk+F_LEVELCHUNK(0x1d0),&end)||end<begin)continue;const uint32_t count=(uint32_t)std::min<uint64_t>((end-begin)/0x68,64);
-    for(uint32_t i=0;i<count;++i){uint64_t layer0{};if(!Read(begin+0x68ull*i+0x30,&layer0)||!layer0)continue;
+    // Carry the next subchunk in y. Never retain a live game pointer across ticks.
+    for(uint32_t i=(uint32_t)pos.y;i<count;++i){
+     if(i>(uint32_t)pos.y&&(found.size()>=4096||ActionMs(start)>=2.0)){
+      m.chunks.push_back({pos.x,(int)i,pos.z});break;}
+     const int by=lowest+16*(int)i;
+     if(area.enabled&&(by>area.hi.y||by+15<area.lo.y))continue;
+     uint64_t layer0{};if(!Read(begin+0x68ull*i+0x30,&layer0)||!layer0)continue;
      const uint64_t palette=Virtual(s.c,layer0,0xa8),bitsOf=Virtual(s.c,layer0,0xa0),wordsOf=Virtual(s.c,layer0,0x90);if(!palette||!bitsOf||!wordsOf)continue;
      uint64_t pl[2]{};if(!PfPaletteRaw(palette,layer0,pl)||!pl[0]||!pl[1])continue;const uint32_t entries=(uint32_t)std::min<uint64_t>(pl[0],4096);std::vector<uint8_t> hit(entries,0);bool any=false;
      for(uint32_t e=0;e<entries;++e){uint64_t block{};if(!Read(pl[1]+8ull*e,&block)||!block)continue;auto f=m.match.find(block);uint8_t v;
-      if(f==m.match.end()){std::string n;v=XrayBlockName((uintptr_t)block,&n)&&PfMineMatch(m.patterns,n)?1:0;m.match.emplace(block,v);}else v=f->second;hit[e]=v;any=any||v;}
-     if(!any)continue;const int bx=(pcx+dx)*16,by=lowest+16*(int)i,bz=(pcz+dz)*16;const int bits=PfBitsRaw(bitsOf,layer0);
+      if(f==m.match.end()){std::string n;if(!XrayBlockName((uintptr_t)block,&n)||n.empty())continue;v=PfMineMatch(m.patterns,n)?1:0;m.match.emplace(block,v);}else v=f->second;hit[e]=v;any=any||v;}
+     if(!any)continue;const int bx=pos.x*16,bz=pos.z*16;const int bits=PfBitsRaw(bitsOf,layer0);
      if(bits<=0){if(hit[0])for(int at=0;at<4096;++at)found.push_back(PfP{bx+(at>>8),by+(at&15),bz+((at>>4)&15)});continue;}if(bits>32)continue;
      uint64_t words[2]{};if(!PfPaletteRaw(wordsOf,layer0,words)||!words[0]||!words[1])continue;const uint32_t per=32/bits,mask=bits==32?0xffffffffu:((1u<<bits)-1);
-     for(uint32_t at=0;at<4096;++at){const uint32_t word=at/per;uint32_t value{};if(word>=words[0]||!Read(words[1]+4ull*word,&value))continue;const uint32_t pick=(value>>((at%per)*bits))&mask;
-      if(pick<entries&&hit[pick])found.push_back(PfP{bx+(int)(at>>8),by+(int)(at&15),bz+(int)((at>>4)&15)});}}}}}
- std::vector<std::pair<int64_t,PfP>> near96;for(auto& p:found){if(std::abs(p.x-cell.x)>m.radius||std::abs(p.z-cell.z)>m.radius)continue;const int64_t a=p.x-cell.x,b=p.y-cell.y,c2=p.z-cell.z;near96.push_back({a*a+b*b+c2*c2,p});}
- std::sort(near96.begin(),near96.end(),[](const std::pair<int64_t,PfP>& a,const std::pair<int64_t,PfP>& b){return a.first<b.first;});if(near96.size()>96)near96.resize(96);
- std::vector<PfP> list;for(auto& e:near96){auto f=m.skip.find(PfKey(e.second));if(f!=m.skip.end()&&m.tick<f->second)continue;list.push_back(e.second);if(list.size()>=24)break;}
- bool same=list.size()==m.targets.size();for(size_t i=0;same&&i<list.size();++i)same=list[i]==m.targets[i];if(!same)m.anyGoal=false;m.targets=list;}
+     uint32_t value{};bool readable=false;
+     for(uint32_t at=0;at<4096;++at){const uint32_t word=at/per;
+      if(at%per==0)readable=word<words[0]&&Read(words[1]+4ull*word,&value);
+      if(!readable)continue;const uint32_t pick=(value>>((at%per)*bits))&mask;
+      if(pick<entries&&hit[pick])found.push_back(PfP{bx+(int)(at>>8),by+(int)(at&15),bz+(int)((at>>4)&15)});}}}
+ found.erase(std::remove_if(found.begin(),found.end(),[&](const PfP& p){
+  return !area.contains(p)||std::abs(p.x-cell.x)>m.radius||std::abs(p.z-cell.z)>m.radius;}),found.end());
+ auto distance=[&](const PfP& p){const int a=p.x-cell.x,b=p.y-cell.y,c=p.z-cell.z;return a*a+b*b+c*c;};
+ std::sort(found.begin(),found.end(),[&](const PfP& a,const PfP& b){return distance(a)<distance(b);});}
+// Limit visibility work per tick, retaining the cursor across batches. The first batch of a new pass (nearest chunks)
+// replaces the targets; later batches only add to them, and an empty batch keeps them while the pass is still reading,
+// so a far ore does not wipe the current route every pass.
+template<class Eligible> inline void PfMineBatch(PfMineState& m,Eligible eligible,bool fresh=false){
+ std::vector<PfP> list;if(!fresh)list=m.targets;
+ const size_t end=std::min(m.candidates.size(),m.cursor+96);
+ while(m.cursor<end&&list.size()<24){
+  const PfP& p=m.candidates[m.cursor++];
+  if(m.skip.count(PfKey(p))||!eligible(p)||std::find(list.begin(),list.end(),p)!=list.end())continue;
+  list.push_back(p);}
+ if(fresh&&list.empty()&&(!m.chunks.empty()||m.cursor<m.candidates.size()))return;
+ if(list!=m.targets)m.anyGoal=false;
+ m.targets=std::move(list);}
+inline float PfMineAngle(const PfSelf& s,float dx,float dy,float dz){
+ const float pitch=std::atan2(dy,std::hypot(dx,dz))*-57.29578f-s.pitch;
+ const float yaw=PfAngleDelta(std::atan2(-dx,dz)*57.29578f,s.yaw);
+ return std::hypot(pitch,yaw);}
+// Order nearby candidates by estimated approach and turn time. A* still charges for the actual route.
+inline void PfRankBatch(PfMineState& m,const PfSelf& s,const PfConfig& cfg,float reach){
+ std::vector<std::pair<float,PfP>> ranked;
+ const size_t end=std::min(m.candidates.size(),m.cursor+96);
+ for(size_t i=m.cursor;i<end;++i){
+  const auto& t=m.candidates[i];const float dx=t.x+.5f-s.eye[0],dy=t.y+.5f-s.eye[1],dz=t.z+.5f-s.eye[2];
+  const float d=std::sqrt(dx*dx+dy*dy+dz*dz);
+  const float score=PfMineScore(d,reach,PfMineAngle(s,dx,dy,dz),cfg.turnSpeed,cfg.fastMine,true);
+  ranked.push_back({score+(d<=reach?0.f:100.f),t});}
+ std::stable_sort(ranked.begin(),ranked.end(),[](const auto& a,const auto& b){return a.first<b.first;});
+ for(size_t i=0;i<ranked.size();++i)m.candidates[m.cursor+i]=ranked[i].second;}
+inline void PfMineScan(PfController& k,const PfSelf& s,const PfP& cell,const PfConfig& cfg,float reach){
+ auto& m=k.mine;const PfMineArea area=k.proc==kPfMine?k.area:PfMineArea{};
+ for(auto it=m.skip.begin();it!=m.skip.end();)it=it->second>m.tick?std::next(it):m.skip.erase(it);
+ const bool fresh=m.rescan<=0||std::abs(cell.x-m.scanOrigin.x)>8||std::abs(cell.z-m.scanOrigin.z)>8;
+ if(fresh){PfMineChunks(m,cell,area);m.rescan=20;}
+ if(m.cursor>=m.candidates.size())PfMineReadChunks(m,s,area);
+ if(k.proc==kPfMine&&cfg.smartMining)PfRankBatch(m,s,cfg,reach);
+ PfMineBatch(m,[&](const PfP& p){
+  return PfMineInspect(m,PfLiveBlock(s,p))==PfMineBlock::Target&&(!m.visible||PfMineVisibleFace(s,p)>=0);},fresh);
+ // Complete a sparse scan across ticks even when the requested cache radius is large.
+ if(m.targets.empty()){
+  if(!m.chunks.empty()||m.cursor<m.candidates.size())m.rescan=std::max(m.rescan,2);
+  else m.rescan=std::max(m.rescan,10);}
+ else if(m.rescan<5)m.rescan=10;
+}
 inline void PfMineRemove(PfMineState& m,const PfP& p){m.targets.erase(std::remove_if(m.targets.begin(),m.targets.end(),[&](const PfP& q){return q==p;}),m.targets.end());}
-inline std::string PfMineStatus(const PfMineState& m){return m.count<1?"Mining ("+std::to_string(m.mined)+" mined)":"Mining ("+std::to_string(m.mined)+"/"+std::to_string(m.count)+")";}
+inline std::string PfMineProgress(const PfMineState& m){
+ std::string result=std::to_string(m.mined);
+ if(m.count>0)result+="/"+std::to_string(m.count);
+ return result+" blocks changed"+(m.tracking?" | +"+std::to_string(m.received)+" items observed":"");}
+inline std::string PfMineStatus(const PfMineState& m){return "Mining ("+PfMineProgress(m)+")";}
 // Target that can be mined from here: within reach of the eye with a passable neighbour; Fast Mine takes the one closest to the view.
-inline bool PfMinePick(const PfSelf& s,const PfMineState& m,float reach,bool fast,PfP* out){static const int nb[6][3]={{0,-1,0},{0,1,0},{0,0,-1},{0,0,1},{-1,0,0},{1,0,0}};bool any=false;float best=3.4028234663852886e+38f;
- for(auto& t:m.targets){const float dy=t.y+.5f-s.eye[1],dx=t.x+.5f-s.eye[0],dz=t.z+.5f-s.eye[2];if(!(dz*dz+dy*dy+dx*dx<=reach*reach))continue;if(fast&&PfReplaceableAt(s,t))continue;
-  bool open=false;for(auto& n:nb)if(PfCellClear(s,PfAdd(t,n[0],n[1],n[2]))){open=true;break;}if(!open)continue;
-  if(!fast){*out=t;return true;}
-  const float pitch=std::atan2(dy,std::sqrt(dx*dx+dz*dz))*-57.29578f-s.pitch,yaw=fmodf(std::atan2(-dx,dz)*57.29578f-s.yaw,360.f);const float v=pitch*pitch+yaw*yaw;if(v<best){best=v;*out=t;any=true;}}
+inline bool PfMinePick(const PfSelf& s,const PfMineState& m,float reach,const PfConfig& cfg,PfP* out){static const int nb[6][3]={{0,-1,0},{0,1,0},{0,0,-1},{0,0,1},{-1,0,0},{1,0,0}};bool any=false;float best=3.4028234663852886e+38f;
+ for(auto& t:m.targets){const float dy=t.y+.5f-s.eye[1],dx=t.x+.5f-s.eye[0],dz=t.z+.5f-s.eye[2];if(!(dz*dz+dy*dy+dx*dx<=reach*reach))continue;
+  if(m.visible){if(PfMineVisibleFace(s,t)<0)continue;}
+  else{bool open=false;for(auto& n:nb)if(PfCellClear(s,PfAdd(t,n[0],n[1],n[2]))){open=true;break;}if(!open)continue;}
+  const bool smart=cfg.smartMining&&m.label=="Mine";
+  if(!cfg.fastMine&&!smart){*out=t;return true;}
+  const float angle=PfMineAngle(s,dx,dy,dz);
+  const float v=smart?PfMineScore(std::sqrt(dx*dx+dy*dy+dz*dz),reach,angle,cfg.turnSpeed,cfg.fastMine,m.visible||PfMineVisibleFace(s,t)>=0):angle;
+  if(v<best){best=v;*out=t;any=true;}}
  return any;}
 // ---- Junk Items: entries containing the core of a mined pattern (namespace and surrounding '*' removed) are kept; a junk
 // stack is first looked for in the main inventory (slots 9 and up), then in the hotbar, where the first junk stack that is a
 // throwaway block is kept. Dropping uses the game's Inventory::dropSlot (RVA 0x2af140, whole stack), at most every 1000 ms,
 // not while the cursor holds an item.
 inline bool PfJunkProtected(const std::vector<std::string>& patterns,const std::string& bare){
- for(auto t:patterns){const size_t colon=t.find(':');if(colon!=std::string::npos){t.erase(0,colon+1);if(t.empty())continue;}
+ for(auto t:patterns){
+  const auto reward=PfLoot::selection(t);
+  if(reward.known()&&reward.accepts(bare))return true;
+  const size_t colon=t.find(':');if(colon!=std::string::npos){t.erase(0,colon+1);if(t.empty())continue;}
   size_t a=0;while(a<t.size()&&t[a]=='*')++a;size_t b=t.size();while(b>a&&t[b-1]=='*')--b;if(a==b)continue;const std::string core=t.substr(a,b-a);
   if(core.size()<=bare.size()&&bare.find(core)!=std::string::npos)return true;}return false;}
 inline bool PfJunkStack(uint64_t stack,const std::vector<std::string>& junk){uint8_t cnt{};if(!ActionItem(stack)||!Read(stack+0x22,&cnt)||!cnt)return false;std::string n;if(!ActionName(stack,&n))return false;
@@ -968,41 +1184,185 @@ inline void PfJunkDrop(PfController& k,const PfSelf& s,const std::vector<std::st
  if(ActionCursorBusy(s.c,s.actor)||!k.junkTimer||ActionMs(k.junkNs)<=1000.0)return;k.junkNs=PfNow();k.junkTimer=true;
  int slot=-1;if(!PfJunkSlot(s,junk,throwaway,&slot))return;const uint64_t inv=ActionContainer(s.actor);if(!inv)return;
  reinterpret_cast<void(*)(uint64_t,int,bool,bool,bool)>(s.c.base+Rva(0x2af140))(inv,slot,false,true,false);}
-inline bool PfInventoryFull(const PfSelf& s){const uint64_t box=ActionContainer(s.actor);if(!box)return false;const int n=std::min(ActionSize(s.c,box),36);
- for(int i=0;i<n;++i){const uint64_t st=ActionStackAt(s.c,box,i);uint8_t cnt{};if(!ActionItem(st)||!Read(st+0x22,&cnt)||!cnt)return false;}return true;}
+inline bool PfInventoryFull(const PfSelf& s,const PfLoot& selection){const uint64_t box=ActionContainer(s.actor);if(!box)return false;const int n=std::min(ActionSize(s.c,box),36);
+ if(n<36)return false;
+ std::array<uint64_t,36> slots{};uint8_t counts[36]{};
+ for(int i=0;i<n;++i){
+  slots[i]=ActionStackAt(s.c,box,i);
+  if(!ActionItem(slots[i])||!Read(slots[i]+0x22,&counts[i])||!counts[i])return false;
+ }
+ // Only a single selected, known vanilla reward can justify using a partly filled stack.
+ if(selection.known())for(int i=0;i<n;++i)if(counts[i]<64){
+  std::string name;
+  if(ActionName(slots[i],&name)&&selection.partialProduct(name,counts[i]))return false;
+ }
+ return true;}
+inline PfMineInventory PfMineContents(const PfSelf& s,std::array<uint64_t,36>* stacks=nullptr){
+ PfMineInventory result;const uint64_t box=ActionContainer(s.actor);
+ if(!box||ActionSize(s.c,box)<36)return result;
+ for(int i=0;i<36;++i){
+  const uint64_t stack=ActionStackAt(s.c,box,i),item=ActionItem(stack);uint8_t count{};
+  if(item&&Read(stack+0x22,&count)&&count){
+   const int at=result.used;result.add(item,count);
+   if(stacks&&at<result.used)(*stacks)[at]=stack;
+  }}
+ result.valid=true;return result;}
+// Inspect names only for item types whose total quantity increased.
+inline bool PfMineReceipt(PfMineState& m,const PfSelf& s){
+ if(m.observed||!m.before.valid)return m.observed;
+ std::array<uint64_t,36> stacks{};
+ const auto after=PfMineContents(s,&stacks);
+ const int gained=after.increase(m.before,[&](int i){
+  std::string item;
+  return !m.loot.known()||(ActionName(stacks[i],&item)&&m.loot.accepts(item));
+ });
+ if(gained>0){
+  m.observed=true;
+  if(m.loot.known())m.received+=gained;
+ }
+ return m.observed;
+}
+// An existing item pile only counts if it grew during this break.
+inline bool PfMineDropNearby(const PfSelf& s,PfMineState& m,bool snapshot=false){
+ const auto& target=m.target;
+ bool found=false;
+ ForEachActor(s.c,[&](uintptr_t a){
+  float p[3];if(a==s.actor||!ActorPos(a,p))return true;
+  const float dx=p[0]-target.x-.5f,dy=p[1]-target.y-.5f,dz=p[2]-target.z-.5f;
+  if(dx*dx+dy*dy+dz*dz>2.25f)return true;
+  uintptr_t reg{},el{};uint32_t en{},type{};
+  if(ActorEntity(a,&reg,&en)&&Element(reg,en,"ActorTypeComponent",4,&el)&&Read(el,&type)&&type==0x40){
+   const auto stack=a+F_ITEMACTOR(0x3d0);std::string name;uint8_t count{};
+   if(ActionName(stack,&name)&&m.loot.accepts(name)&&Read(stack+0x22,&count)&&count){
+    if(snapshot)m.nearby.stacks.emplace_back(a,count);
+    else found=m.nearby.fresh(a,count);
+   }
+  }
+  return !found;});
+ return found;}
+enum class PfMinePickup{Skip,Wait,Walk};
+inline PfMinePickup PfMinePickupAction(PfMineState& m,bool gained,bool drop){
+ if(gained)return PfMinePickup::Skip;
+ if(drop){m.sawDrop=true;return PfMinePickup::Walk;}
+ // Wait four ticks for ordinary mines or eight for respawning mines. Once the drop is gone, stop immediately.
+ return !m.sawDrop&&m.pickupTicks>=(m.visible?52:56)?PfMinePickup::Wait:PfMinePickup::Skip;}
+// Revisit a small, bounded set of known ore positions between chunk scans. A remembered
+// position never authorizes a break: the same pattern and visibility checks still apply.
+inline void PfRememberOre(PfMineState& m,const PfP& p){
+ auto& recent=m.recent;recent.erase(std::remove(recent.begin(),recent.end(),p),recent.end());
+ if(recent.size()>=24)recent.erase(recent.begin());
+ recent.push_back(p);}
+template<class Ready> inline void PfCheckRespawns(PfMineState& m,const PfMineArea& area,Ready ready){
+ for(const auto& p:m.recent){
+  if(m.targets.size()>=24)break;
+  const auto skip=m.skip.find(PfKey(p));
+  if(!area.contains(p)||(skip!=m.skip.end()&&skip->second>m.tick))continue;
+  if(std::find(m.targets.begin(),m.targets.end(),p)==m.targets.end()&&ready(p)){
+   m.targets.push_back(p);m.anyGoal=false;}}}
+// A solid replacement ends this harvest without a route into the replacement. A respawn is a fresh attempt.
+inline void PfMineFinish(PfController& k,const PfSelf& s,const PfP& cell,bool fast,PfMineBlock state){
+ auto& m=k.mine;const uint64_t key=PfKey(m.target);
+ PfStopDestroy(k.exec,&s);k.exec.hasLook=false;k.exec.fixedOn=false;
+ if(state==PfMineBlock::Target){m.skip[key]=m.tick+(m.visible?100:600);PfNote(k,"Target blocked");}
+ else if(state==PfMineBlock::Unknown)m.skip[key]=m.tick+10;
+ else if(m.started){
+  ++m.mined;if(m.visible)PfRememberOre(m,m.target);
+  if(!fast&&m.before.valid){
+   m.receiptUntil=m.tick+8;
+   if(state!=PfMineBlock::Empty)PfMineReceipt(m,s);
+  }
+  // A client-predicted air block can briefly revert to ore before the server sends the replacement.
+  if(m.visible&&state==PfMineBlock::Empty)m.skip[key]=m.tick+20;
+  if(!fast&&state==PfMineBlock::Empty){m.pickup=PfP{m.target.x,m.target.y<=cell.y+1?m.target.y:cell.y,m.target.z};m.collecting=true;m.sawDrop=false;m.pickupTicks=60;m.pickupId=k.nextId++;}}
+ PfMineRemove(m,m.target);m.fixed=false;m.started=false;m.anyGoal=false;
+ if(m.targets.empty()&&m.chunks.empty()&&m.cursor>=m.candidates.size())m.rescan=std::min(m.rescan,4);}
+// Wait for the server's block update after a completed swing instead of starting another break.
+enum class PfMineAction{Break,Wait,Release};
+inline PfMineAction PfMineNext(PfMineState& m,PfMineBlock state,bool breaking,int face){
+ if(state!=PfMineBlock::Target)return PfMineAction::Release;
+ if(m.visible&&(face<0||++m.workTicks>100))return PfMineAction::Release;
+ if(m.started&&!breaking)return ++m.waitTicks<=5?PfMineAction::Wait:PfMineAction::Release;
+ return PfMineAction::Break;}
+inline void PfMineMode(PfController& k,const PfSelf& s,const PfConfig& cfg,PfProcOut& o){
+ auto& m=k.mine;const bool visible=k.proc==kPfMine&&cfg.visibleOnly;
+ if(visible!=m.visible){
+  // A path planned with digging enabled must not survive the switch to a protected mine.
+  PfResetInteraction(k.exec,&s);k.search.reset();k.path.clear();k.hasPath=k.hasGoal=k.noPath=k.arrived=false;
+  m.fixed=m.started=m.collecting=m.anyGoal=false;m.rescan=0;m.skip.clear();m.visible=visible;}
+ if(visible||(k.proc==kPfMine&&k.area.enabled))o.brk=o.place=false;}
 inline void PfMineTick(PfController& k,const PfSelf& s,const PfConfig& cfg,const PfP& cell,float reach,PfProcOut& o){auto& m=k.mine;++m.tick;const bool fast=cfg.fastMine;
+ PfMineMode(k,s,cfg,o);
+ if(!fast&&!m.fixed&&!m.collecting&&!m.observed&&m.receiptUntil>=m.tick)PfMineReceipt(m,s);
+ if(m.rescan>0)--m.rescan;
  // inventory: junk (Junk Mode Off / When Full / Always), then Stop When Full
- {const bool full=PfInventoryFull(s);const int mode=cfg.junkMode==2?0:(cfg.junkMode==1?2:1);bool junkFound=false;
-  if(mode!=0){std::vector<std::string> junk;for(auto& j:cfg.junkItems){std::string bare=j;const size_t colon=bare.find(':');if(colon!=std::string::npos)bare.erase(0,colon+1);if(!PfJunkProtected(m.patterns,bare))junk.push_back(j);}
+ if(m.tick==1&&m.patterns.size()==1)m.selectedLoot=PfLoot::selection(m.patterns.front());
+ {const bool full=PfInventoryFull(s,m.selectedLoot);const int mode=cfg.junkMode==2?0:(cfg.junkMode==1?2:1);bool junkFound=false;
+  if(mode==2||(mode==1&&full)){std::vector<std::string> junk;for(auto& j:cfg.junkItems){std::string bare=j;const size_t colon=bare.find(':');if(colon!=std::string::npos)bare.erase(0,colon+1);if(!PfJunkProtected(m.patterns,bare))junk.push_back(j);}
    int slot=-1;if(!junk.empty()&&PfJunkSlot(s,junk,cfg.throwaway,&slot)){junkFound=true;if(full||mode==2)PfJunkDrop(k,s,junk,cfg.throwaway);
     if(full){o.status="Dropping junk to make room ("+std::to_string(m.mined)+" mined)";return;}}}
-  if(!junkFound&&full&&cfg.stopWhenFull){o.result=1;o.message="Inventory full; stopped after mining "+std::to_string(m.mined)+" block(s).";return;}}
- // the fixed target is being broken
- if(m.fixed){const int r=PfBreak(k.exec,s,m.target,reach);bool counted=false;
-  if(r==2){m.skip[PfKey(m.target)]=m.tick+600;}
-  else if(r==0&&!(fast&&PfReplaceableAt(s,m.target))){o.status=PfMineStatus(m);return;}
-  else{if(r==0){k.exec.hasLook=false;k.exec.fixedOn=false;}counted=true;}
-  if(counted){auto f=m.tries.find(PfKey(m.target));if(f==m.tries.end()||f->second.count==1)++m.mined;
-   if(!fast){m.pickup=PfP{m.target.x,m.target.y<=cell.y+1?m.target.y:cell.y,m.target.z};m.collecting=true;m.pickupTicks=60;m.pickupId=k.nextId++;}}
-  PfMineRemove(m,m.target);m.fixed=false;m.anyGoal=false;m.rescan=0;}
+  if(!junkFound&&full&&cfg.stopWhenFull){
+   if(m.fixed&&m.started){
+    const auto state=PfMineInspect(m,PfLiveBlock(s,m.target));
+    if(state!=PfMineBlock::Target)PfMineFinish(k,s,cell,fast,state);
+   }
+   if(!fast&&m.collecting)PfMineReceipt(m,s);
+   o.result=1;o.message="Inventory full. "+PfMineProgress(m)+".";return;
+  }}
+ if(m.fixed){
+  const uint64_t block=PfLiveBlock(s,m.target);auto state=PfMineInspect(m,block);
+  const int face=m.visible&&state==PfMineBlock::Target?PfMineVisibleFace(s,m.target):0xff;
+  const auto action=PfMineNext(m,state,k.exec.breaking,face);
+  if(action==PfMineAction::Wait){o.status=PfMineStatus(m);return;}
+  if(action==PfMineAction::Break){
+   const int r=PfBreakBlock(k.exec,s,m.target,reach,block,&m.started,(uint8_t)face);
+   if(r==0&&fast)state=PfMineInspect(m,PfLiveBlock(s,m.target));
+   if(r==0&&state==PfMineBlock::Target){o.status=PfMineStatus(m);return;}
+   if(r==1)state=PfMineInspect(m,PfLiveBlock(s,m.target));}
+  PfMineFinish(k,s,cell,fast,state);}
  // walking over the drops for up to 60 ticks
  if(m.collecting){const int old=m.pickupTicks--;PfGoal g;g.kind=5;g.p=m.pickup;
-  if(1<old&&!k.noPath&&!g.at(cell)){o.hasGoal=true;o.goal=g;o.goalId=m.pickupId;o.status=PfMineStatus(m);return;}m.collecting=false;}
- if(m.count>0&&m.count<=m.mined){o.result=1;o.message="Finished mining "+std::to_string(m.mined)+" block(s).";return;}
- if(k.noPath&&m.anyGoal){for(auto& t:m.targets)m.skip[PfKey(t)]=m.tick+600;m.anyGoal=false;m.rescan=0;}
- if(--m.rescan<=0){m.rescan=20;PfMineScan(k,s,cell);}
+  if(!fast&&1<old&&!k.noPath&&!g.at(cell)&&PfReplaceableAt(s,m.target)){
+   const bool gained=PfMineReceipt(m,s);
+   const auto action=PfMinePickupAction(m,gained,!gained&&PfMineDropNearby(s,m));
+   if(action==PfMinePickup::Wait){o.status=PfMineStatus(m);return;}
+   if(action==PfMinePickup::Walk){o.brk=false;o.hasGoal=true;o.goal=g;o.goalId=m.pickupId;o.status=PfMineStatus(m);return;}}
+  else if(!fast)PfMineReceipt(m,s);
+  m.collecting=false;}
+ if(m.count>0&&m.count<=m.mined){o.result=1;o.message="Finished. "+PfMineProgress(m)+".";return;}
+ if(k.noPath&&m.anyGoal){
+  for(const auto& t:m.targets)m.skip[PfKey(t)]=m.tick+(m.visible?40:600);
+  m.targets.clear();m.anyGoal=false;m.rescan=0;PfNote(k,"Target blocked");}
+ const bool pending=!m.chunks.empty()||m.cursor<m.candidates.size();
+ if(m.rescan<=0||(m.targets.empty()&&pending))PfMineScan(k,s,cell,cfg,reach);
+ PfMinePrune(m,[&](const PfP& p){
+  const auto state=PfMineInspect(m,PfLiveBlock(s,p));
+  if(m.visible&&m.tick%5==0&&state==PfMineBlock::Target&&PfMineVisibleFace(s,p)<0)return PfMineBlock::Other;
+  return state;});
+ if(m.visible&&m.tick%5==0)PfCheckRespawns(m,k.area,[&](const PfP& p){
+  return PfInReach(s,p,reach-.5f)&&PfMineInspect(m,PfLiveBlock(s,p))==PfMineBlock::Target&&PfMineVisibleFace(s,p)>=0;});
  if(m.targets.empty()){   // searching: a random column goal within 48 blocks, renewed when reached or without a path
+  if(m.visible||(k.proc==kPfMine&&k.area.enabled)||(!m.searching&&(!m.chunks.empty()||m.cursor<m.candidates.size()))){if(k.hasPath||k.search){k.search.reset();k.path.clear();k.hasPath=false;PfResetInteraction(k.exec,&s);}
+   o.status=std::string(!m.chunks.empty()||m.cursor<m.candidates.size()?"Scanning for blocks":m.visible?"Waiting for visible blocks":"Waiting for blocks in area")+" ("+std::to_string(m.mined)+" mined)";return;}
   PfGoal g;g.kind=2;g.p=m.searchAt;
   if(!m.searching||k.arrived||k.noPath||g.at(cell)){auto pick=[&]{uint64_t v;do{v=(uint64_t)m.rng()*0x61ull;}while((uint32_t)v<0x23u);return (int)(v>>32)-0x30;};
    const int x=cell.x+pick();const int z=cell.z+pick();m.searchAt=PfP{x,cell.y,z};m.searching=true;m.searchId=k.nextId++;g.p=m.searchAt;}
   o.hasGoal=true;o.goal=g;o.goalId=m.searchId;o.status="Searching for blocks to mine ("+std::to_string(m.mined)+" mined)";return;}
- PfP cand;if(PfMinePick(s,m,reach,fast,&cand)){
-  for(auto it=m.tries.begin();it!=m.tries.end();)it=(m.tick-it->second.at)<0x259?std::next(it):m.tries.erase(it);
-  PfMineTry& t=m.tries[PfKey(cand)];t.at=m.tick;const int old=t.count++;
-  if(old<3){m.target=cand;m.fixed=true;if(fast)PfAimFace(k.exec,cand,PfFace(s,cand));o.status=PfMineStatus(m);return;}
-  m.tries.erase(PfKey(cand));m.skip[PfKey(cand)]=m.tick+600;PfMineRemove(m,cand);m.anyGoal=false;m.rescan=0;o.status=PfMineStatus(m);return;}
+ PfP cand;if(PfMinePick(s,m,reach,cfg,&cand)){
+  PfResetInteraction(k.exec,&s);
+  m.target=cand;m.fixed=true;m.workTicks=m.waitTicks=0;
+  m.observed=false;m.receiptUntil=0;m.nearby.stacks.clear();m.before={};m.loot={};
+  if(!fast){
+   std::string name;const auto block=PfLiveBlock(s,cand);
+   if(block&&XrayBlockName(block,&name))m.loot=PfLoot::expected(name);
+   m.tracking|=m.loot.known();
+   m.before=PfMineContents(s);
+   PfMineDropNearby(s,m,true);
+  }
+  if(fast){const int face=m.visible?PfMineVisibleFace(s,cand):PfFace(s,cand);if(face>=0)PfAimFace(k.exec,cand,(uint8_t)face);}
+  o.status=PfMineStatus(m);return;}
+ m.searching=false;
  if(!m.anyGoal){m.anyGoal=true;m.anyId=k.nextId++;}
- o.hasGoal=true;o.goal.kind=4;o.goal.list=m.targets;o.goalId=m.anyId;o.retarget=true;o.status=PfMineStatus(m);}
+ o.hasGoal=true;o.goal.kind=4;o.goal.list=m.targets;o.goalId=m.anyId;o.retarget=!m.visible;o.status=PfMineStatus(m);}
 // Tunnel: 1x2 along the facing axis from the start cell; progress = forward distance while on the start level; liquid next to
 // the next cells stops it, no path stops it; the goal moves up to 8 blocks ahead, or to the first cell without a standable floor
 // (placing is then allowed).
@@ -1141,17 +1501,28 @@ inline int PfBuildSelect(PfBuildState& b,const PfSelf& s,uint64_t block){
  if(b.moveBlock==block){if(b.moveCount>2)return 2;}else{b.moveBlock=block;b.moveCount=0;}
  const int n=ActionSize(s.c,box);for(int i=9;i<n;++i)if(PfBuildHolds(ActionStackAt(s.c,box,i),block)){++b.moveCount;b.moveNs=PfNow();b.moveTimer=true;PfBuildRequestMove(block);return 1;}
  return 2;}
-// Target choice (index or -1): cells remembered as failed are skipped; a cell to fill without a stack anywhere in the inventory
-// counts its block as missing; one without a solid neighbour is only a last resort; the first cell that can be acted on now
-// wins, else the first other one, else the first without support.
-inline int PfBuildChoose(PfBuildState& b,const PfSelf& s,float reach){static const int d[6][3]={{0,-1,0},{0,1,0},{0,0,-1},{0,0,1},{-1,0,0},{1,0,0}};
- int walk=-1,loose=-1;const uint64_t box=ActionContainer(s.actor);const int n=box?ActionSize(s.c,box):0;
- for(size_t i=0;i<b.targets.size();++i){const PfBuildTarget& t=b.targets[i];auto f=b.failed.find(PfKey(t.p));if(f!=b.failed.end()&&b.tick<f->second)continue;
-  if(!t.occupied){bool have=false;for(int j=0;j<n&&!have;++j)have=PfBuildHolds(ActionStackAt(s.c,box,j),t.block);if(!have){PfBuildNeed(b,t.block);continue;}
-   bool support=false;for(auto& q:d)if(BlockSolid(PfLiveBlock(s,PfAdd(t.p,q[0],q[1],q[2])))){support=true;break;}
-   if(!support){if(loose<0)loose=(int)i;continue;}}
-  if(PfBuildCanAct(s,b,t,reach))return (int)i;if(walk<0)walk=(int)i;}
- return walk>=0?walk:loose;}
+// Prefer work in reach, then a short supported move. Keep the existing stand goal while approaching.
+inline int PfBuildChoose(PfBuildState& b,const PfSelf& s,float reach){
+ const auto box=ActionContainer(s.actor);const int n=box?ActionSize(s.c,box):0;
+ std::unordered_map<uint64_t,bool> stock;
+ int best=-1;float minScore=1e30f;
+ for(size_t i=0;i<b.targets.size();++i){
+  const auto& t=b.targets[i];auto failed=b.failed.find(PfKey(t.p));
+  if(failed!=b.failed.end()&&b.tick<failed->second)continue;
+  const float dx=t.p.x+.5f-s.eye[0],dy=t.p.y+.5f-s.eye[1],dz=t.p.z+.5f-s.eye[2];
+  const float distance=std::sqrt(dx*dx+dy*dy+dz*dz);
+  if(minScore<1000.f&&distance>reach)continue;
+  bool supported=t.occupied;
+  if(!t.occupied){
+   auto [it,inserted]=stock.emplace(t.block,false);
+   if(inserted)for(int j=0;j<n;++j)if(PfBuildHolds(ActionStackAt(s.c,box,j),t.block)){it->second=true;break;}
+   if(!it->second){PfBuildNeed(b,t.block);continue;}
+   for(int f=0;f<6&&!supported;++f){const int* d=BbNormal(f);supported=BlockSolid(PfLiveBlock(s,PfAdd(t.p,d[0],d[1],d[2])));}}
+  const bool ready=supported&&distance<=reach&&PfBuildCanAct(s,b,t,reach);
+  float score=PfBuildScore(distance,ready,supported,t.block&&t.block==b.lastMaterial);
+  if(!ready&&b.goalOn&&b.goalFor==t.p)score-=950.f;
+  if(score<minScore){best=(int)i;minScore=score;}}
+ return best;}
 // Stand-cell goal for a cell out of reach (kept while it is for the same cell; no path or arrived on it -> none): cells within
 // ceil(reach) (one more below) with two passable non-liquid cells, not the cell's own column at its height, a solid or passable
 // floor, eye (x + 0.5, y + 1.62, z + 0.5) within reach + 1 of the centre and accepted; solid floors first.
@@ -1177,7 +1548,7 @@ inline bool PfBuildExec(PfController& k,const PfSelf& s,const PfConfig& cfg,floa
  else{const int r=PfBuildSelect(b,s,t.block);
   if(r!=2){if(r==1){PfBuildStatus(b,o);return true;}
    PfPlaceOpt opt=PfBuildOrient(s.c,b,t);opt.half=t.half;opt.ray=true;const int placed=PfPlaceBlock(k.exec,s,t.p,reach,t.block,opt);
-   if(placed==1){PfBuildRemove(b,t.p);return false;}
+   if(placed==1){b.lastMaterial=t.block;PfBuildRemove(b,t.p);return false;}
    if(placed==2){if(opt.mask==0x3f&&!opt.fixedOn){b.failed[key]=b.tick+400;b.placing=false;return false;}b.orientFailed.insert(key);PfResetInteraction(k.exec,&s);}
    PfBuildStatus(b,o);return true;}
   PfBuildNeed(b,t.block);}
@@ -1206,7 +1577,7 @@ inline void PfBuildTick(PfController& k,const PfSelf& s,const PfConfig& cfg,cons
  if(b.placing&&PfBuildExec(k,s,cfg,reach,o))return;
  if(b.targets.empty()){if(!b.scaffold.empty()){PfBuildScaffold(k,s,cell,reach,o);return;}o.result=1;o.message="Schematic complete ("+std::to_string(b.placed)+" block(s) placed).";return;}
  const int pick=PfBuildChoose(b,s,reach);
- if(pick<0){o.result=2;o.message="Missing materials: "+PfBuildNeedText(b);return;}
+ if(pick<0){o.result=2;o.message=b.missing.empty()?"No accessible building position.":"Missing materials: "+PfBuildNeedText(b);return;}
  const PfBuildTarget t=b.targets[(size_t)pick];
  if(!PfBuildCanAct(s,b,t,reach)){
   if(!PfBuildGoal(k,t.p,reach,[&](const float* eye){return PfBuildReach(s,b,t,eye,reach);})){b.failed[PfKey(t.p)]=b.tick+400;b.placing=false;PfBuildStatus(b,o);return;}
@@ -1252,7 +1623,7 @@ inline int AutoEatSlot(const Context& c,bool golden){const uint64_t box=ActionCo
  for(int i=0;i<size;++i){const uint64_t stack=ActionStackAt(c,box,i);if(stack&&(golden?AutoEatGolden(stack):PfEdible(c,stack)))return i;}return -1;}
 inline void AutoEatWork(){auto& s=AutoEat();std::lock_guard<std::mutex> lock(s.guard);Context c{};const bool local=Local(&c);
  auto stop=[&](bool restore){if(!s.eating)return;overlay::ClearButton(1);if(restore&&local)if(int32_t* sel=ActionSelected(c.actor))*sel=s.back;s.eating=false;s.rest=ActionNs();};
- if(!s.enabled||!local||!CombatNoInterface()){stop(true);return;}
+ if(!s.enabled||!local||menuPause||!CombatNoInterface()){stop(true);return;}
  int32_t* sel=ActionSelected(c.actor);float hunger=20,health=20,top=0;const bool hungerKnown=Attribute(c.registry,c.entity,V70(1,2),&hunger,&top),healthKnown=PlayerHealth(c,&health);
  if(!sel||!hungerKnown){stop(true);return;}
  if(s.eating){if(*sel!=s.slot){stop(false);return;}   // the player picked another slot: it stays theirs
@@ -1268,9 +1639,26 @@ inline void AutoEatWork(){auto& s=AutoEat();std::lock_guard<std::mutex> lock(s.g
 // A fault (world change) stops Auto Eat for this world instead of the game; /EHa unwinds the lock_guard.
 inline void AutoEatTick(){static volatile long stopped_=0;if(!game::FeatureStopped(&stopped_))__try{AutoEatWork();}__except(game::FeatureFault("AutoEat",&stopped_,GetExceptionInformation())){game::FeatureFlush();}}
 inline void PfStartProcess(PfController& k,const PfSelf& s,int proc){PfReset(k,&s);k.proc=proc;(void)s;}
+// Invalidate plans and live interactions together, preserving the process and its counters.
+inline void PfDropPlan(PfController& k,const PfSelf& s){
+ PfExecClear(k.exec,&s);k.exec.stall=0;k.actionTicks=0;
+ k.search.reset();k.path.clear();k.hasPath=k.pathComplete=k.hasGoal=k.arrived=k.noPath=false;
+ k.retry=k.contPending=k.contSearch=k.replanSearch=false;k.walkFail=false;PfProgressReset(k);
+ if(k.proc==kPfMine||k.proc==kPfChop){
+  auto& m=k.mine;m.fixed=m.started=m.collecting=m.anyGoal=false;m.rescan=0;
+  m.targets.clear();m.chunks.clear();m.candidates.clear();m.cursor=0;}
+ if(k.proc==kPfFollow){k.follow.motion={};k.follow.hasGoal=false;}
+ if(k.proc==kPfBuild){k.build.goalOn=false;k.build.refresh=0;}}
+inline std::string PfAreaDescription(const PfMineArea& area){
+ return area.enabled?"Mining area "+PfCellText(area.lo)+" to "+PfCellText(area.hi):"Mining area off";}
 inline void PfApply(PfController& k,const PfSelf& s,const PfConfig& cfg,const PfCommandRequest& c){
+ if(c.kind==14||c.kind==15){
+  if(c.kind==14){k.area=c.area;if(k.proc==kPfMine){PfDropPlan(k,s);k.mine.skip.clear();k.mine.recent.clear();}}
+  PfMessage(PfAreaDescription(k.area));return;}
+ if(c.kind==16){
+  PfMessage(k.proc==kPfMine?PfMineStatus(k.mine)+"  |  "+k.mine.time.stats(k.mine.mined):"No active mining task.");return;}
  if(c.kind==7){PfReset(k,&s);PfMessage("Stopped pathing.");return;}if(c.kind==8){k.userPaused=true;PfMessage("Paused pathing.");return;}if(c.kind==9){k.userPaused=false;PfMessage("Resumed pathing.");return;}
- if(c.kind==10){if(k.hasGoal){k.planAt=0;PfReplan(k,s,cfg);}return;}
+ if(c.kind==10){PfDropPlan(k,s);PfNote(k,"Route recalculated");return;}
  if(c.kind==11&&!k.deathKnown){PfMessage("No death point recorded yet.");return;}
  k.userPaused=false;
  if(c.kind==1||c.kind==11||c.kind==12){PfStartProcess(k,s,kPfGoto);auto& g=k.gotoS;g=PfGotoState();g.goalId=k.nextId++;
@@ -1308,20 +1696,66 @@ inline void PfRotate(const PfConfig& cfg,const PfOut& out){if(!out.hasRot){RotRe
  if(cfg.silentRotations||sm<=0.f||out.instant){RotSubmit(std::move(r));return;}
  float speed=3.f;if(std::isfinite(sm)){if(sm!=1.f){const float v=fmaf(sm,-27.f,30.f);speed=1.f<sm?(v<=3.f?v:3.f):(3.f<=v?v:3.f);}}else speed=sm*-27.f;
  r.speed=speed;RotSubmitPersistent(std::move(r),0);}
+// Pick the actual target for the world marker, including multi-target goals and height-only destinations.
+inline bool PfDisplayGoal(const PfController& k,const PfP& cell,PfP& p){
+ if((k.proc==kPfMine||k.proc==kPfChop)&&k.mine.fixed){p=k.mine.target;return true;}
+ if(k.proc==kPfBuild&&k.build.placing){p=k.build.cur.p;return true;}
+ if(!k.hasGoal)return false;
+ const auto& g=k.goal;p=g.p;
+ if(g.kind==2)p.y=cell.y;
+ if(g.kind==3){p.x=cell.x;p.z=cell.z;}
+ if(g.kind==4){
+  if(g.list.empty())return false;
+  const auto& end=k.path.empty()?cell:k.path.back().to;
+  p=*std::min_element(g.list.begin(),g.list.end(),[&](const PfP& a,const PfP& b){
+   return PfGoal::Block(a,end)<PfGoal::Block(b,end);});}
+ if(g.kind==6){if(k.path.empty()||!k.pathComplete)return false;p=k.path.back().to;}
+ return true;}
+inline std::string PfHudReason(const PfController& k){
+ if(k.state==4)return k.status;
+ if(k.tick<k.noteUntil&&!k.note.empty())return k.note;
+ if(k.retry)return "No route yet";
+ if(k.proc==kPfMine&&!k.mine.fixed&&!k.hasGoal){
+  if(!k.mine.chunks.empty()||k.mine.cursor<k.mine.candidates.size())return "Scanning";
+  if(k.mine.collecting)return "Checking drops";
+  return "Waiting for ore";}
+ if(k.proc==kPfFollow&&!k.hasGoal)return k.follow.lost?"Target lost":"In range";
+ if(k.state==1)return "Planning";
+ return {};}
+inline std::vector<std::string> PfHudLines(const PfController& k,const PfP& cell,const PfConfig& cfg){
+ if(!cfg.pathHud||k.proc==kPfNone)return {};
+ static const char* commands[]={"",".goto",".wander",".follow",".mine",".tunnel",".chop",".build"};
+ std::string title=commands[k.proc];PfP p;
+ if(k.proc==kPfFollow)title+=" "+k.follow.name.substr(0,24);
+ if(k.proc==kPfMine&&k.area.enabled)title+="  [area]";
+ if(PfDisplayGoal(k,cell,p)){
+  const double dx=(double)p.x-cell.x,dy=(double)p.y-cell.y,dz=(double)p.z-cell.z;
+  title+="  |  "+std::to_string((int)std::round(std::sqrt(dx*dx+dy*dy+dz*dz)))+" m";
+  title+="  |  "+PfCellText(p);}
+ std::vector<std::string> lines{title};
+ if(k.proc==kPfMine&&cfg.mineStats){
+  const auto n=PfMineProgress(k.mine);
+  lines.push_back(n+"  |  "+k.mine.time.stats(k.mine.mined));}
+ if(k.proc==kPfBuild)lines.push_back(k.status);
+ const auto reason=PfHudReason(k);if(!reason.empty())lines.push_back(reason);
+ return lines;}
 inline void PfPublish(PfController& k,const PfSelf& s,const PfConfig& cfg){auto& sh=PathFinder();const PfExec& e=k.exec;
  sh.yaw=e.yaw;sh.mvX=e.mv[0];sh.mvZ=e.mv[1];sh.sprint=e.sprint;sh.jump=e.jump;sh.sneak=e.sneak;sh.holdJump=e.holdJump;if(!e.active)sh.lastJump=false;sh.active=e.active;
- std::lock_guard<std::mutex> l(sh.guard);sh.state=k.state;sh.process=k.proc;sh.drawCfg=cfg;
- sh.remaining=(int)k.path.size();sh.detail=k.status;
- sh.pathPoints.clear();if(cfg.renderPath&&!k.path.empty()){sh.pathPoints.push_back({s.pos[0],s.pos[1]+.1f,s.pos[2]});for(auto& st:k.path)sh.pathPoints.push_back({st.to.x+.5f,st.to.y+.1f,st.to.z+.5f});}
+ auto hud=PfHudLines(k,s.cell,cfg);
+ std::lock_guard<std::mutex> l(sh.guard);sh.hud=std::move(hud);sh.state=k.state;sh.process=k.proc;sh.drawCfg=cfg;
+ sh.remaining=k.hasGoal?(int)k.path.size():0;sh.detail=k.status;
+ if(k.proc==kPfMine&&cfg.mineStats)sh.detail+="  |  "+k.mine.time.stats(k.mine.mined);
+ if(k.tick<k.noteUntil&&!k.note.empty())sh.detail+="  |  "+k.note;
+ sh.pathPoints.clear();if(cfg.renderPath&&k.hasGoal&&!k.path.empty()){sh.pathPoints.push_back({s.pos[0],s.pos[1]+.1f,s.pos[2]});for(auto& st:k.path)sh.pathPoints.push_back({st.to.x+.5f,st.to.y+.1f,st.to.z+.5f});}
  if(k.search&&cfg.showThinking)sh.thinkPoints=k.search->sample;else if(!cfg.showThinking)sh.thinkPoints.clear();
- sh.hasGoal=k.hasGoal;if(k.hasGoal){const PfP& p=k.goal.p;sh.goalBox[0]=(float)p.x;sh.goalBox[1]=k.goal.kind==2?(float)s.cell.y:(float)p.y;sh.goalBox[2]=(float)p.z;sh.goalBox[3]=p.x+1.f;sh.goalBox[4]=sh.goalBox[1]+(k.goal.kind==2?3.f:1.f);sh.goalBox[5]=p.z+1.f;}}
+ PfP p;sh.hasGoal=cfg.renderPath&&PfDisplayGoal(k,s.cell,p);if(sh.hasGoal){sh.goalBox[0]=(float)p.x;sh.goalBox[1]=(float)p.y;sh.goalBox[2]=(float)p.z;sh.goalBox[3]=p.x+1.f;sh.goalBox[4]=sh.goalBox[1]+(k.hasGoal&&k.goal.kind==2?3.f:1.f);sh.goalBox[5]=p.z+1.f;}}
 inline float PfReach(const PfSelf& s){float r=AbrReach(s.c,s.actor);if(!(r>0.f)||r>4.5f)r=4.5f;return r;}
 inline void PfTickWork(){
  auto& sh=PathFinder();auto& k=PfCtl();const bool on=sh.enabled.load();static bool was=false;Rotations().enabled[kRotPathFinder]=on;
- if(!on){if(was){PfSelf s;const bool have=PfReadSelf(s);PfReset(k,have?&s:nullptr);was=false;}return;}
- if(!was){k.planAt=PfNow();k.stuck.clear();k.spawners.clear();k.tick=0;k.eatCool=true;k.eatCoolNs=PfNow();}was=true;   // a fresh controller: replan and eat timers start now
+ if(!on){if(was){k.area={};PfSelf s;const bool have=PfReadSelf(s);PfReset(k,have?&s:nullptr);was=false;}return;}
+ if(!was){k.planAt=PfNow();k.stuck.clear();k.spawners.clear();k.nextSpawnerScan=0;k.tick=0;k.eatCool=true;k.eatCoolNs=PfNow();}was=true;   // a fresh controller: replan and eat timers start now
  PfConfig cfg;std::deque<PfCommandRequest> cmds;{std::lock_guard<std::mutex> l(sh.guard);cfg=sh.cfg;cmds.swap(sh.queue);}sh.pauseOnInput=cfg.pauseOnInput;
- PfSelf s;if(!PfReadSelf(s)){PfReset(k,nullptr);return;}
+ PfSelf s;if(!PfReadSelf(s)){k.area={};PfReset(k,nullptr);return;}
  // A new local player or client level (leaving a world, joining or switching servers) ends the running process: the
  // cached world, its game mode and its block pointers belong to the old level, and the game's destroy-rate call on a stale
  // game mode jumped through a null pointer (an uncatchable Control Flow Guard fail-fast, crash of 14/11/2026).
@@ -1331,6 +1765,8 @@ inline void PfTickWork(){
  // A new dimension (portal, teleport) also ends it: goals and paths are coordinates of the dimension they were set in,
  // and the same numbers in another one lead somewhere else (the Nether is 8 times smaller), often into lava.
  int dimension=-1;ReadDimension(&dimension);
+ if(moved||(dimension>=0&&k.dimension>=0&&dimension!=k.dimension)){
+  k.area={};k.stuck.clear();k.spawners.clear();k.nextSpawnerScan=0;k.spawnerBlocks.clear();k.deathKnown=false;}
  if(!moved&&dimension>=0&&k.dimension>=0&&dimension!=k.dimension&&k.proc!=kPfNone){PfReset(k,&s);PfMessage("Stopped pathing: the dimension changed.");}
  if(dimension>=0)k.dimension=dimension;
  if(moved||k.world.region!=s.region||!k.world.region||k.world.gm!=gm)PfWorldBegin(k.world,s.c,cfg,s.cell.x,s.cell.z);
@@ -1338,28 +1774,45 @@ inline void PfTickWork(){
  for(auto& c:cmds)PfApply(k,s,cfg,c);
  PfOut out;
  if(k.proc==kPfNone){PfExecClear(k.exec,&s);k.state=0;PfPublish(k,s,cfg);PfRotate(cfg,out);return;}
+ const bool menu=menuPause.load();
+ const bool input=cfg.pauseOnInput&&sh.keyPause.load()&&ActionMs(sh.keyNs.load())<=1500.0;
+ if(!input)sh.keyPause=false;
+ const bool interrupted=menu||k.wasDead||input;
+ if(interrupted&&!cfg.autoResume)k.userPaused=true;
+ const bool paused=k.userPaused||interrupted;
+ if(k.proc==kPfMine)k.mine.time.update(PfNow(),paused);
+ if(paused){
+  if(!k.interrupted){PfDropPlan(k,s);k.interrupted=true;}
+  k.status=k.userPaused?"Paused (.path resume)":menu?"Menu open":input?"Manual movement":"Waiting for respawn";
+  k.state=4;PfPublish(k,s,cfg);PfRotate(cfg,out);return;}
+ if(k.interrupted){k.interrupted=false;PfNote(k,"Resumed");}
  PfAvoidUpdate(k,s,cfg);
- bool paused=k.userPaused||k.wasDead;   // dead: nothing to search from, and failing there would end the goal
- if(sh.keyPause.load()){if(ActionMs(sh.keyNs.load())>1500.0)sh.keyPause=false;else paused=true;}
- if(paused){PfExecClear(k.exec,&s);k.state=4;PfPublish(k,s,cfg);PfRotate(cfg,out);return;}
  if(k.search)PfSearchTick(k,s,cfg);
  k.exec.minDurability=cfg.saveTools?10:0;
  if(k.exec.toolWorn){k.exec.toolWorn=false;PfReset(k,&s);PfMessage("Stopped so your tool does not break.");PfPublish(k,s,cfg);PfRotate(cfg,out);return;}
- if(PfAutoEat(k,s,cfg)){PfIdle(k.exec,s,out);k.state=3;PfPublish(k,s,cfg);PfRotate(cfg,out);return;}
+ bool otherMeal=false;
+ {auto& meal=AutoEat();std::lock_guard<std::mutex> lock(meal.guard);otherMeal=meal.enabled&&meal.eating;}
+ if(otherMeal||PfAutoEat(k,s,cfg)){PfIdle(k.exec,s,out);k.state=3;PfPublish(k,s,cfg);PfRotate(cfg,out);return;}
  const float reach=PfReach(s);const PfP cell=PfStartCell(k,s);PfProcOut po;PfProcessTick(k,s,cfg,cell,reach,po);k.noPath=false;k.unreachable=false;k.giveUp=false;
  if(po.result!=0){   // finished or failed: an open water pick-up completes first
   if(k.exec.waterPending){PfOut w;if(PfPickup(k.exec,s,w)){k.state=3;PfPublish(k,s,cfg);PfRotate(cfg,w);return;}}
   PfReset(k,&s);if(!po.message.empty())PfMessage(po.message);PfPublish(k,s,cfg);PfRotate(cfg,out);return;}
  k.status=po.status;k.procBreak=po.brk;k.procPlace=po.place;
- if(!po.hasGoal){k.hasGoal=false;PfIdle(k.exec,s,out);k.state=3;}
+ if(!po.hasGoal){
+  if(k.hasGoal){k.search.reset();k.path.clear();k.hasPath=k.pathComplete=k.contPending=k.retry=k.arrived=false;}
+  k.hasGoal=false;PfIdle(k.exec,s,out);k.state=3;}
  else{
   if(!k.hasGoal||po.goalId!=k.goalId){k.goal=po.goal;k.goalId=po.goalId;k.hasGoal=true;k.arrived=false;k.search.reset();PfProgressReset(k);PfStartSearch(k,s,cfg,po.retarget&&k.hasPath);}
   else k.goal=po.goal;
   if(k.hasPath){out=PfExecute(k,s,cfg,reach);
-   switch(out.status){case 1:k.arrived=true;break;case 2:case 4:if(!k.path.empty())PfStuckAdd(k,k.path[0].to);PfReplan(k,s,cfg);break;case 3:PfReplan(k,s,cfg);break;default:break;}
+   switch(out.status){case 1:k.arrived=true;break;case 2:case 4:{
+    if(out.status==2)PfNote(k,"Movement blocked");
+    if(!k.path.empty())PfStuckAdd(k,k.path[0].to,out.status==4);
+    PfExecClear(k.exec,&s);k.exec.stall=0;k.actionTicks=0;
+    PfStartSearch(k,s,cfg,false);break;}case 3:PfReplan(k,s,cfg);break;default:break;}
    if(out.status!=1)PfWatch(k,s,cfg,cell,out);
    if(k.contPending&&!k.search&&k.hasPath&&!k.path.empty()&&ActionMs(k.contNs)>1500.0){k.contPending=false;const PfP end=k.path.back().to;PfStartSearch(k,s,cfg,true,&end);}
-   if(k.tick%10==0&&!k.search&&k.hasPath&&!PfPathValid(k))PfReplan(k,s,cfg);
+   if(k.tick%10==0&&!k.search&&k.hasPath&&!PfPathValid(k)){PfNote(k,"Obstacle ahead");PfReplan(k,s,cfg);}
    if(k.hasPath&&k.path.empty()&&!k.pathComplete&&!k.search)PfReplan(k,s,cfg);
    k.state=2;}
   else{PfExecClear(k.exec,&s);if(!k.search&&k.retry&&ActionMs(k.retryNs)>1000.0){k.retry=false;PfStartSearch(k,s,cfg,false);}k.state=k.search?1:2;}}
@@ -1376,7 +1829,7 @@ inline void PfSprintWork(uint64_t input,uint64_t state,uint64_t movement){auto& 
  // carries the jump this path finder requested through the jump hook (JumpInput runs first) and the bits other modules
  // write, and reading it made every ascend / parkour jump pause the path finder for 1.5 s in a loop.
  uint32_t held{};if(sh.pauseOnInput.load()&&Read(input+0x10,&held)&&(held&((1u<<13)|(1u<<14)|(1u<<15)|(1u<<16)|0x80u|1u))){sh.keyNs=ActionNs();sh.keyPause=true;}
- if(sh.keyPause.load()||!sh.active.load())return;
+ if(menuPause.load()||sh.keyPause.load()||!sh.active.load())return;
  float head{},pitch{},yaw{};if(!RotRead(c.actor,&pitch,&yaw))return;head=yaw;uintptr_t hr{};float hv{};if(Element(c.registry,c.entity,"ActorHeadRotationComponent",8,&hr)&&Read(hr,&hv)&&std::isfinite(hv))head=hv;
  float wx,wz;PfToWorld(sh.mvX.load(),sh.mvZ.load(),sh.yaw.load(),&wx,&wz);float v[2];PfToLocal(wx,wz,head,&v[0],&v[1]);
  const float len2=v[1]*v[1]+v[0]*v[0];const bool sprint=0.f<len2&&sh.sprint.load()&&std::sqrt(len2)*0.8999999761581421f<=v[1];
@@ -1431,6 +1884,13 @@ inline bool PfChatCommand(const std::string& line){
  if(c==".stop"){PfStop();return true;}
  if(c==".build"){if(w.size()>1){PfMessage("Unexpected argument");return true;}PfBuild();return true;}   // no argument; the schematic is checked by the process
  if(c==".path"){const std::string sub=w.size()>1?PfLower(w[1]):std::string("status");if(sub=="stop")PfStop();else if(sub=="pause")PfPause();else if(sub=="resume")PfResume();
+  else if(sub=="area"){
+   PfCommandRequest r;r.kind=14;
+   if(w.size()==2)r.kind=15;
+   else if(!(w.size()==3&&PfLower(w[2])=="clear")&&!PfParseArea(w,r.area)){
+    PfMessage("Usage: .path area x1 y1 z1 x2 y2 z2 or .path area clear");return true;}
+   PfQueue(r);}
+  else if(sub=="stats"){PfCommandRequest r;r.kind=16;PfQueue(r);}
   else if(sub=="recalc"||sub=="recalculate"){PfCommandRequest r;r.kind=10;PfQueue(r);}
   else{std::string a,b,d;int n=0;PfStatus(&a,&b,&d,&n);PfMessage(a+" ("+b+(d.empty()?std::string():", "+d)+"), "+std::to_string(n)+" moves left.");}return true;}
  if(c==".goto"){PfCommandRequest r;r.kind=1;const size_t n=w.size()-1;

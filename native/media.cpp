@@ -2,6 +2,10 @@
 // GlobalSystemMediaTransportControlsSessionManager. Album art: Thumbnail -> OpenReadAsync -> DataReader (1..8 MB) ->
 // WIC as 32-bit RGBA, at most 4096 px (downscaled to 512 px above 1024 for the texture); it is only reloaded when the
 // title or artist changes. Everything runs on a separate thread so a slow or failing WinRT call never blocks rendering.
+// The Windows SDK WinRT headers still include experimental coroutine support in C++17.
+#if defined(_MSC_VER) && !defined(_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
+#define _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
+#endif
 #include "media.hpp"
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>

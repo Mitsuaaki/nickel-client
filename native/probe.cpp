@@ -87,11 +87,21 @@ bool CreateTargets(Graphics& g){
 }
 bool InitDx11(Graphics& g,HWND hwnd){
  DXGI_SWAP_CHAIN_DESC desc{};desc.BufferCount=2;desc.BufferDesc.Format=DXGI_FORMAT_R8G8B8A8_UNORM;desc.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;desc.OutputWindow=hwnd;desc.SampleDesc.Count=1;desc.Windowed=TRUE;
- if(FAILED(D3D11CreateDeviceAndSwapChain(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,0,nullptr,0,D3D11_SDK_VERSION,&desc,&g.swap,&g.device11,nullptr,&g.context11)))return false;
- return CreateTargets(g);
+ for(auto driver:{D3D_DRIVER_TYPE_HARDWARE,D3D_DRIVER_TYPE_WARP}){
+  if(SUCCEEDED(D3D11CreateDeviceAndSwapChain(nullptr,driver,nullptr,0,nullptr,0,D3D11_SDK_VERSION,&desc,&g.swap,&g.device11,nullptr,&g.context11))){
+   if(driver==D3D_DRIVER_TYPE_WARP)std::puts("Probe: DX11 software adapter");
+   return CreateTargets(g);
+  }
+ }
+ return false;
 }
 bool InitDx12(Graphics& g,HWND hwnd){
- if(FAILED(D3D12CreateDevice(nullptr,D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&g.device12))))return false;
+ if(FAILED(D3D12CreateDevice(nullptr,D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&g.device12)))){
+  ComPtr<IDXGIFactory4> software;ComPtr<IDXGIAdapter> adapter;
+  if(FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&software)))||FAILED(software->EnumWarpAdapter(IID_PPV_ARGS(&adapter)))||
+     FAILED(D3D12CreateDevice(adapter.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&g.device12))))return false;
+  std::puts("Probe: DX12 software adapter");
+ }
  D3D12_COMMAND_QUEUE_DESC queue{};if(FAILED(g.device12->CreateCommandQueue(&queue,IID_PPV_ARGS(&g.queue))))return false;
  ComPtr<IDXGIFactory4> factory;if(FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))))return false;
  DXGI_SWAP_CHAIN_DESC1 desc{};desc.Width=1104;desc.Height=641;desc.BufferCount=2;desc.Format=DXGI_FORMAT_R8G8B8A8_UNORM;desc.SampleDesc.Count=1;desc.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;desc.SwapEffect=DXGI_SWAP_EFFECT_FLIP_DISCARD;
@@ -103,9 +113,9 @@ bool InitDx12(Graphics& g,HWND hwnd){
 }
 using StateFn=BOOL(WINAPI*)(NickelProbeState*);
 struct Check {
- HWND hwnd{};bool dx12=false,visible=false,review=false,motion=false,motionVerified=false;ULONGLONG started=0;
+ HWND hwnd{};bool dx12=false,visible=false,review=false,panels=false,menuKey=false,motion=false,motionVerified=false;ULONGLONG started=0;
  Graphics g;HMODULE dll{};HANDLE ready{};StateFn getState{};
- std::wstring readyName;
+ std::wstring readyName,settingsPath;
  unsigned presents=0;ULONGLONG framesBefore=0,framesAfter=0;HRESULT resizeResult=E_FAIL;
  bool observed=false,opened=false,drawn=false,resized=false,clearedAfterResize=false,reinitialized=false,reopened=false,framesAdvanced=false,menuReopened=false,stopped=false,clearedAfterStop=false,gpuDrained=true;
  std::string failure;
@@ -136,10 +146,23 @@ struct Check {
  // review: NICKEL_REVIEW_HOLD=ms keeps the menu up longer (1500 by default, at most 60000)
  // to arrive; the frame is saved 300 ms before the end (600 ms after the start by default)
  bool HoldVisible(){
-  if(!visible)return true;
+  if(panels){
+   const auto deadline=GetTickCount64()+45000;
+   while(GetTickCount64()<deadline){
+    wchar_t result[24]{};
+    if(GetEnvironmentVariableW(L"NICKEL_PROBE_PANELS_DONE",result,24)){
+     printf("PASS %d module panels drawn\n",_wtoi(result));
+     return _wtoi(result)>0;
+    }
+    if(!Frame())return false;
+   }
+   return Fail("panels","not all module panels were drawn");
+  }
+  if(!visible&&!review)return true;
   DWORD hold=review?1500:10000,saveAt=600;{wchar_t text[16]{};if(review&&GetEnvironmentVariableW(L"NICKEL_REVIEW_HOLD",text,16)){const DWORD ms=(DWORD)_wtoi(text);if(ms>=1000){hold=ms>60000?60000:ms;saveAt=hold-300;}}}
   auto start=GetTickCount64();auto deadline=start+hold;bool saved=false;
   while(GetTickCount64()<deadline){if(!Frame())return false;if(review&&!saved&&GetTickCount64()-start>saveAt)saved=SaveOwnFrame(g);Sleep(10);}
+  if(review&&!visible&&!saved)return Fail("snapshot","The offscreen image could not be saved. Use DX11 for snapshots.");
   return true;
  }
  bool DoResize(){
@@ -166,11 +189,46 @@ struct Check {
   if(!clearedAfterStop)return Fail("shutdown_state","ready event or renderer state still set after stop");
   return true;
  }
+ // Exercise the real key message path in our own window, including a launcher-side rebind.
+ bool KeyCycle(){
+  auto key=[&](WPARAM vk,int scan,bool open){
+   const LPARAM code=1|(scan<<16);
+   SendMessageW(hwnd,WM_KEYDOWN,vk,code);
+   SendMessageW(hwnd,WM_KEYUP,vk,code|(3LL<<30));
+   NickelProbeState state{};
+   return Frame()&&State(state)&&bool(state.menuOpen)==open;
+  };
+  if(!key(VK_SHIFT,0x2a,false)||!key(VK_SHIFT,0x36,true)||!key(VK_SHIFT,0x36,false))
+   return Fail("menu_key","left and right Shift did not behave independently");
+  Mark("right_shift_open_and_close",true);
+  // A return to the game and a key press can arrive before another Present.
+  SendMessageW(hwnd,WM_KILLFOCUS,0,0);
+  SendMessageW(hwnd,WM_SETFOCUS,0,0);
+  if(!key(VK_SHIFT,0x36,true)||!key(VK_SHIFT,0x36,false))
+   return Fail("menu_key","the previous focus loss cancelled a newer menu request");
+  Mark("right_shift_after_refocus",true);
+  SendMessageW(hwnd,WM_KEYDOWN,VK_SHIFT,1|(0x36<<16));
+  SendMessageW(hwnd,WM_KEYUP,VK_SHIFT,1|(0x36<<16)|(3LL<<30));
+  SendMessageW(hwnd,WM_KILLFOCUS,0,0);
+  NickelProbeState lost{};
+  if(!Frame()||!State(lost)||lost.menuOpen)return Fail("menu_key","a later focus loss must win");
+  SendMessageW(hwnd,WM_SETFOCUS,0,0);
+  Mark("later_focus_loss_closes",true);
+  if(!WritePrivateProfileStringW(L"menu",L"menu-key",L"F8",settingsPath.c_str())||
+     !WritePrivateProfileStringW(L"menu",L"menu-key-code",L"119",settingsPath.c_str()))
+   return Fail("menu_key","could not change the test setting");
+  const auto until=GetTickCount64()+1100;
+  while(GetTickCount64()<until){if(!Frame())return false;Sleep(15);}
+  if(!key(VK_SHIFT,0x36,false)||!key(VK_F8,0x42,true))
+   return Fail("menu_key","launcher rebind was ignored until the renderer restarted");
+  Mark("live_rebind",true);
+  return true;
+ }
  bool Passed()const{return observed&&opened&&drawn&&resized&&clearedAfterResize&&reinitialized&&framesAdvanced&&menuReopened&&stopped&&clearedAfterStop&&gpuDrained&&(!motion||motionVerified);}
  int Run(){
   observed=WaitReady("ready",budget());Mark("ready",observed);
   if(observed){
-   opened=Call("NickelProbeOpenMenu");if(!opened)Fail("open_menu","NickelProbeOpenMenu rejected");Mark("open_menu",opened);
+   opened=menuKey?KeyCycle():Call("NickelProbeOpenMenu");if(!opened&&!menuKey)Fail("open_menu","NickelProbeOpenMenu rejected");Mark("open_menu",opened);
    if(opened){drawn=WaitDrawn()&&HoldVisible();Mark("menu_drawn",drawn);}
   }
   if(drawn&&DoResize()){
@@ -178,7 +236,11 @@ struct Check {
    reinitialized=WaitReady("reinitialize",phase());Mark("reinitialize",reinitialized);
    if(reinitialized){NickelProbeState s;reinitialized=State(s)&&s.rendererReady!=FALSE;if(!reinitialized)Fail("reinitialize","state.rendererReady false after the ready event");}
    if(reinitialized){
-    reopened=Call("NickelProbeOpenMenu");if(!reopened)Fail("reopen_menu","NickelProbeOpenMenu rejected after resize");Mark("reopen_menu",reopened);
+    if(menuKey){
+     SendMessageW(hwnd,WM_KEYDOWN,VK_F8,1|(0x42<<16));
+     SendMessageW(hwnd,WM_KEYUP,VK_F8,1|(0x42<<16)|(3LL<<30));
+     reopened=true;
+    }else reopened=Call("NickelProbeOpenMenu");if(!reopened)Fail("reopen_menu","NickelProbeOpenMenu rejected after resize");Mark("reopen_menu",reopened);
     if(reopened){bool advanced=WaitAdvanced();framesAdvanced=advanced;Mark("frames_advanced",advanced);}
    }
   }
@@ -217,7 +279,22 @@ void Report(const Check& c,const char* path){
 }
 int wmain(int argc,wchar_t** argv){
  Check c;c.started=GetTickCount64();
- for(int i=1;i<argc;++i){auto arg=std::wstring(argv[i]);if(arg==L"--motion"){c.motion=true;SetEnvironmentVariableW(L"NICKEL_REVIEW_MOTION",L"1");}else if(arg==L"--dx12")c.dx12=true;else if(arg==L"--visible")c.visible=true;else if(arg==L"--review"){c.visible=true;c.review=true;}}
+ for(int i=1;i<argc;++i){auto arg=std::wstring(argv[i]);if(arg==L"--motion"){c.motion=true;SetEnvironmentVariableW(L"NICKEL_REVIEW_MOTION",L"1");}else if(arg==L"--dx12")c.dx12=true;else if(arg==L"--visible")c.visible=true;else if(arg==L"--review"){c.visible=true;c.review=true;}else if(arg==L"--snapshot")c.review=true;else if(arg==L"--panels")c.panels=true;else if(arg==L"--menu-key")c.menuKey=true;}
+ if(c.panels||c.menuKey){
+  // Use only generated test data, even when the probe runs outside CTest.
+  wchar_t local[MAX_PATH]{};
+  const auto size=GetFullPathNameW(c.menuKey?(c.dx12?L"probe-settings-key-dx12":L"probe-settings-key"):c.dx12?L"probe-settings-dx12":L"probe-settings-dx11",MAX_PATH,local,nullptr);
+  if(!size||size>MAX_PATH-42)return 2;
+  if(!CreateDirectoryW(local,nullptr)&&GetLastError()!=ERROR_ALREADY_EXISTS)return 2;
+  if(!SetEnvironmentVariableW(L"APPDATA",local)||(c.panels&&!SetEnvironmentVariableW(L"NICKEL_PROBE_PANELS",L"1")))return 2;
+  SetEnvironmentVariableW(L"NICKEL_PROBE_PANELS_DONE",nullptr);
+  const std::wstring dir=std::wstring(local)+L"\\Nickel";
+  if(!CreateDirectoryW(dir.c_str(),nullptr)&&GetLastError()!=ERROR_ALREADY_EXISTS)return 2;
+  c.settingsPath=dir+L"\\module-preferences.ini";
+  if(c.menuKey&&(!WritePrivateProfileStringW(L"menu",L"menu-key",L"Right Shift",c.settingsPath.c_str())||
+     !WritePrivateProfileStringW(L"menu",L"menu-key-code",L"161",c.settingsPath.c_str())))return 2;
+  if(!WritePrivateProfileStringW(L"menu",L"language",c.dx12?L"en":L"fr",(dir+L"\\module-preferences.ini").c_str()))return 2;
+ }
  c.g.dx12=c.dx12;c.readyName=L"Local\\NickelOverlay.Rendered."+std::to_wstring(GetCurrentProcessId());
  auto own=GetModuleHandleW(nullptr);
  WNDCLASSEXW wc{sizeof(wc)};wc.lpfnWndProc=DefWindowProcW;wc.hInstance=own;wc.lpszClassName=L"NickelOwnProbe";RegisterClassExW(&wc);

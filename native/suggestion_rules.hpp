@@ -17,6 +17,22 @@ inline bool Equip(bool equipped,bool busy,int slot,int count) {
     return !equipped && !busy && slot>=0 && count>0;
 }
 
+// Local equipment observations cannot prove server acceptance. Never replay a keypress.
+struct EquipObservation {
+    enum class Result { Idle, Waiting, Stable, Reverted, Timeout };
+    uintptr_t owner = 0;
+    uint64_t started = 0, firstSeen = 0;
+    void Begin(uintptr_t actor, uint64_t now) { owner=actor; started=now; firstSeen=0; }
+    Result Poll(uintptr_t actor, uint64_t now, bool held) {
+        if (!owner || owner!=actor) { owner=0; return Result::Idle; }
+        if (held && !firstSeen) firstSeen=now;
+        if (held && now-firstSeen>=400) { owner=0; return Result::Stable; }
+        if (now-started<1100) return Result::Waiting;
+        owner=0;
+        return firstSeen && !held ? Result::Reverted : Result::Timeout;
+    }
+};
+
 inline float Turn(float error,float speed,float responseMs,float dt) {
     if(!(dt>0 && speed>0 && responseMs>0)) return 0;
     if(dt>.05f) dt=.05f;

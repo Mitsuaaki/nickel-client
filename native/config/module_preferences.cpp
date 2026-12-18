@@ -119,6 +119,16 @@ void LoadPreferences(const std::wstring& configPath,
                 }
             }
         }
+        // Both directions selected in old profiles used to silence the logger.
+        if (item.id == "packet_logger") {
+            Setting* receive = nullptr;
+            Setting* send = nullptr;
+            for (auto& field : item.settings) {
+                if (field.id == "receive_only") receive = &field;
+                if (field.id == "send_only") send = &field;
+            }
+            if (receive && send && receive->number && send->number) receive->number = send->number = 0;
+        }
     }
 }
 } // namespace overlay::config

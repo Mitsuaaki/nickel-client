@@ -105,6 +105,16 @@ public static class GameBuilds
  /// <summary>The supported range for display, "1.26.60 - 1.26.71": from the first version Adaptable() to the newest validated one.</summary>
  public static string SupportedVersions => "1.26.60 - " + Validated.Select(b => new Version(b.Major, b.Minor, b.Build)).Max();
 
+ public enum Compatibility { Unknown, Suspended, Adapted, Validated }
+
+ // A running renderer alone does not confirm the game modules are available.
+ public static Compatibility Classify(bool exact, bool? modulesOn) => modulesOn switch
+ {
+  null => Compatibility.Unknown,
+  false => Compatibility.Suspended,
+  true => exact ? Compatibility.Validated : Compatibility.Adapted
+ };
+
  /// <summary>True for the file name of the game's executable (any folder).</summary>
  // NICKEL_TEST_PROCESS=1 accepts a renamed copy of the game (in-game tests beside the user's own game); the overlay reads the same variable.
  public static bool IsGameImage(string path) => string.Equals(Path.GetFileName(path), "Minecraft.Windows.exe", StringComparison.OrdinalIgnoreCase)

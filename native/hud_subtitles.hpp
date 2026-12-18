@@ -47,7 +47,7 @@ void FetchLyrics(std::string title,std::string artist,std::string album,double d
  for(const std::string& who:{artist,primary}){if(score>=2)break;const std::string search="/api/search?track_name="+UrlEncode(title)+"&artist_name="+UrlEncode(who);
   if(HttpGet(LyricsWide(search),body,status)&&status==200){size_t at=0;for(int i=0;i<10&&score<2;++i){at=body.find("{\"id\"",at);if(at==std::string::npos)break;consider(body,at);++at;}}if(who==primary)break;}
  const bool found=score>0;lines=std::move(best);plain=bestPlain;
- if(lyricsLog){const std::string text="Subtitles: \""+title+"\" by "+artist+" -> "+(score==2?"synced lyrics, ":score==1?"plain lyrics only, ":"no lyrics, ")+std::to_string(lines.size())+" lines";lyricsLog(text.c_str());}
+ if(lyricsLog)lyricsLog(score==2?"Subtitles: synced lyrics":score==1?"Subtitles: plain lyrics only":"Subtitles: unavailable");
  std::lock_guard<std::mutex> lock(lyricsState.guard);lyricsState.lines=std::move(lines);lyricsState.plain=plain;lyricsState.busy=false;lyricsState.status=found?"":note;}
 void DrawSubtitles(std::vector<std::string>& drawn){
  static Module* mod=ModuleById("subtitles");if(!mod||!mod->enabled)return;media::Start();const media::State st=media::Get();if(!st.available||st.title.empty())return;

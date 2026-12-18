@@ -8,6 +8,7 @@
 // Held right click: one placement, then one every Delay ms.
 #pragma once
 #include "game_actions.hpp"
+#include "player/temporary_slot.hpp"
 #include "game_auto_anchor.hpp"
 #include "game_combat.hpp"
 #include <atomic>
@@ -16,7 +17,7 @@
 #include <vector>
 
 namespace game {
-struct AutoBlockShared{std::mutex guard;bool enabled=false,switchBack=true;int delay=200;std::vector<std::string> blocks;std::atomic<bool> rightHeld{false};int64_t lastNs=0;bool wasHeld=false;};
+struct AutoBlockShared{std::mutex guard;bool enabled=false,switchBack=true;int delay=200;std::vector<std::string> blocks;std::atomic<bool> rightHeld{false},fault{false};int64_t lastNs=0;bool wasHeld=false;};
 inline AutoBlockShared& AutoBlock(){static auto* s=new AutoBlockShared;return *s;}
 inline std::string AutoBlockBare(std::string name){if(name.rfind("minecraft:",0)==0)name.erase(0,10);return name;}
 // Hands without a use of their own on a block.
@@ -33,10 +34,22 @@ inline int AutoBlockSlot(const Context& c,uintptr_t actor,const std::vector<std:
  if(want.empty()){for(int i=0;i<n;++i)if(BlockStack(ActionStackAt(c,box,i)))return i;return -1;}
  for(const auto& w:want){const std::string b=AutoBlockBare(w);for(int i=0;i<n;++i){const uint64_t s=ActionStackAt(c,box,i);std::string name;if(BlockStack(s)&&ActionName(s,&name)&&AutoBlockBare(name)==b)return i;}}
  return -1;}
+// Do not write to a replaced inventory or undo a different slot chosen during placement.
+inline bool AutoBlockRestore(const Context& c,uint64_t region,int32_t* selected,int slot,int original){
+ __try{
+  Context live{};
+  if(!Local(&live)||live.actor!=c.actor||live.entity!=c.entity||live.registry!=c.registry||
+     ActorRegion(live)!=region||ActionSelected(live.actor)!=selected)return true;
+  if(*selected!=slot&&*selected!=original)return true;
+  *selected=original;
+  SendMobEquipment(live,live.actor,original);
+  return true;
+ }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
+}
 inline void AutoBlockWork(){
  auto& s=AutoBlock();bool on,back;int delay;std::vector<std::string> want;{std::lock_guard<std::mutex> l(s.guard);on=s.enabled;back=s.switchBack;delay=s.delay;want=s.blocks;
-  if(!on||!s.rightHeld.load()){s.wasHeld=false;return;}if(s.wasHeld&&ActionMs(s.lastNs)<=(double)delay)return;}
- Context c{};if(!Local(&c)||!AbrCanAct(c.actor))return;int32_t* sel=ActionSelected(c.actor);if(!sel)return;const int32_t original=*sel;
+  if(!on||menuPause.load()||!s.rightHeld.load()){s.wasHeld=false;return;}if(s.wasHeld&&ActionMs(s.lastNs)<=(double)delay)return;}
+ Context c{};if(!Local(&c)||!AbrCanAct(c.actor))return;int32_t* sel=ActionSelected(c.actor);if(!sel)return;const int32_t original=*sel;if(original<0||original>8)return;
  if(!AutoBlockFreeHand(ActionHeld(c,c.actor)))return;
  uint64_t hit{};int32_t kind=-1;uint8_t face{};int32_t pos[3]{};
  if(!CrosshairHit(c,&hit,&kind)||kind!=0||!Read(hit+0x1c,&face)||face>5||!Read(hit+0x20,&pos[0])||!Read(hit+0x24,&pos[1])||!Read(hit+0x28,&pos[2]))return;
@@ -45,8 +58,19 @@ inline void AutoBlockWork(){
  uint64_t box{};float bb[6]{};if(Read(c.actor+F_ACTOR(0x248),&box)&&box)for(int i=0;i<6;++i)Read(box+i*4,&bb[i]);
  if(cell[0]<bb[3]&&cell[1]<bb[4]&&cell[2]<bb[5]&&cell[0]+1>bb[0]&&cell[1]+1>bb[1]&&cell[2]+1>bb[2])return;
  const int slot=AutoBlockSlot(c,c.actor,want);if(slot<0)return;
- if(slot!=original)SendMobEquipment(c,c.actor,slot);*sel=slot;ActionSwing(c,c.actor,1);ActionUseOnBlock(c,c.actor,pos,face);
- if(back&&slot!=original){*sel=original;SendMobEquipment(c,c.actor,original);}
+ if(ActionSelected(c.actor)!=sel||*sel!=original||!BlockStack(ActionStackAt(c,ActionContainer(c.actor),slot)))return;
+ bool restored=true;
+ WithBlockSlot(original,slot,back,[&]{
+  *sel=slot;
+  SendMobEquipment(c,c.actor,slot);
+  return ActionSelected(c.actor)==sel&&*sel==slot;
+ },[&]{
+  ActionSwing(c,c.actor,1);
+  if(ActionSelected(c.actor)!=sel||*sel!=slot||!BlockStack(ActionHeld(c,c.actor))||ActorRegion(c)!=region)return false;
+  ActionUseOnBlock(c,c.actor,pos,face);
+  return true;
+ },[&]{restored=AutoBlockRestore(c,region,sel,slot,original);});
+ if(!restored){s.fault=true;if(actionLog)actionLog("Auto Block stopped: could not restore the previous slot");return;}
  std::lock_guard<std::mutex> l(s.guard);s.lastNs=ActionNs();s.wasHeld=true;}
-inline void AutoBlockTick(){static volatile long stopped_=0;if(!game::FeatureStopped(&stopped_))__try{AutoBlockWork();}__except(game::FeatureFault("AutoBlockTick",&stopped_,GetExceptionInformation())){game::FeatureFlush();}}
+inline void AutoBlockTick(){static volatile long stopped_=0;if(!AutoBlock().fault&&!game::FeatureStopped(&stopped_))__try{AutoBlockWork();}__except(game::FeatureFault("AutoBlockTick",&stopped_,GetExceptionInformation())){game::FeatureFlush();}}
 }

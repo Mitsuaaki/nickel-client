@@ -15,6 +15,7 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../desktop/Preferences.cs" Link="Launcher/Preferences.cs" />
     <Compile Include="../../desktop/ReleaseTrust.cs" Link="Launcher/ReleaseTrust.cs" />
     <Compile Include="../../desktop/GameBuilds.cs" Link="Launcher/GameBuilds.cs" />
   </ItemGroup>

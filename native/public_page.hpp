@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 // What the PUBLIC pages of the menu do, without drawing: the view of each kind (sort, search, selection, the Starred
 // tab), the requests they make, the install / update / uninstall flow, revocations, updates, favourites, reports, and
 // publishing from OTHER -> Scripting and OTHER -> Configs. public_ui.hpp draws it with the menu's widgets;
@@ -42,7 +43,7 @@ namespace nickel::pub {
 
 // The Nickel version items must support (ListQuery::compat and the Install check). Kept equal to the launcher's
 // <Version> in desktop/Nickel.Desktop.csproj by tests/public_page_checks.cpp.
-constexpr const char* kRunningNickel = "2.7.1-beta";
+constexpr const char* kRunningNickel = "2.8.0-beta";
 
 // The requests the page makes: PublicClient in the game (ClientRequests), a recorder in tests.
 class PageRequests {
@@ -497,7 +498,7 @@ inline std::vector<ConfigSection> ConfigSummary(std::string_view ini) {
                 value.remove_prefix(1);
             }
             sections.back().enabled = value == "1" || value == "true" ? 1 : 0;
-        } else {
+        } else if (sections.back().name != "notifications" || key == "module_toggles") {
             ++sections.back().settings;
         }
     }
@@ -646,26 +647,58 @@ inline std::wstring ReadIniSection(const std::wstring& path, const wchar_t* sect
     }
 }
 
+// Refuse a blank or truncated file before copying the player's own sections into it.
+inline bool HasIniValues(const std::wstring& path) {
+    std::wstring names(4096, L'\0');
+    for (;;) {
+        const auto count = GetPrivateProfileSectionNamesW(names.data(), static_cast<DWORD>(names.size()), path.c_str());
+        if (!count) return false;
+        if (count < names.size() - 2) break;
+        if (names.size() >= (1u << 20)) return false;
+        names.resize(names.size() * 2);
+    }
+    for (const wchar_t* name = names.c_str(); *name; name += wcslen(name) + 1) {
+        const auto values = ReadIniSection(path, name);
+        for (const wchar_t* entry = values.c_str(); *entry; entry += wcslen(entry) + 1) {
+            const auto eq = wcschr(entry, L'=');
+            if (eq && eq != entry) return true;
+        }
+    }
+    return false;
+}
+
 // Loads the config `from` over the preferences ini `to` and keeps the player's own sections `keep` (PUBLIC configs:
 // [menu] and [fonts], which the site strips, so their keys must not fall back to the defaults). A section the player
 // does not have is removed from the result. False when the copy failed (then `to` is unchanged).
 inline bool
 CopyConfigKeepingSections(const std::wstring& from, const std::wstring& to, const std::vector<const wchar_t*>& keep) {
-    std::vector<std::wstring> kept;
-    for (const wchar_t* section : keep) {
-        kept.push_back(ReadIniSection(to, section));
-    }
-    if (!CopyFileW(from.c_str(), to.c_str(), FALSE)) {
-        return false;
-    }
-    for (size_t i = 0; i < keep.size(); ++i) {
-        WritePrivateProfileStringW(keep[i], nullptr, nullptr, to.c_str());
-        if (!kept[i].empty()) {
-            WritePrivateProfileSectionW(keep[i], kept[i].c_str(), to.c_str());
+    static std::atomic<unsigned> serial{0};
+    const std::wstring staged = to + L".pending-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
+            std::to_wstring(++serial);
+    std::string before;
+    const bool present = detail::FileExists(to);
+    if (present && !detail::ReadAll(to, &before, 16u << 20)) return false;
+    if (!CopyFileW(from.c_str(), staged.c_str(), TRUE)) return false;
+    const auto apply = [&]() {
+        if (!HasIniValues(staged)) return false;
+        for (const wchar_t* section : keep) {
+            const auto original = ReadIniSection(to, section);
+            if (!ReadIniSection(staged, section).empty() &&
+                    !WritePrivateProfileStringW(section, nullptr, nullptr, staged.c_str())) return false;
+            if (!original.empty() && !WritePrivateProfileSectionW(section, original.c_str(), staged.c_str()))
+                return false;
         }
-    }
-    WritePrivateProfileStringW(nullptr, nullptr, nullptr, to.c_str()); // flush the cached ini
-    return true;
+        WritePrivateProfileStringW(nullptr, nullptr, nullptr, staged.c_str());
+        for (const wchar_t* section : keep)
+            if (ReadIniSection(staged, section) != ReadIniSection(to, section)) return false;
+        std::string current;
+        if (present && (!detail::ReadAll(to, &current, 16u << 20) || current != before)) return false;
+        return MoveFileExW(staged.c_str(), to.c_str(),
+                MOVEFILE_WRITE_THROUGH | (present ? MOVEFILE_REPLACE_EXISTING : 0)) != 0;
+    };
+    if (apply()) return true;
+    DeleteFileW(staged.c_str());
+    return false;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1701,6 +1734,12 @@ private:
                 pending_.message = "You edited " + outcome.name + ". Replace your edits with this version? "
                                    + (script ? "Your file is kept as the script's backup."
                                              : "Your file is kept in configs\\.public\\backup.");
+                return;
+            case InstallStatus::RecoveryRequired:
+                pending_.step = Step::Failed;
+                pending_.bytes.clear();
+                pending_.message = script ? "Restore failed. Check the script and its backup."
+                                          : "Restore failed. Check configs\\.public\\backup before retrying.";
                 return;
             default:
                 pending_.step = Step::Failed;

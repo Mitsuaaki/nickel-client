@@ -9,6 +9,30 @@ Nickel's change history comes from its commits and, once published, its releases
 Write a short imperative commit or PR title describing the resulting behavior; release notes are written from that
 record. Do not add a handwritten entry here for each change.
 
+## 2.8.0-beta
+
+### Added
+
+- Path Finder: Visible Only (on by default for `.mine`) mines exposed ore without digging or placing on the way and
+  waits for respawning ore; Smart Mining picks blocks with less walking and turning; Smooth Movement eases turns.
+- Path Finder: `.path area x1 y1 z1 x2 y2 z2` limits mining to a selection; `.path stats` and a movable Path HUD show
+  the target, distance, progress and mining statistics; Auto Resume continues after you move, open the menu or respawn.
+- Menu: search also finds translated setting names; right-click a setting's name to reset it; settings are grouped
+  under section titles, with short hints on modules that interact (Auto Refill / Replenish, Chest Stealer / Filler...).
+- View Model: copy and reset each hand's offsets separately. Debug Overlay shows frame-time percentiles.
+
+### Fixed
+
+- Auto Block puts your slot back after placing, even when it stops early.
+- Air Jump accepts a new jump press after taking damage.
+- Mine Aura and Nuker stop cleanly when you change world or the target block changes.
+- Schematics: Sponge files paste where you stand, same-name files are told apart, rotations and mirrors keep block
+  directions, and broken files are refused instead of half-loaded. Saved files are written completely or not at all.
+- The menu key follows the launcher's setting and opens reliably after a focus change or a window resize (DX11 and DX12).
+- Settings and launcher preferences are saved safely: a failed save no longer replaces your current config.
+- Path Finder no longer eats when Auto Eat is on (Auto Eat has priority).
+- Close After Loading also closes the launcher on a compatible game build; it stays open only when game modules are off.
+
 ## 2.7.1-beta
 
 ### Added

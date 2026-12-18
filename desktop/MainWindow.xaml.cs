@@ -43,7 +43,8 @@ public partial class MainWindow : Window
  private LoadButton load = null!;
  private Border homeNotice = null!, settingsNotice = null!;
  private TextBlock homeNoticeText = null!, settingsNoticeText = null!;
- private SolidColorBrush gameDot = null!, highlightInk = null!;
+ private SolidColorBrush gameDot = null!;
+ private SolidColorBrush? highlightInk;
  private TextBlock gameText = null!, statusText = null!;
 
  private sealed record NavItem(SolidColorBrush Icon, SolidColorBrush Label);
@@ -69,14 +70,19 @@ public partial class MainWindow : Window
   Refresh();
   monitor.Tick += Monitor_Tick;
   if (!review) monitor.Start();
-  if (!review) LauncherPresence.SetEnabled(preferences.DiscordPresence);
-  if (!review) { if (string.IsNullOrEmpty(preferences.InstallId)) { preferences.InstallId = UsagePing.NewId(); Save(); } UsagePing.SetEnabled(preferences.UsageStatistics, preferences.InstallId); }
+  if (!review && !preferences.Recovery && !preferences.Unreadable)
+  {
+   if (string.IsNullOrEmpty(preferences.InstallId) && preferences.UsageStatistics) Save();
+   LauncherPresence.SetEnabled(preferences.DiscordPresence);
+   UsagePing.SetEnabled(preferences.UsageStatistics && !saveFailed, preferences.InstallId);
+  }
+  if (!review && PreferenceWarning() != "") ShowSettingsError(PreferenceWarning());
   SourceInitialized += (_, _) => { ApplyWindowFrame(); if (!review) ApplyStreamHide(); if (PresentationSource.FromVisual(this) is HwndSource source) source.AddHook(MoveHook); };
   if (!review) ContentRendered += async (_, _) => await OfferUpdateAtStartAsync();
   else if (Environment.GetEnvironmentVariable("NICKEL_REVIEW_UPDATE") is { Length: > 0 } reviewTag)   // review export: the update pop-up for that version
    ShowUpdatePopup(new Updater.Release(new ReleaseManifest("Nickel", "beta", reviewTag, "v" + reviewTag, "Nickel.exe", 0, ""), []));
   Root.MouseLeftButtonDown += (_, e) => { if (e.GetPosition(Root).Y < 40 && e.ButtonState == MouseButtonState.Pressed) DragMove(); };
-  Closed += (_, _) => { closed = true; lifetime.Cancel(); monitor.Stop(); connection?.Dispose(); connection = null; lifetime.Dispose(); };
+  Closed += (_, _) => { closed = true; if (!review) UsagePing.SetEnabled(false, ""); lifetime.Cancel(); monitor.Stop(); connection?.Dispose(); connection = null; lifetime.Dispose(); };
  }
 
  // ---------------------------------------------------------------- helpers
@@ -129,6 +135,14 @@ public partial class MainWindow : Window
  }
  private static void OnClick(UIElement element, Action action)
  {
+  element.Focusable = true;
+  KeyboardNavigation.SetIsTabStop(element, true);
+  element.KeyDown += (_, e) =>
+  {
+   if (e.Handled || !element.IsKeyboardFocused || (e.Key != Key.Enter && e.Key != Key.Space)) return;
+   e.Handled = true;
+   if (!e.IsRepeat) action();
+  };
   element.MouseLeftButtonDown += (_, e) => e.Handled = true;
   element.MouseLeftButtonUp += (_, e) => { e.Handled = true; action(); };
  }
@@ -156,7 +170,7 @@ public partial class MainWindow : Window
   ["folder"] = "M 20 20 a 2 2 0 0 0 2 -2 V 8 a 2 2 0 0 0 -2 -2 h -7.9 a 2 2 0 0 1 -1.69 -.9 L 9.6 3.9 A 2 2 0 0 0 7.93 3 H 4 a 2 2 0 0 0 -2 2 v 13 a 2 2 0 0 0 2 2 Z",   // folder
  };
  private static readonly HashSet<string> Brands = new() { "github", "discord" };
- private static Viewbox Icon(string kind, double size, SolidColorBrush brush)
+ private new static Viewbox Icon(string kind, double size, SolidColorBrush brush)
  {
   var path = new Shapes.Path
   {
@@ -357,6 +371,8 @@ public partial class MainWindow : Window
   panel.Children.Add(top);
   var rule = new Border { Height = 1, Background = B("#1a1a21"), Margin = new Thickness(0, 18, 0, 16) }; Grid.SetRow(rule, 1); panel.Children.Add(rule);
   var facts = Facts(("GAME", "Minecraft Bedrock"), ("VERSION", GameBuilds.SupportedVersions), ("MENU KEY", SharedPreferences.MenuKey.Name)); Grid.SetRow(facts, 2); panel.Children.Add(facts);
+  if (facts.Children[1] is FrameworkElement versions)
+   versions.ToolTip = Lang.T("This range includes builds with a known profile. Other compatible builds require a separate check when loading.");
   // Menu key: click, then press the key that opens Nickel in game (Escape cancels, Backspace goes back to Right Shift).
   if (facts.Children[2] is StackPanel keyFact)
   {
@@ -444,7 +460,11 @@ public partial class MainWindow : Window
   labels.Children.Add(T(title, 14, Medium, "#ffffff"));
   var d = T(description, 12, Regular, "#9494a0"); d.Margin = new Thickness(0, 2, 0, 0); labels.Children.Add(d);
   var dock = new DockPanel();
-  if (control != null) { DockPanel.SetDock(control, Dock.Right); control.Margin = new Thickness(14, 0, 0, 0); dock.Children.Add(control); }
+  if (control != null) {
+   System.Windows.Automation.AutomationProperties.SetName(control, Lang.T(title));
+   System.Windows.Automation.AutomationProperties.SetHelpText(control, Lang.T(description));
+   control.ToolTip = Lang.T(description);
+   DockPanel.SetDock(control, Dock.Right); control.Margin = new Thickness(14, 0, 0, 0); dock.Children.Add(control); }
   dock.Children.Add(labels);
   var surface = B("#14141b00");
   var row = new Border { MinHeight = 56, Padding = new Thickness(14, 9, 14, 9), Margin = new Thickness(6, 0, 6, 0), CornerRadius = new CornerRadius(0), Background = surface, Child = dock };
@@ -468,9 +488,9 @@ public partial class MainWindow : Window
   list.Children.Add(Section("Look"));
   list.Children.Add(Row("Theme", "Colors and animated background of the launcher.", ThemePicker(), true));
   list.Children.Add(Section("Privacy"));
-  list.Children.Add(Row("Discord Presence", "Show Nickel on your Discord profile: in the launcher, then in game.", Switch(preferences.DiscordPresence, value => { preferences.DiscordPresence = value; LauncherPresence.SetEnabled(value); Save(); return value; })));
-  list.Children.Add(Row("Usage statistics", "Send an anonymous ping so nickelclient.com can count players. No name, account or hardware data.", Switch(preferences.UsageStatistics, value => { preferences.UsageStatistics = value; UsagePing.SetEnabled(value, preferences.InstallId); Save(); return value; })));
-  list.Children.Add(Row("Stream Hide", "Hide the launcher and the in-game menu from screenshots, recordings and screen sharing.", Switch(preferences.StreamHide, value => { preferences.StreamHide = value; ApplyStreamHide(); Save(); return preferences.StreamHide; }), true));
+  list.Children.Add(Row("Discord Presence", "Show Nickel on your Discord profile: in the launcher, then in game.", Switch(preferences.DiscordPresence, value => { preferences.DiscordPresence = value; Save(); if (saveFailed) preferences.DiscordPresence = false; LauncherPresence.SetEnabled(preferences.DiscordPresence); return preferences.DiscordPresence; })));
+  list.Children.Add(Row("Usage statistics", "Send a random install ID and version every two minutes while the launcher is open.", Switch(preferences.UsageStatistics, value => { preferences.UsageStatistics = value; Save(); if (saveFailed) preferences.UsageStatistics = false; UsagePing.SetEnabled(preferences.UsageStatistics, preferences.InstallId); return preferences.UsageStatistics; })));
+  list.Children.Add(Row("Stream Hide", "Hide the launcher, menu and module list in supported captures. Other HUD elements may remain visible.", Switch(preferences.StreamHide, value => { preferences.StreamHide = value; ApplyStreamHide(); Save(); return preferences.StreamHide; }), true));
   (settingsNotice, settingsNoticeText) = Notice(); settingsNotice.Visibility = Visibility.Collapsed; settingsNotice.Margin = new Thickness(18, 8, 18, 4);
   list.Children.Add(settingsNotice);
   list.Children.Add(Section("About"));
@@ -577,6 +597,11 @@ public partial class MainWindow : Window
   var on = value; var track = B(on ? AccentDeep : "#2d2d39"); var shift = new TranslateTransform(on ? 16 : 0, 0);
   var knob = At(new Shapes.Rectangle { Width = 14, Height = 14, Fill = B("#f5f5f8"), RenderTransform = shift }, 2, 2);
   var control = new Border { Width = 34, Height = 18, CornerRadius = new CornerRadius(0), Background = track, Child = knob, Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center };
+  control.IsKeyboardFocusedChanged += (_, _) =>
+  {
+   control.BorderBrush = control.IsKeyboardFocused ? B("#ffffff") : null;
+   control.BorderThickness = new Thickness(control.IsKeyboardFocused ? 1 : 0);
+  };
   switches.Add((track, () => on));
   OnClick(control, () => { on = changed(!on); Fade(track, on ? AccentDeep : "#2d2d39", .2); Slide(shift, TranslateTransform.XProperty, on ? 16 : 0, .2); });
   return control;
@@ -665,7 +690,6 @@ public partial class MainWindow : Window
  private static bool tooltipHook;
  private void ApplyStreamHide()
  {
-  NativeLoader.StreamHide = preferences.StreamHide;
   if (!tooltipHook)
   {
    tooltipHook = true;
@@ -678,11 +702,32 @@ public partial class MainWindow : Window
    }));
   }
   var handle = new WindowInteropHelper(this).Handle;
-  if (handle == IntPtr.Zero || SetWindowDisplayAffinity(handle, preferences.StreamHide ? 0x11u : 0u)) { ShowSettingsError(""); return; }
-  preferences.StreamHide = false; ShowSettingsError("Stream Hide is unavailable on this Windows session.");
+  bool ok = handle != IntPtr.Zero && SetWindowDisplayAffinity(handle, preferences.StreamHide ? 0x11u : 0u);
+  if (!ok && preferences.StreamHide)
+  {
+   preferences.StreamHide = NativeLoader.StreamHide = false;
+   Dispatcher.BeginInvoke(new Action(() => { if (!closed) { Rebuild(); ShowSettingsError("Stream Hide is unavailable on this Windows session."); } }));
+   return;
+  }
+  NativeLoader.StreamHide = preferences.StreamHide;
+  ShowSettingsError(PreferenceWarning());
  }
  private void ShowSettingsError(string text) { if (settingsNotice == null) return; settingsNoticeText.Text = text; settingsNotice.Visibility = text == "" ? Visibility.Collapsed : Visibility.Visible; }
- private void Save() { if (review) return; try { preferences.Save(); } catch { ShowSettingsError("Settings could not be saved in the application folder."); } }
+ private bool saveFailed;
+ private string PreferenceWarning() => preferences.Unreadable || saveFailed
+  ? Lang.T("Settings unavailable or changed. Reopen Nickel before saving.")
+  : preferences.Recovery ? Lang.T(preferences.FromBackup
+    ? "Backup loaded. Sharing paused. Change a setting to save a recovered copy."
+    : "Damaged settings. Sharing paused. Change a setting to save a fresh copy.") : "";
+ private void Save()
+ {
+  if (review) return;
+  if (preferences.UsageStatistics && string.IsNullOrEmpty(preferences.InstallId)) preferences.InstallId = UsagePing.NewId();
+  try { preferences.Save(); saveFailed = false; }
+  catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { saveFailed = true; }
+  ShowSettingsError(PreferenceWarning());
+  Refresh();
+ }
 
  // ---------------------------------------------------------------- loading
  private bool LoadIsClickable => !loaded && !busy && connection == null && (minecraftRunning || !review);
@@ -728,15 +773,24 @@ public partial class MainWindow : Window
   load.Surface.Cursor = LoadIsClickable ? Cursors.Hand : Cursors.Arrow;
   load.Surface.ToolTip = loaded && message != "" ? message : null;
   var error = MonitorTick.Notice(waiting, loaded, failed, message, monitorError, loaded ? gameWarning : "");
+  if (error == "") error = PreferenceWarning();
   homeNoticeText.Text = error; homeNotice.Visibility = error == "" ? Visibility.Collapsed : Visibility.Visible;
  }
- private string gameWarning = "";   // shown under Load while loaded when the overlay keeps game features off
+ private string gameWarning = "";   // keep compatibility notices visible after loading
  private void FinishLoaded()
  {
   loaded = true; failed = false; message = Lang.F("Press {0} in Minecraft to open the menu.", SharedPreferences.MenuKey.Name);
   var status = connection != null ? NativeLoader.GameStatus(connection.Pid) : null;
-  gameWarning = status is { On: false } ? Lang.F("Nickel is loaded, but its game modules are off: {0}. The menu, HUD and scripts work.", status.Detail) : "";
-  Refresh(); if (preferences.CloseAfterLoading && gameWarning == "") Close();
+  var compatibility = GameBuilds.Classify(connection?.Exact == true, status?.On);
+  gameWarning = compatibility switch
+  {
+   GameBuilds.Compatibility.Validated => "",
+   GameBuilds.Compatibility.Adapted => Lang.T("Game modules are on. This build passed compatibility checks without an exact profile."),
+   GameBuilds.Compatibility.Suspended => Lang.F("Nickel is loaded, but its game modules are off: {0}. The menu, HUD and scripts work.", status!.Detail),
+   _ => Lang.T("The menu loaded. The game modules have not reported their status.")
+  };
+  // Only switched-off game modules need the launcher to stay open; the other notices are informational.
+  Refresh(); if (preferences.CloseAfterLoading && compatibility != GameBuilds.Compatibility.Suspended) Close();
  }
  private TextBlock? menuKeyValue, loadDescription; private bool listeningKey;
  private void ShowMenuKey() { if (loadDescription != null) loadDescription.Text = Lang.F("Injects Nickel into the running game. Press {0} in game to open the menu.", SharedPreferences.MenuKey.Name); }

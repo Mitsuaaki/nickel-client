@@ -22,7 +22,7 @@ checked. Update it in the same commit as the change it describes (a short line, 
 
 ```powershell
 cmake --build build --config Release                     # or the build script used for dist/
-ctest --test-dir build -C Release --output-on-failure    # 48 tests, all must pass
+ctest --test-dir build -C Release --output-on-failure    # 55 with renderer tests enabled
 python tools/sync_catalog.py --check                     # catalogue (native/generated_catalog.hpp <-> ui/catalog.js)
 python tools/i18n_build.py --check                       # translations
 ```
@@ -39,6 +39,61 @@ python -X utf8 tools\bench.py --modules <ids>                           # does a
 `autotest.py` plays each module's test with the module off then on, with the game window in the background, and writes
 `results\report-<date>.md`: verdicts BROKEN / NO EFFECT SEEN / EFFECT at the top, then what the server measured and
 what the picture showed for each module. Run it on the changed modules before and after a change and compare.
+
+## Open Discord reports · 2.8.0-beta
+
+- The own-process menu probes reproduce a launcher key change and a focus loss followed by a newer hotkey before
+  Present. The render loop now follows the stored binding and preserves the order of close and toggle requests.
+  Test Left Shift, Right Shift, F8, focus loss and reopening after resize with `--menu-key` on DX11 and DX12.
+  These tests do not establish the cause of the two historical missing-HUD reports.
+- Sponge offsets are relative to the paste point. Bedrock retains its saved origin when nearby. The importer
+  distinguishes same-stem files and maps directional properties. Exercise all mirror and rotation combinations
+  with `client_regression_checks`. A user's original schematic is still needed for a direct comparison.
+- Auto Block restores a temporary slot on early exits while respecting changes of actor, inventory and selection.
+  Air Jump accepts a new down transition when the one-tick press is absent. Neither change proves a server or
+  game issue. Test an offline sword placement and a jump before and after damage in a disposable world.
+- No new game profile was inferred for LeviLauncher. A recorded jitter near a ledge has no confirmed cause.
+  Keep these separate from the reproducible local cases. No live game or server checks on this build.
+
+## Local client checks (2.8.0-beta)
+
+- Install `arabic-reshaper==3.1.0` for the translation check. A missing dependency now fails that check.
+  Run `dotnet run --project tests/launcher_checks -c Release` and `python tests/interface_consistency_checks.py` too.
+- Launcher preferences use an atomic backup, refuse stale writes and suspend sharing and automatic loading on
+  recovery. Compatibility notices distinguish an exact profile, a compatible build, unavailable status and
+  inactive modules. Close After Loading keeps the launcher open only when the game modules are off.
+- Failed INI writes remain queued. A failed save or unusable profile must not replace the current one. Public
+  installation and recovery errors now propagate to the UI. Structure files publish only after a complete write.
+- Renderer checks include a deferred DX12 fence and native menu sweeps (`--panels` with and without `--dx12`).
+  They use dedicated profiles. Drawing all catalog entries does not run their game actions or verify layout.
+- Menu search includes translated setting names. Right-clicking an eligible label resets that setting. View Model
+  can copy and reset hand offsets independently. Check the inventory drop preview, priority hints and HUD on a live
+  client. Debug Overlay shows frame-time percentiles. Quick Totem observes local offhand stability only.
+- Only offline checks have been run for this local build. The in-game comparison above, server timing, controller
+  interactions, live GPU changes and performance in populated worlds remain unverified. Published in 2.8.0-beta without these in-game checks.
+
+## Path Finder (2.8.0-beta)
+
+See the [French test guide](PATH_FINDER_FR.md) for all settings, commands, limitations and in-game scenarios.
+Published in 2.8.0-beta.
+
+- Mine validates the current block before each hit. Visible Only requires a clear ray to a face, disables digging
+  and placing on the way, and waits for respawns. Smart Mining ranks targets by reach, approach and turn.
+  Normal pickup matches known ore gains and new or growing ground stacks. A solid replacement ends
+  pickup immediately. A partial product stack can still have space. Fast Mine skips pickup.
+- `.path area x1 y1 z1 x2 y2 z2` sets an inclusive, session-local mining selection. Inspect it with `.path area`
+  and reset it with `.path area clear`. A bounded mine never digs or builds an approach. Walking is unrestricted.
+- The movable HUD shows the actual target, straight-line distance, recovery messages and optional mining counters.
+  `.path stats` uses active elapsed time. The count measures observed block changes after a break started.
+- Scan chunks closest first, up to 12 per batch with a soft 2 ms budget, then examine up to 96 candidates per tick.
+  Remember 24 recently mined positions in visible mode and recheck nearby ones every five active mining ticks.
+  Cache empty spawner scans for 40 ticks too. Do not retain game pointers across a level change.
+- Navigation checks the next walk or landing live and the following eight steps every ten ticks. Three rejected
+  door uses trigger a detour. A temporarily excluded step cannot prove the goal unreachable. Steering wraps angles,
+  anticipates turns and slows at corners. Follow projects short ground motion. Build scores supported jobs by
+  reach, distance and material reuse. Temporary interruptions discard the path but preserve the process.
+- Offline checks cover these decisions in `tests/path_finder_checks.cpp` alongside the existing golden paths.
+  Live server timing, movement, overlay layout, Follow and schematic placement still need in-game verification.
 
 ## Minecraft 1.26.71.1 (December 2026 hotfix)
 

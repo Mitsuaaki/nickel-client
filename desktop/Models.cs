@@ -29,15 +29,6 @@ public sealed class Catalog
   return JsonSerializer.Deserialize<Catalog>(json,new JsonSerializerOptions{PropertyNameCaseInsensitive=true})??throw new InvalidOperationException("Module catalogue invalid.");
  }
 }
-public sealed class Preferences
-{
- public bool AutomaticLoad{get;set;}public bool CloseAfterLoading{get;set;}public bool StreamHide{get;set;}public int Theme{get;set;}public bool DiscordPresence{get;set;}=true;public bool UsageStatistics{get;set;}=true;public string InstallId{get;set;}="";
- public Dictionary<string,bool> Enabled{get;set;}=[];
- public Dictionary<string,Dictionary<string,JsonElement>> Values{get;set;}=[];
- public static string FilePath=>Path.Combine(AppContext.BaseDirectory,"data","preferences.json");
- public static Preferences Load(){try{return JsonSerializer.Deserialize<Preferences>(File.ReadAllText(FilePath))??new();}catch{return new();}}
- public void Save(){Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);var pending=FilePath+".tmp";File.WriteAllText(pending,JsonSerializer.Serialize(this,new JsonSerializerOptions{WriteIndented=true}));File.Move(pending,FilePath,true);}
-}
 public static class SelfCheck
 {
  public static int Run()

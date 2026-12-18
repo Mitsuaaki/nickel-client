@@ -1,5 +1,6 @@
 // Reload a temporary preferences file without a renderer or a game installation.
 #include "catalog/editor_defaults.hpp"
+#include "catalog/panel_help.hpp"
 #include "catalog/setting_access.hpp"
 #include "config/module_preferences.hpp"
 #include <windows.h>
@@ -19,6 +20,25 @@ int main() {
     namespace fs = std::filesystem;
     auto defaults = modules;
     PrepareMenuCatalog(defaults);
+    {
+        const auto* view = ModuleById("view_model");
+        CHECK(view);
+        auto edited = *view;
+        for (auto& setting : edited.settings)
+            if (setting.id.find("main_hand_") == 0) setting.number = setting.maximum;
+        int changed = 0;
+        auto mark = [&](const Setting&) { ++changed; };
+        panel::EditHand(edited, *view, true, true, mark);
+        CHECK(changed == 3);
+        panel::EditHand(edited, *view, true, false, mark);
+        CHECK(changed == 6);
+        for (const auto& setting : edited.settings)
+            CHECK(setting.number == (setting.id.find("main_hand_") == 0 ? 0 : setting.maximum));
+        panel::EditHand(edited, *view, false, true, mark);
+        CHECK(changed == 9);
+        panel::EditHand(edited, *view, false, true, mark);
+        CHECK(changed == 9);
+    }
     const auto path = fs::temp_directory_path() / ("nickel-settings-" + std::to_string(GetCurrentProcessId()) + ".ini");
     if (fs::exists(path)) {
         return 1;
@@ -41,6 +61,14 @@ int main() {
     auto put = [&](const wchar_t* section, const wchar_t* key, const wchar_t* value) {
         return WritePrivateProfileStringW(section, key, value, path.c_str()) != 0;
     };
+    CHECK(put(L"packet_logger", L"receive_only", L"1"));
+    CHECK(put(L"packet_logger", L"send_only", L"1"));
+    load();
+    CHECK(Flag(*ModuleById("packet_logger"), "receive_only", 1) == 0);
+    CHECK(Flag(*ModuleById("packet_logger"), "send_only", 1) == 0);
+    CHECK(put(L"packet_logger", L"send_only", L"0"));
+    load();
+    CHECK(Flag(*ModuleById("packet_logger"), "receive_only", 0) == 1);
     auto* cached = ModuleById("fast_bow");
     CHECK(cached);
     load();

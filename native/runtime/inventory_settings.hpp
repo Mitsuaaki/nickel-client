@@ -181,6 +181,9 @@ static void SyncInventoryEquipment(const FrameOptions& frame) {
         static Module* quick = ModuleById("quick_totem");
         if (!ModuleEnabled(quick) || frame.ui.MenuOpen()) {
             game::quickTotemUntil = 0;
+            auto& inventory = game::InvMods();
+            std::lock_guard<std::mutex> guard(inventory.guard);
+            inventory.quick = {};
         }
         if (t || a || ModuleEnabled(quick)) {
             game::inventoryModulesFrame = PlayerInventoryFrames;

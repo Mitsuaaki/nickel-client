@@ -1,3 +1,4 @@
+#include "../native/config/pending_writes.hpp"
 // What the PUBLIC pages of the menu do, without ImGui and without the network (native/public_page.hpp): requests are
 // recorded, answers are hand-made snapshots, and installs, favourites (local stars), the install key and what was
 // published go to a temporary folder through a ScriptLibrary over that folder. Nothing here reaches the internet or
@@ -488,9 +489,27 @@ void ConfigFileChecks() {
                                "current-config=mine\r\n[fonts]\r\nsizes=regular:15\r\n"
                                "[kill_aura]\r\nenabled=0\r\nrange=3\r\n";
 
+    const auto visible = ConfigSummary("[notifications]\nenabled=1\nmessages=1\nconnection=0\nmodule_toggles=1\n");
+    Check(visible.size() == 1 && visible[0].settings == 1, "summary ignores retired notification controls");
     // A PUBLIC config has no [menu] or [fonts]: the player's stay, the modules and the HUD come from the config.
     WriteText(prefs, player);
     WriteText(config, "[kill_aura]\r\nenabled=1\r\n[hud]\r\nclock=1\r\n");
+    {
+        overlay::config::PendingWrites pending;
+        pending.Put(prefs, L"hud", L"clock-x", L"0.3");
+        pending.Put(prefs, L"hud", L"clock-x", L"0.6");
+        pending.Put(prefs, L"kill_aura", L"range", nullptr);
+        auto lock = CreateFileW(prefs.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+        Check(lock != INVALID_HANDLE_VALUE && !pending.Flush(WritePrivateProfileStringW) && !pending.empty(),
+                "locked settings keep pending updates and removals");
+        Check(!CopyConfigKeepingSections(config, prefs, {L"menu"}), "locked profile cannot be switched");
+        CloseHandle(lock);
+        Check(IniText(prefs, L"kill_aura", L"enabled") == L"0", "failed switch keeps original");
+        Check(pending.Flush(WritePrivateProfileStringW) && pending.empty() &&
+                IniText(prefs, L"hud", L"clock-x") == L"0.6" &&
+                IniText(prefs, L"kill_aura", L"range") == L"<none>", "retry commits last value and removal");
+        WriteText(prefs, player);
+    }
     Check(CopyConfigKeepingSections(config, prefs, {L"menu", L"fonts"}), "a PUBLIC config loads");
     Check(IniText(prefs, L"menu", L"menu-key") == L"Insert" && IniText(prefs, L"menu", L"menu-key-code") == L"45"
                   && IniText(prefs, L"menu", L"raknet-fallback") == L"0",
@@ -532,6 +551,13 @@ void ConfigFileChecks() {
                   && IniText(prefs, L"kill_aura", L"enabled") == L"0",
           "a missing config leaves the preferences alone");
 
+    for (const char* broken : {"", "[menu]\r\n", "truncated text", "[fly]\r\nenabled\r\n", "\xff\xfe"}) {
+        WriteText(config, broken);
+        Check(!CopyConfigKeepingSections(config, prefs, {L"menu"})
+                      && IniText(prefs, L"kill_aura", L"enabled") == L"0",
+              "an empty or incomplete profile cannot replace current settings");
+    }
+
     // The PUBLIC setting is not in the preferences ini: no config load turns it on or off.
     Check(ReadCommunitySetting(root), "PUBLIC is on without its file (on by default)");
     Check(WriteCommunitySetting(root, false), "the setting is written");
@@ -554,12 +580,12 @@ void ConfigFileChecks() {
     Check(options != std::string::npos
                   && menu.substr(options, optionsEnd - options).find("public-community") == std::string::npos,
           "public-community is not one of the [menu] toggles");
-    const size_t load = menu.find("void LoadConfig(const std::string& name,bool keepPlayerMenu){");
+    const size_t load = menu.find("bool LoadConfig(const std::string& name,bool keepPlayerMenu){");
     Check(load != std::string::npos
                   && menu.find("CopyConfigKeepingSections", load) < menu.find("ReadPreferences()", load),
           "LoadConfig copies through CopyConfigKeepingSections");
     const std::string ui = SourceFile("native/public_ui.hpp");
-    Check(ui.find("LoadConfig(record.Name(), true)") != std::string::npos
+    Check(ui.find("if (LoadConfig(record.Name(), true))") != std::string::npos
                   && ui.find("WritePrivateProfileStringW(L\"menu\"") == std::string::npos,
           "the PUBLIC page loads configs keeping [menu] and writes nothing to [menu]");
     DeleteTree(root);

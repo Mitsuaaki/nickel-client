@@ -1,6 +1,8 @@
 // Check sessions, client-side profiles and pack selection without connecting to a server.
 #include "local_trials.hpp"
 #include "suggestion_rules.hpp"
+#include "transient_state.hpp"
+#include "new_file.hpp"
 #include "ore_reference.hpp"
 #include "local_presence.hpp"
 #include "menu_fit.hpp"
@@ -58,6 +60,36 @@ int main(int argc, char** argv) {
     CHECK(BowExtra(5, 2, 10) == 1 && BowExtra(4, 100, 3) == 2 && BowExtra(6, 0, 4) == 0);
     CHECK(Equip(false, false, 0, 1) && !Equip(true, false, 0, 1));
     CHECK(!Equip(false, false, -1, 1) && !Equip(false, false, 1, 0) && !Equip(false, true, 1, 1));
+
+    EquipObservation observation;
+    using Result = EquipObservation::Result;
+    observation.Begin(1,100);
+    CHECK(observation.Poll(1,200,true)==Result::Waiting);
+    CHECK(observation.Poll(1,600,true)==Result::Stable);
+    observation.Begin(1,100);
+    CHECK(observation.Poll(1,101,true)==Result::Waiting);
+    CHECK(observation.Poll(1,1200,false)==Result::Reverted);
+    CHECK(observation.Poll(1,1201,false)==Result::Idle);
+    observation.Begin(1,100);
+    CHECK(observation.Poll(1,1200,false)==Result::Timeout);
+    observation.Begin(1,100);
+    CHECK(observation.Poll(2,110,true)==Result::Idle);
+    bool active=false;
+    try {
+        nickel::RestoreScope guard([&]{active=false;});
+        active=true;
+        throw 1;
+    } catch (int) {}
+    CHECK(!active);
+    uint64_t completed=4;
+    CHECK(!nickel::WaitForSubmission(6,[&]{return completed;},[]{return false;}));
+    CHECK(!nickel::WaitForSubmission(6,[&]{return completed;},[&]{completed=5;return true;}));
+    CHECK(nickel::WaitForSubmission(6,[&]{return completed;},[&]{completed=6;return true;}));
+    const auto fresh=fs::temp_directory_path()/("nickel-new-"+std::to_string(GetCurrentProcessId())+".mcstructure");
+    CHECK(nickel::SaveNewFile(fresh.wstring(),"abc",3));
+    CHECK(!nickel::SaveNewFile(fresh.wstring(),"xyz!",4));
+    CHECK(fs::file_size(fresh)==3);
+    fs::remove(fresh);
 
     Dwell target;
     CHECK(!target.Ready(1, 100, 250) && !target.Ready(2, 340, 250));

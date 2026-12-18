@@ -111,6 +111,8 @@
 #include <set>
 #include <array>
 #include <atomic>
+#include "config/pending_writes.hpp"
+#include "catalog/panel_help.hpp"
 // Rotation manager: attached once, the first frame any module or script asks for it
 static void AttachRotations(){static bool ready=false;if(ready)return;ready=game::InstallFreeLookHooks(overlay::WriteLog)==1&&game::InstallMapHooks(overlay::WriteLog)==1&&game::InstallScreenHook(overlay::WriteLog)==1&&game::InstallSendHook(overlay::WriteLog)==1;
  if(ready){game::RotInstall();game::rotationGameUpdate=game::DerpTick;game::utilityTick=game::UtilityTick;game::sprintUtility=game::JumpInput;game::InstallFreeCameraHooks(overlay::WriteLog);if(overlay::WriteLog)overlay::WriteLog("Rotations: rotation manager attached (GameUpdate, LevelTick, screen, camera, PlayerAuthInput)");}}
@@ -265,14 +267,21 @@ std::string ProfileDetail(const ItemProfile& p){std::string t=p.items.size()==1?
 const ItemProfile* ProfileForItem(const std::string& id){for(auto& p:itemProfiles)if(p.items.empty()?(!p.name.empty()&&id.find(p.name)!=std::string::npos):std::find(p.items.begin(),p.items.end(),id)!=p.items.end())return &p;return nullptr;}
 struct MenuKey{const char* key;const char* title;const char* description;std::string name;int code;const char* initialName;int initialCode;};
 MenuKey menuKeys[]={{"panic-key","Panic key","Turns off every module at once.","",0,"",0},{"menu-key","Menu key","Opens and closes the Nickel menu (also set in the launcher).","Right Shift",VK_RSHIFT,"Right Shift",VK_RSHIFT}};
+// Only the render thread reads the INI and updates the label. The window thread sees a single key code.
+std::atomic<int> menuBinding{VK_RSHIFT};
+void PublishMenuKey(){
+ auto& key=menuKeys[1];
+ if(key.code<=0||key.code>=255){key.code=VK_RSHIFT;key.name="Right Shift";}
+ menuBinding.store(key.code);
+}
 // Left / right variant of a modifier from the key message (Shift by scan code, Ctrl and Alt by the extended bit).
 unsigned SidedKey(unsigned vk,long long lparam){const unsigned scan=(unsigned)((lparam>>16)&0xff);const bool extended=((lparam>>24)&1)!=0;
  if(vk==VK_SHIFT)return scan==0x36?VK_RSHIFT:VK_LSHIFT;if(vk==VK_CONTROL)return extended?VK_RCONTROL:VK_LCONTROL;if(vk==VK_MENU)return extended?VK_RMENU:VK_LMENU;return vk;}
-bool MenuKeyIs(unsigned long long wparam,long long lparam){const int code=menuKeys[1].code>0?menuKeys[1].code:VK_RSHIFT;return (int)SidedKey((unsigned)wparam,lparam)==code;}
+bool MenuKeyIs(unsigned long long wparam,long long lparam){const int code=menuBinding.load();return (int)SidedKey((unsigned)wparam,lparam)==code;}
 std::vector<MenuOption*> MenuToggles(){std::vector<MenuOption*> all;for(auto& o:interfaceOptions)all.push_back(&o);for(auto& o:connectionOptions)all.push_back(&o);for(auto& o:schematicOptions)all.push_back(&o);return all;}
 void LoadMenuSettings();
 // Config keybinds (Configs screen): key code and name per config. LoadConfig reloads everything from the config file.
-std::map<std::string,int> configKeys;std::map<std::string,std::string> configKeyNames;extern std::vector<std::string> configListed;extern std::string configSelected;void LoadConfig(const std::string& name,bool keepPlayerMenu=false);void BindConfigKey(const std::string& name,unsigned vk,long long lparam);
+std::map<std::string,int> configKeys;std::map<std::string,std::string> configKeyNames;extern std::vector<std::string> configListed;extern std::string configSelected;bool LoadConfig(const std::string& name,bool keepPlayerMenu=false);void BindConfigKey(const std::string& name,unsigned vk,long long lparam);
 double resetArmed=-1;extern bool hudEditing;extern std::string hudSelected;
 
 float Animate(const std::string& id,float target,float dt,float speed=16){auto& value=animation[id];value+=(target-value)*(1-std::exp(-speed*dt));if(std::fabs(target-value)<.001f)value=target;return value;}
@@ -307,13 +316,27 @@ unsigned settingsRevision=1;   // bumped by every setting change and config load
 // Setting changes are queued and written to the INI 0.3 s after the last one (a slider being dragged changes every
 // frame; one WritePrivateProfileString per frame made the menu stutter). FlushSaves() writes them at once; it runs
 // before any copy of the preferences file.
-std::map<std::pair<std::wstring,std::wstring>,std::wstring> pendingSaves;double settingsChangedAt=-10;
-void FlushSaves(){for(auto& [key,value]:pendingSaves)WritePrivateProfileStringW(key.first.c_str(),key.second.c_str(),value.c_str(),configPath.c_str());pendingSaves.clear();}
+config::PendingWrites pendingSaves;
+double settingsChangedAt=-10;
+ULONGLONG nextSaveRetry=0;
+bool saveWarning=false,autoSaveWarning=false;
+void SayAndNotify(const std::string& text);
+bool FlushSaves(){
+ const bool ok=pendingSaves.Flush(WritePrivateProfileStringW);
+ if(!ok&&!saveWarning)SayAndNotify("Settings not saved. Nickel will retry.");
+ saveWarning=!ok;
+ nextSaveRetry=ok?0:GetTickCount64()+2000;
+ return ok;
+}
+void WriteSetting(const wchar_t* section,const wchar_t* key,const wchar_t* value,const wchar_t* file){
+ pendingSaves.Put(file,section,key,value);
+ if(!nextSaveRetry)FlushSaves();
+}
 void Save(const Module& module,const Setting* setting=nullptr){
  if(!module.id.empty()&&module.id[0]=='@'){profileDirty=true;return;}   // item profile settings are saved with the profile
  ++settingsRevision;if(configPath.empty())return;settingsDirty=true;if(!currentConfig.empty())configEdited=true;settingsChangedAt=ImGui::GetCurrentContext()?ImGui::GetTime():0;
- if(setting){auto value=(setting->kind=="number"||setting->kind=="bool")?std::to_string(setting->number):setting->kind=="range"?std::to_string(setting->number)+";"+setting->text:setting->text;pendingSaves[{Wide(module.id),Wide(setting->id)}]=Wide(value);}
- else pendingSaves[{Wide(module.id),L"enabled"}]=module.enabled?L"1":L"0";
+ if(setting){auto value=(setting->kind=="number"||setting->kind=="bool")?std::to_string(setting->number):setting->kind=="range"?std::to_string(setting->number)+";"+setting->text:setting->text;pendingSaves.Put(configPath,Wide(module.id),Wide(setting->id),Wide(value).c_str());}
+ else pendingSaves.Put(configPath,Wide(module.id),L"enabled",module.enabled?L"1":L"0");
 }
 std::string Plain(double value,double step){char text[48]{};snprintf(text,sizeof(text),step>=1?"%.0f":step>=.1?"%.1f":"%.2f",value);return text;}
 std::string Unit(const Setting& setting,double value){if(value==1&&(setting.unit==" blocks"||setting.unit==" chunks"||setting.unit==" ticks"))return setting.unit.substr(0,setting.unit.size()-1);return setting.unit;}
@@ -418,7 +441,7 @@ bool GameplayInputAllowed(){
  return root&&(GetForegroundWindow()==root||DevFocus())&&!GameMenuScreenShown();
 }
 bool KeysAllowed(){return interfaceOptions[4].value||OwnProbe()||GameplayInputAllowed();}   // the renderer test window counts as in game, as Playing() does
-bool CanToggleNow(){if(opened||KeysAllowed())return true;static ULONGLONG told=0;if(WriteLog&&GetTickCount64()-told>5000){told=GetTickCount64();WriteLog("Menu: Right Shift ignored, the game is showing another screen (Settings > Open in menus allows it)");}return false;}
+bool CanToggleNow(){if(opened||KeysAllowed())return true;static ULONGLONG told=0;if(WriteLog&&GetTickCount64()-told>5000){told=GetTickCount64();WriteLog("Menu key ignored: no active gameplay input (focus, screen or world not ready)");}return false;}
 void SetWindow(HWND hwnd){gameWindowForKeys=hwnd;}
 // Key code of a key setting ("Name|code"), 0 if none.
 int SettingKey(const Module& item,const char* id){for(auto& setting:item.settings)if(setting.id==id){const size_t bar=setting.text.find('|');return bar==std::string::npos?0:atoi(setting.text.c_str()+bar+1);}return 0;}
@@ -440,7 +463,7 @@ void HandleKey(unsigned vk,long long lparam){
   if(vk==VK_BACK||vk==VK_DELETE){code=VK_RSHIFT;name=L"Right Shift";}
   else{wchar_t text[64]{};const LONG scan=(LONG)(lparam&0x01ff0000);if(!GetKeyNameTextW(scan,text,64))swprintf(text,64,L"Key %u",code);name=text;   // not a game address: scan code mask
    if(code==VK_RSHIFT)name=L"Right Shift";else if(code==VK_RCONTROL)name=L"Right Ctrl";else if(code==VK_RMENU)name=L"Right Alt";}
-  key.name=Utf8(name);key.code=(int)code;WritePrivateProfileStringW(L"menu",L"menu-key",name.c_str(),configPath.c_str());WritePrivateProfileStringW(L"menu",L"menu-key-code",std::to_wstring(code).c_str(),configPath.c_str());return;}
+  key.name=Utf8(name);key.code=(int)code;PublishMenuKey();WriteSetting(L"menu",L"menu-key",name.c_str(),configPath.c_str());WriteSetting(L"menu",L"menu-key-code",std::to_wstring(code).c_str(),configPath.c_str());return;}
  // re-binding a Keystrokes key: Escape cancels, Backspace / Delete goes back to the game's binding, any other key is taken
  if(keystrokeListening>=0){const int index=keystrokeListening;keystrokeListening=-1;if(vk==VK_ESCAPE)return;KeystrokeBind(index,vk==VK_BACK||vk==VK_DELETE?0:(int)vk);return;}
  if(vk==VK_SHIFT||vk==VK_RSHIFT||vk==VK_LSHIFT||vk==VK_CONTROL||vk==VK_MENU||vk==VK_LWIN||vk==VK_RWIN)return;
@@ -456,15 +479,15 @@ void HandleKey(unsigned vk,long long lparam){
    auto& key=menuKeys[-100-listening];auto codeName=Wide(std::string(key.key)+"-code");
    // Escape cancels listening; Backspace or Delete clears the key.
    if(vk==VK_ESCAPE){}
-   else if(vk==VK_BACK||vk==VK_DELETE){key.name.clear();key.code=0;WritePrivateProfileStringW(L"menu",Wide(key.key).c_str(),L"",configPath.c_str());WritePrivateProfileStringW(L"menu",codeName.c_str(),L"0",configPath.c_str());}
-   else{wchar_t name[64]{};if(!GetKeyNameTextW((LONG)lparam,name,64))swprintf(name,64,L"Key %u",vk);key.name=Utf8(name);key.code=(int)vk;WritePrivateProfileStringW(L"menu",Wide(key.key).c_str(),name,configPath.c_str());WritePrivateProfileStringW(L"menu",codeName.c_str(),std::to_wstring(vk).c_str(),configPath.c_str());}
+   else if(vk==VK_BACK||vk==VK_DELETE){key.name.clear();key.code=0;WriteSetting(L"menu",Wide(key.key).c_str(),L"",configPath.c_str());WriteSetting(L"menu",codeName.c_str(),L"0",configPath.c_str());}
+   else{wchar_t name[64]{};if(!GetKeyNameTextW((LONG)lparam,name,64))swprintf(name,64,L"Key %u",vk);key.name=Utf8(name);key.code=(int)vk;WriteSetting(L"menu",Wide(key.key).c_str(),name,configPath.c_str());WriteSetting(L"menu",codeName.c_str(),std::to_wstring(vk).c_str(),configPath.c_str());}
    listening=-1;return;
   }
   // the Click Gui key closes the menu it opened (not while a text field takes the keys)
   if(listening==-1&&!typingValue&&!ImGui::GetIO().WantTextInput&&gameWindowForKeys)if(auto key=keycodes.find("click_gui");key!=keycodes.end()&&key->second==(int)vk){ToggleMenu(gameWindowForKeys);return;}
   if(listening<0||listening>=(int)modules.size())return;auto& item=modules[listening];auto section=Wide(item.id);
-  if(vk==VK_ESCAPE||vk==VK_BACK||vk==VK_DELETE){keybinds.erase(item.id);keycodes.erase(item.id);WritePrivateProfileStringW(section.c_str(),L"keybind",nullptr,configPath.c_str());WritePrivateProfileStringW(section.c_str(),L"keycode",nullptr,configPath.c_str());}
-  else{wchar_t name[64]{};if(!GetKeyNameTextW((LONG)lparam,name,64))swprintf(name,64,L"Key %u",vk);keybinds[item.id]=Utf8(name);keycodes[item.id]=(int)vk;WritePrivateProfileStringW(section.c_str(),L"keybind",name,configPath.c_str());WritePrivateProfileStringW(section.c_str(),L"keycode",std::to_wstring(vk).c_str(),configPath.c_str());}
+  if(vk==VK_ESCAPE||vk==VK_BACK||vk==VK_DELETE){keybinds.erase(item.id);keycodes.erase(item.id);WriteSetting(section.c_str(),L"keybind",nullptr,configPath.c_str());WriteSetting(section.c_str(),L"keycode",nullptr,configPath.c_str());}
+  else{wchar_t name[64]{};if(!GetKeyNameTextW((LONG)lparam,name,64))swprintf(name,64,L"Key %u",vk);keybinds[item.id]=Utf8(name);keycodes[item.id]=(int)vk;WriteSetting(section.c_str(),L"keybind",name,configPath.c_str());WriteSetting(section.c_str(),L"keycode",std::to_wstring(vk).c_str(),configPath.c_str());}
   listening=-1;return;
  }
  // currentScreen is only valid inside ScreenDetour. The key is processed later.
@@ -525,6 +548,38 @@ std::map<std::string,BlockOwnStyle> ParseBlockStyles(const std::string& text){st
   BlockOwnStyle st;st.mode=item[c1+1];st.a=item.substr(c2+1,c3-c2-1);st.b=item.substr(c3+1);if(st.mode=='g'||st.mode=='r'||st.mode=='s')out[item.substr(0,c1)]=st;}
  return out;}
 std::string SerializeBlockStyles(const std::map<std::string,BlockOwnStyle>& styles){std::string out;for(auto& e:styles){if(e.second.mode=='d')continue;if(!out.empty())out+=';';out+=e.first+','+e.second.mode+','+e.second.a+','+e.second.b;}return out;}
+std::vector<std::string> WrapText(ImFont*,float,const std::string&,float,int);
+std::wstring SearchWords(const std::string& value){
+ auto text=Wide(value);
+ if(!text.empty())CharLowerBuffW(text.data(),(DWORD)text.size());
+ for(auto& c:text)if(c==L'_'||c==L'-')c=L' ';
+ return text;
+}
+// Index only public labels, never profile values or private text.
+const std::vector<std::wstring>& SearchIndex(){
+ static std::vector<std::wstring> entries;
+ static unsigned long language=~0ul;
+ if(entries.size()!=modules.size()||language!=lang::S().generation){
+  language=lang::S().generation;
+  entries.clear();entries.reserve(modules.size());
+  for(const auto& item:modules){
+   std::string all=item.name+" "+item.id+" "+lang::Tr(item.name);
+   for(const auto& field:item.settings){
+    if(field.kind=="hidden")continue;
+    all+=" "+field.id+" "+field.name+" "+lang::Tr(field.name);
+   }
+   entries.push_back(SearchWords(all));
+  }
+ }
+ return entries;
+}
+void ModuleHelpTooltip(const std::string& title,const std::string& detail,bool reset){
+ ImGui::BeginTooltip();ImGui::PushTextWrapPos(ImGui::GetFontSize()*23.f);
+ ImGui::TextUnformatted(lang::Visual(lang::Tr(title.c_str())));
+ if(!detail.empty())ImGui::TextUnformatted(lang::Visual(lang::Tr(detail.c_str())));
+ if(reset)ImGui::TextUnformatted(lang::Visual(lang::Tr("Right-click the label to reset this setting.")));
+ ImGui::PopTextWrapPos();ImGui::EndTooltip();
+}
 void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
  auto& io=ImGui::GetIO();auto P=[&](float x,float y){return ImVec2(origin.x+x*s,origin.y+y*s);};
  ImGui::SetNextWindowPos(origin);ImGui::SetNextWindowSize(ImVec2(297*s,menuH*s));ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(0,0));
@@ -534,6 +589,7 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
  // at (15,44), separator at y=76.
  d->PushClipRect(P(15,0),P(208,40),true);Label(d,bold,18*s,P(15,13),m.name.c_str(),Rgba(255,255,255,opacity));d->PopClipRect();
  Label(d,regular,13*s,P(15,44),Fit(regular,13,m.description,267).c_str(),Rgba(130,130,142,opacity));
+ if(ImGui::IsWindowHovered()&&ImGui::IsMouseHoveringRect(P(15,41),P(282,68)))ModuleHelpTooltip(m.name,m.description,false);
  const bool profile=m.id=="@profile";
  if(!profile){Toggle(d,P(216,13),s,Animate("panel"+m.id,m.enabled?1:0,io.DeltaTime),opacity);if(Hit("##panelToggle",P(216,13),ImVec2(34*s,18*s))){if(m.id=="click_gui"){listening=(int)(&m-&modules[0]);}else{m.enabled=!m.enabled;Save(m);}}}
  const float cross=Hover(P(262,12),ImVec2(20*s,20*s))?1.f:.75f;if(!DrawGlyph(d,nicons::k_x,P(262,12),20*s,Rgba(235,235,240,cross*opacity))){d->AddLine(P(267,17),P(277,27),Rgba(235,235,240,cross*opacity),1.6f*s);d->AddLine(P(277,17),P(267,27),Rgba(235,235,240,cross*opacity),1.6f*s);}
@@ -557,6 +613,62 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
   float w=pill(waiting?"...":bound==keybinds.end()?"None":bound->second.c_str(),Rgba(255,255,255,(waiting?.16f:.08f)*opacity),muted,48);
   if(Hit("##keybind",R(273-w,-1),ImVec2(w*s,20*s)))listening=waiting?-1:(int)(&m-&modules[0]);
   y+=33;}
+ if(!profile){
+  const char* help=panel::Help(m.id);
+  if(m.id=="throw_aimbot"&&!Flag(m,"snowballs",false)&&!Flag(m,"eggs",false)&&!Flag(m,"ender_pearls",false))
+   help="Select at least one projectile.";
+  if(m.id=="chest_filler"&&ModuleEnabled(ModuleById("chest_stealer")))
+   help="Paused while Chest Stealer is active.";
+  if(m.id=="path_finder"&&Flag(m,"auto_eat",true)&&ModuleEnabled(ModuleById("auto_eat")))
+   help="Auto Eat currently manages meals.";
+  if(m.id=="no_slow_down"&&Flag(m,"all",false))
+   help="All includes food and charged items. Their individual choices are saved. Blocks stays independent.";
+  if(m.id=="right_clicker"&&Flag(m,"item_whitelist",false)){
+   const auto* white=Find(m,"whitelist");
+   const auto* black=Find(m,"blacklist");
+   if(!white||white->text.empty())help="The allowlist is empty. No item can trigger a click.";
+   else if(black&&Flag(m,"item_blacklist",false)){
+    const auto denied=SplitList(black->text);
+    for(const auto& entry:SplitList(white->text))if(game::InList(denied,entry)){
+     help="An item is on both lists. The blocklist takes priority.";break;
+    }
+   }
+  }
+  if(help)for(const auto& line:WrapText(regular,12,help,248,5)){
+   Label(d,regular,12*s,R(24,0),line.c_str(),muted);y+=17;
+  }
+  if(help)y+=10;
+  auto summary=[&](const std::string& line){
+   Label(d,regular,12*s,R(24,0),Fit(regular,12,line,248).c_str(),muted);y+=18;
+  };
+  if(m.id=="inventory_manager"){
+   const auto* drop=Find(m,"droppable_items");
+   const auto items=drop?SplitList(drop->text):std::vector<std::string>{};
+   const bool food=Flag(m,"drop_food",false),tools=Flag(m,"drop_useless_items",false);
+   if(items.empty()&&!food&&!tools)summary("No drop rules selected.");
+   else{
+    summary("Items at risk of being dropped");
+    for(size_t i=0;i<items.size()&&i<4;++i)summary(" - "+PrettyId(items[i]));
+    if(items.size()>4)summary(" +"+std::to_string(items.size()-4));
+    if(food)summary("Food");
+    if(tools)summary("Lower-rated tools, weapons and armor");
+   }
+   y+=8;
+  }
+  if(m.id=="stream_hide"||m.id=="server_ip"){
+   summary("Check before sharing your screen");
+   for(const auto* key:{"server_ip","coordinates","player_list","nametags"}){
+    auto* active=ModuleById(key);
+    if(ModuleEnabled(active))summary(" + "+std::string(lang::Tr(active->name)));
+   }
+   y+=8;
+  }
+  if(m.id=="auto_disconnect"){
+   if(const auto* mode=Find(m,"mode"))summary(mode->text);
+   if(const auto* hp=Find(m,"health_threshold"))summary(std::string(lang::Tr(hp->name))+"  "+Plain(hp->number,hp->step));
+   y+=8;
+  }
+ }
  if(!profile&&m.id=="seed_ore_esp"){
   std::string status;
   {auto& s=game::Survey();std::lock_guard<std::mutex> lock(s.guard);status=s.frame.status;}
@@ -594,19 +706,66 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
   ImGui::PopStyleColor();ImGui::PopStyleVar(2);if(done){*out=typed;typing.clear();typingValue=false;}return done;};
  for(auto& setting:m.settings){
   if(setting.kind=="hidden"||!shown(setting))continue;
-  ImGui::PushID(setting.id.c_str());const float pad=setting.kind=="bool"?4.f:0.f;Label(d,semibold,15*s,R(24,pad),setting.name.c_str(),text);
+  if(const char* heading=panel::Heading(m.id,setting.id)){
+   const bool hand=m.id=="view_model";
+   Label(d,semibold,12*s,R(24,2),Fit(semibold,12,heading,hand?108:248).c_str(),Acc(opacity));
+   if(hand){
+    ImGui::PushID(setting.id.c_str());
+    for(bool copy:{true,false}){
+     const float x=copy?136.f:205.f;
+     const auto top=R(x,-2);
+     const ImVec2 size(68*s,20*s);
+     const bool hover=Hover(top,size);
+     d->AddRectFilled(top,R(x+67,18),Rgba(255,255,255,(hover?.14f:.06f)*opacity),3*s);
+     const auto label=Fit(regular,11,copy?"Copy":"Reset",61);
+     Label(d,regular,11*s,R(x+33-TextWidth(regular,11,label.c_str())/2,2),label.c_str(),text);
+     if(Hit(copy?"##copyHand":"##resetHand",top,size)&&typing.empty()){
+      for(const auto& stock:defaults)if(stock.id==m.id){
+       panel::EditHand(m,stock,setting.id=="main_hand_x",copy,[&](const Setting& field){Save(m,&field);});
+       break;
+      }
+     }
+    }
+    ImGui::PopID();
+   }
+   y+=25;
+  }
+  ImGui::PushID(setting.id.c_str());
+  const float pad=setting.kind=="bool"?4.f:0.f;
+  // Measure the value first so a translated label and its reset area never run under it.
+  auto rowLabel=[&](float reserved){
+   const float width=std::max(16.f,249.f-reserved-(reserved>0?8.f:0.f));
+   Label(d,semibold,15*s,R(24,pad),Fit(semibold,15,setting.name,width).c_str(),text);
+   if(ImGui::IsWindowHovered()&&ImGui::IsMouseHoveringRect(R(24,0),R(24+std::min(width,TextWidth(semibold,15,setting.name.c_str())+4),18))){
+    const bool reset=!profile&&typing.empty()&&!listeningSetting&&setting.kind!="key"&&setting.kind!="pattern";
+    ModuleHelpTooltip(setting.name,setting.description,reset);
+    if(reset&&ImGui::IsMouseClicked(ImGuiMouseButton_Right)){
+     for(const auto& stock:defaults)if(stock.id==m.id){
+      for(const auto& field:stock.settings)if(field.id==setting.id){
+       setting.number=field.number;setting.text=field.text;Save(m,&setting);break;
+      }
+      break;
+     }
+    }
+   }
+  };
+  if(setting.kind=="bool")rowLabel(34);
+  else if(setting.kind=="gradient")rowLabel(83);
+  else if(setting.kind=="color")rowLabel(39);
+  else if(setting.kind=="enum"||setting.kind=="pattern"||setting.kind=="text")rowLabel(0);
   if(setting.kind=="enum"){
    // Checkbox list: box x 25..273, 5 units of padding, 28 per option, check mark at x=42, text at x=57.
    const float height=28.f*setting.options.size()+6;d->AddRectFilled(R(25,24),R(273,24+height),Rgba(23,23,29,.92f*opacity),0);
    for(int i=0;i<(int)setting.options.size();++i){const float top=27+28.f*i;bool active=setting.text==setting.options[i];bool hover=Hover(R(25,top),ImVec2(248*s,28*s));
     if(hover&&!active)d->AddRectFilled(R(28,top),R(270,top+28),Rgba(255,255,255,.04f*opacity),0);
     if(active){ImVec2 points[]={R(37,top+14),R(41.5f,top+18.5f),R(49,top+10)};d->AddPolyline(points,3,Rgba(255,255,255,opacity),0,1.8f*s);}
-    Label(d,regular,14*s,R(57,top+6),setting.options[i].c_str(),active?Rgba(255,255,255,opacity):Rgba(224,224,230,opacity));
+    Label(d,regular,14*s,R(57,top+6),Fit(regular,14,setting.options[i],207).c_str(),active?Rgba(255,255,255,opacity):Rgba(224,224,230,opacity));
     if(Hit(("##option"+std::to_string(i)).c_str(),R(25,top),ImVec2(248*s,28*s))&&!active){setting.text=setting.options[i];Save(m,&setting);}}
    y+=24+height+15;
   }else if(setting.kind=="number"){
    // Slider: value pill on the right, track x 31..267 placed 27 units under the label, white knob of radius 7.
    auto value=Number(setting);const std::string key=m.id+"."+setting.id;std::string entry;const float pillWidth=typing==key?81.f:pill(value.c_str(),AccDim(opacity),Rgba(255,255,255,opacity),81,true);
+   rowLabel(pillWidth);
    if(typedValue(key,Plain(setting.number,setting.step),pillWidth,&entry)){double next{},other{};if(nickel::menu::TypedValue(entry,setting.minimum,setting.maximum,setting.step,&next,&other)&&next!=setting.number){setting.number=next;Save(m,&setting);}}
    const float span=(float)(setting.maximum-setting.minimum);float t=span>0?(float)((setting.number-setting.minimum)/span):0;
    Hit("##slider",R(24,25),ImVec2(250*s,20*s));
@@ -617,7 +776,12 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
    y+=60;
   }else if(setting.kind=="bool"){
    Toggle(d,R(239,pad),s,Animate("setting"+m.id+setting.id,setting.number!=0?1:0,io.DeltaTime),opacity);
-   if(Hit("##bool",R(24,pad-4),ImVec2(250*s,26*s))){setting.number=setting.number!=0?0:1;Save(m,&setting);}
+   if(Hit("##bool",R(24,pad-4),ImVec2(250*s,26*s))){setting.number=setting.number!=0?0:1;
+    if(m.id=="packet_logger"&&setting.number&&(setting.id=="receive_only"||setting.id=="send_only")){
+     const char* other=setting.id=="receive_only"?"send_only":"receive_only";
+     for(auto& field:m.settings)if(field.id==other&&field.number){field.number=0;Save(m,&field);}
+    }
+    Save(m,&setting);}
    y+=37;
   }else if(setting.kind=="color"||setting.kind=="gradient"){
    // Colour picker: 39 x 22 pill on the right, 248 x 120 saturation/value square, 13 px hue strip, 12 px alpha strip.
@@ -641,6 +805,7 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
    // Two-value range (e.g. "Clicks Per Second"): same track as the slider, with two knobs.
    double high=atof(setting.text.c_str());const float span=(float)(setting.maximum-setting.minimum);const std::string both=Plain(setting.number,setting.step)+" - "+Plain(high,setting.step),key=m.id+"."+setting.id;auto value=both+setting.unit;std::string entry;
    const float pillWidth=typing==key?110.f:pill(value.c_str(),AccDim(opacity),Rgba(255,255,255,opacity),81,true);
+   rowLabel(pillWidth);
    // typed as "low - high" (or "low high", "low;high"); one number sets both
    if(typedValue(key,both,pillWidth,&entry)){double low{},top{};if(nickel::menu::TypedValue(entry,setting.minimum,setting.maximum,setting.step,&low,&top)&&(low!=setting.number||top!=high)){setting.number=low;high=top;setting.text=std::to_string(high);Save(m,&setting);}}
    float a=span>0?(float)((setting.number-setting.minimum)/span):0,b=span>0?(float)((high-setting.minimum)/span):0;auto& grabbed=animation["grab"+m.id+setting.id];
@@ -682,7 +847,7 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
     // Multi-choice summary: "None" if empty, "All" if everything, otherwise the first two names and "+n".
     std::string summary=entries.empty()?"Nothing selected":count;if(fixed&&!setting.options.empty()){if(entries.empty())summary="None";else if(entries.size()>=setting.options.size())summary="All";
      else{summary=entries[0];if(entries.size()>1)summary+=", "+entries[1];if(entries.size()>2)summary+=", +"+std::to_string(entries.size()-2);}}
-    pill(summary.c_str(),Rgba(255,255,255,.05f*opacity),Rgba(120,120,132,opacity),48);
+    rowLabel(pill(Fit(bold,12,summary,98).c_str(),Rgba(255,255,255,.05f*opacity),Rgba(120,120,132,opacity),48));
     float cx=25,cy=26;int removed=-1;bool cleared=false;std::vector<std::string> preset;auto bare=[](const std::string& name){const size_t colon=name.rfind(':');return colon==std::string::npos?name:name.substr(colon+1);};
     if((items||blocks)&&!fixed){
      // Icon grid: floor((width+6)/46) columns of square cells, 6 apart, "×" 9 units from the corner.
@@ -752,9 +917,10 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
    }else if(setting.kind=="key"){
     // Key setting: "Press a key..." while listening, otherwise the key name.
     const bool waiting=listeningSetting==&setting;const std::string label=waiting?"Press a key...":setting.text.empty()?"None":setting.text.substr(0,setting.text.find('|'));const float w=pill(label.c_str(),Rgba(255,255,255,(waiting?.16f:.08f)*opacity),muted,48);
+    rowLabel(w);
     if(Hit("##key",R(273-w,-1),ImVec2(w*s,20*s))){listeningSetting=waiting?nullptr:&setting;listeningModule=&m;}y+=33;
    }else{
-    pill("Not recovered",Rgba(255,255,255,.05f*opacity),Rgba(120,120,132,opacity),48);y+=33;
+    rowLabel(pill("Not recovered",Rgba(255,255,255,.05f*opacity),Rgba(120,120,132,opacity),48));y+=33;
    }
   }
   ImGui::PopID();
@@ -796,13 +962,13 @@ std::string BindingLabel(int code){if(code==-99)return "LMB";if(code==-98)return
  if((code>='A'&&code<='Z')||(code>='0'&&code<='9'))return std::string(1,(char)code);const UINT scan=MapVirtualKeyW((UINT)code,MAPVK_VK_TO_VSC);
  wchar_t name[32]{};if(scan&&GetKeyNameTextW((LONG)(scan<<16),name,32)){std::string out=Utf8(name);if(out.size()>4)out=out.substr(0,4);return out;}return "?";}
 // Distinct places: FPS, CPS and Ping above Speedometer and Coordinates (bottom left, clear of the chat).
-const HudDefault hudDefaults[]={{"fps",.012f,.78f,true},{"cps",.012f,.73f,true},{"clock",.78f,.02f,true},{"coordinates",.012f,.88f,true},{"speedometer",.012f,.83f,true},{"direction",.5f,.02f,true},{"server_ip",.012f,.02f,true},{"ping",.012f,.68f,true},{"reach_display",.012f,.44f,true},{"combo_counter",.012f,.48f,true},{"totem_pop_counter",.85f,.3f,true},{"target_hud",.55f,.55f,true},{"player_list",.5f,.04f,true},{"armor_hud",.43f,.8f,true},{"minimap",.985f,.02f,true},{"item_counter",.57f,.8f,true},{"inventory_hud",.985f,.5f,true},{"effect_display",.012f,.25f,true},{"keystrokes",.012f,.3f,true},{"spotify_manager",.02f,.98f,true},{"module_list",1,0,false}};
+const HudDefault hudDefaults[]={{"path_finder",.012f,.56f,true},{"fps",.012f,.78f,true},{"cps",.012f,.73f,true},{"clock",.78f,.02f,true},{"coordinates",.012f,.88f,true},{"speedometer",.012f,.83f,true},{"direction",.5f,.02f,true},{"server_ip",.012f,.02f,true},{"ping",.012f,.68f,true},{"reach_display",.012f,.44f,true},{"combo_counter",.012f,.48f,true},{"totem_pop_counter",.85f,.3f,true},{"target_hud",.55f,.55f,true},{"player_list",.5f,.04f,true},{"armor_hud",.43f,.8f,true},{"minimap",.985f,.02f,true},{"item_counter",.57f,.8f,true},{"inventory_hud",.985f,.5f,true},{"effect_display",.012f,.25f,true},{"keystrokes",.012f,.3f,true},{"spotify_manager",.02f,.98f,true},{"module_list",1,0,false}};
 std::map<std::string,HudPlace> hudPlaces;bool hudEditing=false;std::string hudDragging;ImVec2 hudGrab;
 // Editor state: last selected element (purple frame), element being dragged, resize (bottom-right corner) or move
 // mode, mouse-to-corner offset, top-left corner and size at scale 1 when grabbed, snapping guides.
 std::string hudSelected;bool hudResizing=false,hudSnapX=false,hudSnapY=false;ImVec2 hudOrigin,hudBase,hudGuide,hudFraction;
 int hudIniVersion=0;   // bumped whenever the [hud] section changes (layout saved, config loaded)
-void SaveHud(const std::string& id){++hudIniVersion;auto& place=hudPlaces[id];auto write=[&](const char* suffix,float value){WritePrivateProfileStringW(L"hud",Wide(id+suffix).c_str(),std::to_wstring(value).c_str(),configPath.c_str());};write("-x",place.x);write("-y",place.y);write("-scale",place.user);}
+void SaveHud(const std::string& id){++hudIniVersion;auto& place=hudPlaces[id];auto write=[&](const char* suffix,float value){WriteSetting(L"hud",Wide(id+suffix).c_str(),std::to_wstring(value).c_str(),configPath.c_str());};write("-x",place.x);write("-y",place.y);write("-scale",place.user);}
 HudPlace& Place(const char* id,float defaultX,float defaultY){
  auto& place=hudPlaces[id];
  if(!place.loaded){place.loaded=true;auto read=[&](const char* suffix,float fallback){wchar_t text[32]{};GetPrivateProfileStringW(L"hud",Wide(std::string(id)+suffix).c_str(),L"",text,32,configPath.c_str());wchar_t* end{};double value=wcstod(text,&end);return text[0]&&end&&!*end?(float)value:fallback;};
@@ -1035,6 +1201,15 @@ void DrawHud(ImTextureID logo){
   // Stacked with the other labels so they do not overlap.
   if(!line.empty())textBox("server_ip",*serverIp,{line},10,stack);
  }
+ // Copy the tick snapshot before measuring and drawing the movable Path Finder HUD.
+ {static Module* pf=ModuleById("path_finder");
+  if(pf&&pf->enabled&&Flag(*pf,"path_hud",true)){
+   std::vector<std::string> lines;
+   {auto& shared=game::PathFinder();std::lock_guard<std::mutex> lock(shared.guard);lines=shared.hud;}
+   if(hudEditing&&lines.empty())lines={"Path Finder  |  .mine","12  |  1:00  |  720/h"};
+   if(!lines.empty()){
+    if(lines.size()>1){const char* tr=lang::Tr(lines.back().c_str());if(tr!=lines.back().c_str())lines.back()=tr;}
+    textBox("path_finder",*pf,lines,10,io.DisplaySize.y*.56f);}}}
  // ---- Direction: 260 x 34 compass (52 with heading or axis); heading = fmod(yaw + 180, 360).
  // Default position: centred, 90 px from the top.
  static Module* direction=ModuleById("direction");
@@ -1114,9 +1289,16 @@ void DrawHud(ImTextureID logo){
   if(game::ReadHealth(&health,&maximum)&&health<=threshold&&io.DisplaySize.x>0&&io.DisplaySize.y>0){
    float strength=threshold<1?1.f:std::clamp((threshold-health)/threshold,0.f,1.f);strength*=number("strength",60)/100;
    // pulses between 70 % and 100 % (std::lerp(0.7, 1.0, f)), phased on our own clock
-   if(Flag(*healthWarning,"pulse",true))strength*=.7f+.3f*(1-std::cos(6.2831853f*number("pulse_speed",1.5f)*(float)ImGui::GetTime()))/2;
+   const bool pulse=Flag(*healthWarning,"pulse",true);
+   if(pulse)strength*=.7f+.3f*(1-std::cos(6.2831853f*number("pulse_speed",1.5f)*(float)ImGui::GetTime()))/2;
    auto tint=Find(*healthWarning,"color");ImVec4 color=tint&&tint->kind=="color"?ParseColor(tint->text):ImVec4(1,0,0,1);color.w*=strength;const ImU32 full=ImGui::ColorConvertFloat4ToU32(color),none=full&0x00ffffff;   // not a game address: colour mask
    const float w=io.DisplaySize.x,h=io.DisplaySize.y,cover=number("coverage",35)/100;
+   if(!pulse){
+    char label[32];snprintf(label,sizeof(label),"!  %.1f HP",health);
+    const float left=(w-hudWidth(bold,16,label))/2;
+    d->AddRectFilled(ImVec2(left-9,24),ImVec2(w-left+9,52),IM_COL32(0,0,0,185),5);
+    hudText(bold,16,ImVec2(left,29),label,IM_COL32(255,255,255,255));
+   }
    d->AddRectFilledMultiColor(ImVec2(0,0),ImVec2(w,h*cover),full,full,none,none);d->AddRectFilledMultiColor(ImVec2(0,h-h*cover),ImVec2(w,h),none,none,full,full);
    d->AddRectFilledMultiColor(ImVec2(0,0),ImVec2(w*cover,h),full,none,none,full);d->AddRectFilledMultiColor(ImVec2(w-w*cover,0),ImVec2(w,h),none,full,full,none);
   }
@@ -1161,13 +1343,13 @@ void DrawHud(ImTextureID logo){
     for(size_t i=0;i<list.size()&&i<limit;++i){std::string shown;for(const char* r=list[i].first.c_str();*r;){if((unsigned char)r[0]==0xc2&&(unsigned char)r[1]==0xa7){r+=2;if(*r)++r;continue;}shown+=*r++;}lines.push_back(shown+": "+std::to_string(list[i].second));}if(lines.empty())lines.push_back("No pops");}
    else if(hudEditing)lines.push_back("Steve: 2");
    if(!lines.empty())textBox("totem_pop_counter",*totems,lines,10,stack);}
-  if(targetHud&&targetHud->enabled){game::Target target{};bool have=inWorld&&everHit&&now-attackTick<=(uint64_t)(num(*targetHud,"timeout",3)*1000)&&game::ReadTarget(attackTarget,&target);if(!have&&inWorld&&Flag(*targetHud,"crosshair_target",true)){target=game::Target{};have=game::ReadCrosshairTarget(&target);}
+  if(targetHud&&targetHud->enabled){bool estimated=false;game::Target target{};bool have=inWorld&&everHit&&now-attackTick<=(uint64_t)(num(*targetHud,"timeout",3)*1000)&&game::ReadTarget(attackTarget,&target);if(!have&&inWorld&&Flag(*targetHud,"crosshair_target",true)){target=game::Target{};have=game::ReadCrosshairTarget(&target);}
    if(have&&!target.player&&Flag(*targetHud,"players_only",false))have=false;
    if(!have&&hudEditing){have=true;target=game::Target{};target.player=true;strcpy_s(target.name,"Steve");target.health=14;target.maximum=20;target.absorption=4;target.distance=3.2f;}
    // Predicted health: Health Mode Auto / Server / Predicted; the prediction system is installed with Target HUD.
    {static bool predicting=false;if(!predicting){predicting=true;game::InstallPrediction();}game::PredictCleanup(inWorld);
     if(have&&!hudEditing&&target.actor){uint64_t tid{};int mode=0;if(auto st=Find(*targetHud,"health_mode")){const auto at=std::find(st->options.begin(),st->options.end(),st->text);mode=at==st->options.end()?0:(int)(at-st->options.begin());}
-     if(game::RuntimeId(target.actor,&tid))target.health=game::PredictedHealth(tid,target.health,target.maximum,mode);}}
+     if(game::RuntimeId(target.actor,&tid))target.health=game::PredictedHealth(tid,target.health,target.maximum,mode,&estimated);}}
    if(have){
     auto& place=Place("target_hud",10,stack);const float k=place.scale,x=place.x,y=place.y;place.lo=ImVec2(x,y);place.hi=ImVec2(x+190*k,y+48*k);const bool shadow=Flag(*targetHud,"text_shadow",true);
     auto pick=[&](const char* id,ImVec4 fallback){auto setting=Find(*targetHud,id);return setting&&setting->kind=="color"?ParseColor(setting->text):fallback;};const ImVec4 ink=pick("text_color",ImVec4(1,1,1,1));ImVec4 back=pick("background_color",ImVec4(0,0,0,.588f));
@@ -1178,11 +1360,11 @@ void DrawHud(ImTextureID logo){
      if(ImGui::GetTime()>=next){next=ImGui::GetTime()+.25;uint64_t skin=0;const int n=game::ReadHead(target.actor,face.data(),(int)face.size(),&skin);if(!n)valid=false;else if(skin!=shownSkin||!valid||!GetImage(0)){shownSkin=skin;valid=UpdateImage(0,face.data(),n,n)!=0;}}
      if(valid&&GetImage(0)){const int tint=std::max(150,(int)(255-105*target.hurt));d->AddImageRounded(GetImage(0),ImVec2(x+7*k,y+7*k),ImVec2(x+41*k,y+41*k),ImVec2(0,0),ImVec2(1,1),IM_COL32(255,tint,tint,255),4*k);textX=x+49*k;}}
     const ImVec2 centre(x+168*k,y+24*k);d->AddCircle(centre,15*k,IM_COL32(0,0,0,0x78),48,3*k);
-    const float whole=std::max(shown+target.absorption,target.maximum),part=std::clamp(shown/whole,0.f,1.f),extra=std::min(target.absorption/whole,1-part);
+    const float whole=std::max(0.001f,std::max(shown+target.absorption,target.maximum)),part=std::clamp(shown/whole,0.f,1.f),extra=std::min(target.absorption/whole,1-part);
     auto arc=[&](float from,float to,ImU32 color){if(to<=from)return;d->PathArcTo(centre,15*k,6.2831855f*from-1.5707964f,6.2831855f*to-1.5707964f,std::max(2,(int)((to-from)*64)));d->PathStroke(color,0,3*k);};
     arc(0,part,ImGui::ColorConvertFloat4ToU32(pick("ring_color",ImVec4(1,.541f,.239f,1))));arc(part,part+extra,IM_COL32(255,196,64,255));
     auto write=[&](ImFont* font,float size,ImVec2 at,const char* text){const float offset=std::clamp(std::round(size/18),1.f,2.f);if(shadow)hudText(font,size,ImVec2(at.x+offset,at.y+offset),text,ImGui::ColorConvertFloat4ToU32(ImVec4(0,0,0,ink.w*.6275f)));hudText(font,size,at,text,ImGui::ColorConvertFloat4ToU32(ink));};
-    char life[16]{},range[40]{};snprintf(life,sizeof(life),"%.0f",std::round(target.health));snprintf(range,sizeof(range),"Distance: %.1f",target.distance);
+    char life[16]{},range[40]{};snprintf(life,sizeof(life),estimated?"~%.0f":"%.0f",std::round(target.health));snprintf(range,sizeof(range),"Distance: %.1f",target.distance);
     write(bold,13*k,ImVec2(centre.x-hudWidth(bold,13*k,life)/2,y+17.5f*k),life);d->PushClipRect(ImVec2(x,y),ImVec2(x+147*k,y+48*k),true);write(bold,17*k,ImVec2(textX,y+9*k),target.name);write(regular,13*k,ImVec2(textX,y+26*k),range);d->PopClipRect();
     stack+=56*k;drawn.push_back("target_hud");}}
  }
@@ -1323,13 +1505,23 @@ void DrawHud(ImTextureID logo){
  // aligned): display. Refreshed "Update Rate" times per second from game::ReadDebug. "Rotation" names the module whose
  // request the rotation manager applies (RotOwner), "None" otherwise. Time and FOV depend on the Time Changer / Zoom hooks.
  {static Module* debug=ModuleById("debug_overlay");
-  if(debug&&debug->enabled){static std::vector<std::string> left,right;static double next=0,lastFrame=0;static int frames=0;static float worst=0,total=0;const double now=ImGui::GetTime();if(lastFrame>0){const float ms=(float)((now-lastFrame)*1000);total+=ms;worst=std::max(worst,ms);++frames;}lastFrame=now;
+  static std::array<float,240> samples{};static size_t sampleCount=0,sampleNext=0;
+  static double next=0,lastFrame=0;
+  if(!debug||!debug->enabled){lastFrame=next=0;sampleCount=sampleNext=0;}
+  if(debug&&debug->enabled){static std::vector<std::string> left,right;static int frames=0;static float worst=0,total=0;const double now=ImGui::GetTime();if(lastFrame>0&&now>lastFrame){
+    const float ms=(float)((now-lastFrame)*1000);
+    samples[sampleNext++%samples.size()]=ms;sampleCount=std::min(samples.size(),sampleCount+1);
+    total+=ms;worst=std::max(worst,ms);++frames;}lastFrame=now;
    if(now>=next){next=now+1.0/std::clamp(num(*debug,"update_rate",10),1.f,20.f);left.clear();right.clear();char line[200]{};auto add=[&](std::vector<std::string>& column,const char* format,...){va_list arguments;va_start(arguments,format);vsnprintf(line,sizeof(line),format,arguments);va_end(arguments);column.push_back(line);};
     // Groups are separated by an empty line (not drawn): header, performance, then the left-hand groups (position, world,
     // player, network); on the right, display then target.
     std::vector<std::string> group;auto flush=[&](std::vector<std::string>& column){if(group.empty())return;if(!column.empty())column.push_back("");for(auto& text:group)column.push_back(text);group.clear();};
     int enabledCount=0;for(auto& item:modules)if(item.enabled)++enabledCount;add(left,"Nickel %s",nickel::pub::kRunningNickel);add(left,"%s",game::currentBuild>=0?game::CurrentProfile().name:"Minecraft");add(left,"Modules: %d / %d enabled",enabledCount,(int)modules.size());
-    if(Flag(*debug,"performance",true)&&frames>0){add(group,"FPS: %.0f (avg %.2f ms, max %.2f ms)",frames*1000/std::max(total,.001f),total/frames,worst);add(group,"Renderer: %s",backendName?backendName:"Unknown");flush(left);}frames=0;worst=0;total=0;
+    if(Flag(*debug,"performance",true)&&frames>0){add(group,"FPS: %.0f (avg %.2f ms, max %.2f ms)",frames*1000/std::max(total,.001f),total/frames,worst);if(sampleCount>=20){
+      auto ordered=samples;std::sort(ordered.begin(),ordered.begin()+sampleCount);
+      add(group,"p95 %.2f ms   p99 %.2f ms",ordered[(sampleCount*95-1)/100],ordered[(sampleCount*99-1)/100]);
+     }
+     add(group,"Renderer: %s",backendName?backendName:"Unknown");flush(left);}frames=0;worst=0;total=0;
     std::vector<std::string> info;auto close=[&]{if(group.empty())return;if(!info.empty())info.push_back("");for(auto& text:group)info.push_back(text);group.clear();};
     game::Player me{};float yaw=0;const bool live=game::ReadPlayer(&me);game::DebugInfo extra{};const bool known=live&&game::ReadDebug(&extra,Flag(*debug,"target",true));
     auto yes=[](bool on){return on?"yes":"no";};
@@ -1795,9 +1987,9 @@ void DrawHud(ImTextureID logo){
       // Health Mode as in Target HUD: servers do not send other players' health, so Auto / Predicted use the prediction
       // (attack and ActorEvent hooks; Target HUD installs them too).
       static bool predicting=false;if(!predicting){predicting=true;game::InstallPrediction();game::InstallEvents(WriteLog);}game::PredictCleanup(true);int mode=0;if(auto st=Find(*damage,"health_mode")){const auto at=std::find(st->options.begin(),st->options.end(),st->text);mode=at==st->options.end()?0:(int)(at-st->options.begin());}
-      for(int i=0;i<count;++i)vitals[i].health=game::PredictedHealth(vitals[i].id,vitals[i].health,vitals[i].maximum,mode);
+      bool estimated[128]{};for(int i=0;i<count;++i)vitals[i].health=game::PredictedHealth(vitals[i].id,vitals[i].health,vitals[i].maximum,mode,&estimated[i]);
       for(int i=0;i<count;++i){const auto& vital=vitals[i];if(playersOnly&&!vital.player)continue;seen[vital.id]=vital.health;auto found=before.find(vital.id);if(found==before.end())continue;const float delta=vital.health-found->second;
-       if(std::fabs(delta)>=.05f&&(delta<0||healing)&&numbers.size()<128){Number number{};number.x=vital.x+(rand()/(float)RAND_MAX*.7f-.35f);number.z=vital.z+(rand()/(float)RAND_MAX*.7f-.35f);number.y=vital.top+.25f;const float value=std::round(std::fabs(delta)*10)/10;snprintf(number.text,sizeof(number.text),value!=std::floor(value)?"%.1f":"%.0f",value);number.born=now;number.heal=delta>0;numbers.push_back(number);}}
+       if(std::fabs(delta)>=.05f&&(delta<0||healing)&&numbers.size()<128){Number number{};number.x=vital.x+(rand()/(float)RAND_MAX*.7f-.35f);number.z=vital.z+(rand()/(float)RAND_MAX*.7f-.35f);number.y=vital.top+.25f;const float value=std::round(std::fabs(delta)*10)/10;snprintf(number.text,sizeof(number.text),value!=std::floor(value)?"%s%.1f":"%s%.0f",estimated[i]?"~":"",value);number.born=now;number.heal=delta>0;numbers.push_back(number);}}
       before.swap(seen);}
      numbers.erase(std::remove_if(numbers.begin(),numbers.end(),[&](const Number& number){return now-number.born>keep;}),numbers.end());const float scale=num(*damage,"scale",1);
      for(auto& number:numbers){const float t=std::clamp((float)((now-number.born)/keep),0.f,1.f),rise=(1-(1-t)*(1-t)*(1-t))*.8f;const Clip c=clip(number.x,number.y+rise,number.z);if(c.w<=.001f)continue;const ImVec2 at=toScreen(c);
@@ -2024,6 +2216,15 @@ void DrawHud(ImTextureID logo){
    const float nameWidth=hudWidth(regular,font,name.c_str());rows.push_back({&item,name,extra,nameWidth,nameWidth+(extra.empty()?0:hudWidth(regular,font,extra.c_str()))});}
   if(rows.empty()&&hudEditing){const float width=hudWidth(regular,font,"Module List");rows.push_back({nullptr,"Module List","",width,width});}
   std::stable_sort(rows.begin(),rows.end(),[](const Row& a,const Row& b){return a.width>b.width;});
+  // Reserve the last row for the overflow count, including at high display scales.
+  const float room=io.DisplaySize.y-place.y-20*s-(watermark?(mark+4)*s:0);
+  const size_t capacity=(size_t)std::max(1.f,std::floor(room/std::max(row,1.f)));
+  if(rows.size()>capacity){
+   const auto overflow="+"+std::to_string(rows.size()-capacity+1);
+   const float width=hudWidth(regular,font,overflow.c_str());
+   for(size_t i=capacity-1;i<rows.size();++i)if(rows[i].item)state.erase(rows[i].item);
+   rows.resize(capacity-1);rows.push_back({nullptr,overflow,"",width,width});
+  }
   const float edge=left?place.x+10*s:place.x-10*s,textEdge=edge+(pad+gap)*dir;float top=place.y+10*s,widest=watermark?305*s:40*s;for(auto& r:rows)widest=std::max(widest,r.width+18*s1);
   const float W=widest+10*s,H=20*s+(watermark?(mark+4)*s:0)+rows.size()*row;float base=place.y+H-10*s;
   if(watermark){
@@ -2104,27 +2305,31 @@ std::vector<std::string> ConfigNamesScan(){std::vector<std::string> found;WIN32_
 std::vector<std::string> ConfigNames(){configNamesCache=ConfigNamesScan();configNamesAt=ImGui::GetTime();return configNamesCache;}
 const std::vector<std::string>& ConfigNamesCached(){if(ImGui::GetTime()-configNamesAt>1)ConfigNames();return configNamesCache;}
 std::wstring ConfigFile(const std::string& name){return ConfigFolder()+L"\\"+Wide(name)+L".ini";}
-void SetCurrentConfig(const std::string& name){currentConfig=name;WritePrivateProfileStringW(L"menu",L"current-config",Wide(name).c_str(),configPath.c_str());}
+void SetCurrentConfig(const std::string& name){currentConfig=name;WriteSetting(L"menu",L"current-config",Wide(name).c_str(),configPath.c_str());}
 // ---- Configs screen ----
 // Layout, search + "New config", list and empty states, rows (56 u + 6 u, badges, Load, keybind), per-config keybind,
 // relative times, details panel and MODULES block. U = 242/210 of our layout units.
 std::string configStatus;double configStatusAt=-10,deleteArmed=-1;bool renaming=false;char renameText[65]{},configSearch[65]{},globalSearch[65]{};
 std::string configSelected;int configSection=0,globalTag=0;std::vector<std::string> configListed;
-void Say(const std::string& text){configStatus=text;configStatusAt=ImGui::GetTime();}
+void Say(const std::string& text){configStatus=text;configStatusAt=ImGui::GetCurrentContext()?ImGui::GetTime():0;}
 // Import / Export results: the menu closes while the Windows dialog has the focus, so they also show as a notice.
 void SayAndNotify(const std::string& text){Say(text);if(notices.size()<16)notices.push_back({8,"Configs",text});}
 std::wstring ConfigKeyFile(){return ConfigFolder()+L"\\keys.dat";}
 void LoadConfigKeys(const std::vector<std::string>& names){configKeys.clear();configKeyNames.clear();for(auto& name:names){const int code=GetPrivateProfileIntW(L"keys",Wide(name).c_str(),0,ConfigKeyFile().c_str());wchar_t text[65]{};GetPrivateProfileStringW(L"names",Wide(name).c_str(),L"",text,65,ConfigKeyFile().c_str());if(code>0&&text[0]){configKeys[name]=code;configKeyNames[name]=Utf8(text);}}}
 void SetConfigKey(const std::string& name,int code,const std::string& keyName){if(code>0){configKeys[name]=code;configKeyNames[name]=keyName;}else{configKeys.erase(name);configKeyNames.erase(name);}
- WritePrivateProfileStringW(L"keys",Wide(name).c_str(),code>0?std::to_wstring(code).c_str():nullptr,ConfigKeyFile().c_str());WritePrivateProfileStringW(L"names",Wide(name).c_str(),code>0?Wide(keyName).c_str():nullptr,ConfigKeyFile().c_str());}
+ WriteSetting(L"keys",Wide(name).c_str(),code>0?std::to_wstring(code).c_str():nullptr,ConfigKeyFile().c_str());WriteSetting(L"names",Wide(name).c_str(),code>0?Wide(keyName).c_str():nullptr,ConfigKeyFile().c_str());}
 // The player's own [menu] and [fonts] stay when the config has none (PUBLIC configs: the site strips them, so every
 // menu key and Settings toggle would fall back to its default), and always with keepPlayerMenu (the PUBLIC page).
-void LoadConfig(const std::string& name,bool keepPlayerMenu){FlushSaves();
+bool LoadConfig(const std::string& name,bool keepPlayerMenu){
+ if(!FlushSaves()||(settingsDirty&&interfaceOptions[3].value&&!currentConfig.empty()&&
+   (GetFileAttributesW(ConfigFile(currentConfig).c_str())==INVALID_FILE_ATTRIBUTES||!CopyIni(configPath,ConfigFile(currentConfig),false)))){
+  SayAndNotify("Save pending. Current config kept.");return false;}
+ auto failed=[](){SayAndNotify("Could not load config. Current config kept.");return false;};
  std::vector<const wchar_t*> keep;for(const wchar_t* section:{L"menu",L"fonts"})if(keepPlayerMenu||::nickel::pub::ReadIniSection(ConfigFile(name),section).empty())keep.push_back(section);
- const std::wstring loading=configPath+L".load";   // the config as UTF-16LE, so the preferences keep their BOM (IniText)
- if(!CopyIni(ConfigFile(name),loading,true))return;const bool copied=::nickel::pub::CopyConfigKeepingSections(loading,configPath,keep);DeleteFileW(loading.c_str());if(!copied)return;ReadPreferences();LoadMenuSettings();
+ const std::wstring loading=configPath+L".load."+std::to_wstring(GetCurrentProcessId());   // the config as UTF-16LE, so the preferences keep their BOM (IniText)
+ if(!CopyIni(ConfigFile(name),loading,true))return failed();const bool copied=::nickel::pub::CopyConfigKeepingSections(loading,configPath,keep);DeleteFileW(loading.c_str());if(!copied)return failed();ReadPreferences();LoadMenuSettings();
  for(auto& place:hudPlaces){place.second.loaded=false;place.second.pending=false;}hudDragging.clear();++hudIniVersion;   // HUD positions of the loaded config
-selected=-1;listening=-1;SetCurrentConfig(name);settingsDirty=false;configEdited=false;Say("Loaded config '"+name+"'");if(notices.size()<16)notices.push_back({7,"Configs","Loaded config '"+name+"'"});}
+selected=-1;listening=-1;settingsDirty=false;configEdited=false;SetCurrentConfig(name);Say("Loaded config '"+name+"'");if(notices.size()<16)notices.push_back({7,"Configs","Loaded config '"+name+"'"});return true;}
 // per-config keybind, captured inside its row
 void BindConfigKey(const std::string& name,unsigned vk,long long lparam){
  if(vk==VK_ESCAPE)return;if(vk==VK_BACK||vk==VK_DELETE){SetConfigKey(name,0,"");Say("Cleared the key for '"+name+"'.");return;}
@@ -2185,8 +2390,8 @@ void DrawConfigs(ImVec2 origin,float s,float opacity){
     if(CopyFileW(ConfigFile(name).c_str(),path.c_str(),FALSE))SayAndNotify("Exported "+name+".");else SayAndNotify("The config could not be exported.");});}
   if(UiButton(d,"new-config","New config",P(right-76*U,top),76*U,32*U,1,true,opacity,s)){
    std::string name;for(int n=1;n<1000;++n){name="Config "+std::to_string(n);if(std::find(names.begin(),names.end(),name)==names.end())break;}
-   FlushSaves();WritePrivateProfileStringW(nullptr,nullptr,nullptr,configPath.c_str());if(GetFileAttributesW(configPath.c_str())==INVALID_FILE_ATTRIBUTES)WritePrivateProfileStringW(L"menu",L"created",L"1",configPath.c_str());
-   if(GetFileAttributesW(ConfigFile(name).c_str())==INVALID_FILE_ATTRIBUTES&&CopyIni(configPath,ConfigFile(name),false)){Say("Saved "+name+" to your configs.");names=ConfigNames();SetCurrentConfig(name);configEdited=false;configSelected=name;}}
+   if(GetFileAttributesW(configPath.c_str())==INVALID_FILE_ATTRIBUTES)WriteSetting(L"menu",L"created",L"1",configPath.c_str());
+   if(FlushSaves()&&GetFileAttributesW(ConfigFile(name).c_str())==INVALID_FILE_ATTRIBUTES&&CopyIni(configPath,ConfigFile(name),false)){Say("Saved "+name+" to your configs.");names=ConfigNames();SetCurrentConfig(name);settingsDirty=configEdited=false;configSelected=name;}else SayAndNotify("Could not save config.");}
   std::string query=configSearch;std::transform(query.begin(),query.end(),query.begin(),[](unsigned char c){return (char)std::tolower(c);});configListed.clear();
   for(auto& name:names){std::string low=name;std::transform(low.begin(),low.end(),low.begin(),[](unsigned char c){return (char)std::tolower(c);});if(query.empty()||low.find(query)!=std::string::npos)configListed.push_back(name);}
   if(names.empty())message("No configs yet. New saves your current setup.",listTop);else if(configListed.empty())message("No configs match \""+std::string(configSearch)+"\".",listTop);
@@ -2262,20 +2467,20 @@ void DrawConfigPanel(ImVec2 origin,float s,float opacity){
    d->AddRectFilled(P(barLeft,at+5*U),P(barRight,at+9*U),Rgba(255,255,255,.1f*a),0);if(fill>.001f)d->AddRectFilled(P(barLeft,at+5*U),P(barLeft+(barRight-barLeft)*fill,at+9*U),AccDeep(a),0);}}
  const float half=(width-6*U)/2;
  {const float at=take(32,6);if(UiButton(d,"details-load",current?"Active":"Load",P(x0,at),half,32*U,1,!current,a,s))LoadConfig(name);
-  if(UiButton(d,"details-save","Save here",P(x0+half+6*U,at),half,32*U,0,true,a,s)){FlushSaves();WritePrivateProfileStringW(nullptr,nullptr,nullptr,configPath.c_str());if(CopyIni(configPath,file,false)){SetCurrentConfig(name);configEdited=false;settingsDirty=false;Say("Saved "+name+" to your configs.");}}}
+  if(UiButton(d,"details-save","Save here",P(x0+half+6*U,at),half,32*U,0,true,a,s)){if(FlushSaves()&&CopyIni(configPath,file,false)){SetCurrentConfig(name);configEdited=false;settingsDirty=false;Say("Saved "+name+" to your configs.");}else SayAndNotify("Could not save config.");}}
  {const float at=take(32,6);if(UiButton(d,"details-rename","Rename",P(x0,at),half,32*U,0,true,a,s)){renaming=!renaming;strncpy_s(renameText,name.c_str(),sizeof(renameText)-1);}
   if(UiButton(d,"details-duplicate","Duplicate",P(x0+half+6*U,at),half,32*U,0,true,a,s)){auto names=ConfigNames();std::string copy;for(int n=2;n<1000;++n){copy=name+" "+std::to_string(n);if(std::find(names.begin(),names.end(),copy)==names.end())break;}if(CopyFileW(file.c_str(),ConfigFile(copy).c_str(),TRUE))Say("Duplicated as "+copy+".");}}
  {const float at=take(32,10);const bool armed=deleteArmed>=0&&ImGui::GetTime()-deleteArmed<3;
-  if(UiButton(d,"details-delete",armed?"Click again to delete":"Delete",P(x0,at),width,32*U,3,true,a,s)){if(!armed)deleteArmed=ImGui::GetTime();else{DeleteFileW(file.c_str());SetConfigKey(name,0,"");if(current)SetCurrentConfig("");configSelected.clear();deleteArmed=-1;}}}
+  if(UiButton(d,"details-delete",armed?"Click again to delete":"Delete",P(x0,at),width,32*U,3,true,a,s)){if(!armed)deleteArmed=ImGui::GetTime();else{if(FlushSaves()&&DeleteFileW(file.c_str())){SetConfigKey(name,0,"");if(current)SetCurrentConfig("");configSelected.clear();}else SayAndNotify("Could not delete config.");deleteArmed=-1;}}}
  {const float at=take(32,10);DrawPublishButton(d,false,name,P(x0,at),width,32*U,s,a);}   // PUBLIC: publish this config (final), or publish an update of it
  EndWindow();ImGui::PopStyleVar(2);
 }
 // Settings screen: INTERFACE, KEYBINDS, ABOUT, ITEM PROFILES and SCHEMATICS sections, built from shared section
 // headers, rows, key pills, steppers and buttons. U = 242/210 of our layout units.
-void SaveMenuProfiles(){std::string joined;for(auto& profile:itemProfiles){if(!joined.empty())joined+="|";joined+=profile.name+(profile.weapon?"*":"");}WritePrivateProfileStringW(L"menu",L"item-profiles",Wide(joined+"|").c_str(),configPath.c_str());
+void SaveMenuProfiles(){std::string joined;for(auto& profile:itemProfiles){if(!joined.empty())joined+="|";joined+=profile.name+(profile.weapon?"*":"");}WriteSetting(L"menu",L"item-profiles",Wide(joined+"|").c_str(),configPath.c_str());
  // profile details: "Custom|speed|items|blocks" (comma-separated lists)
  for(size_t i=0;i<itemProfiles.size()+4;++i){const std::wstring key=L"item-profile-"+std::to_wstring(i);if(i<itemProfiles.size()){auto& p=itemProfiles[i];char speed[32];snprintf(speed,sizeof(speed),"%g",p.speed);
-  WritePrivateProfileStringW(L"menu",key.c_str(),Wide(std::string(p.customSpeed?"1":"0")+"|"+speed+"|"+JoinList(p.items)+"|"+JoinList(p.blocks)).c_str(),configPath.c_str());}else WritePrivateProfileStringW(L"menu",key.c_str(),nullptr,configPath.c_str());}
+  WriteSetting(L"menu",key.c_str(),Wide(std::string(p.customSpeed?"1":"0")+"|"+speed+"|"+JoinList(p.items)+"|"+JoinList(p.blocks)).c_str(),configPath.c_str());}else WriteSetting(L"menu",key.c_str(),nullptr,configPath.c_str());}
  settingsDirty=true;if(!currentConfig.empty())configEdited=true;}
 void OpenProfile(int i){auto& p=itemProfiles[i];profileOpen=i;profileOpenedAt=ImGui::GetTime();profileDirty=false;Module m;m.id="@profile";m.name=p.name;m.description=ProfileDetail(p);m.category="Settings";
  auto add=[&](const char* id,const char* name,const char* description,const char* kind,double minimum,double maximum,double step,double number,const std::string& text,int dependsOn){Setting st;st.id=id;st.name=name;st.description=description;st.kind=kind;st.minimum=minimum;st.maximum=maximum;st.step=step;st.number=number;st.text=text;st.dependsOn=dependsOn;st.dependsValue=1;m.settings.push_back(st);};
@@ -2300,6 +2505,7 @@ void SyncProfile(){if(!profileDirty||profileOpen<0||profileOpen>=(int)itemProfil
 void LoadMenuSettings(){
  for(auto* option:MenuToggles())option->value=GetPrivateProfileIntW(L"menu",Wide(option->key).c_str(),option->initial?1:0,configPath.c_str())!=0;
  for(auto& key:menuKeys){wchar_t name[65]{};GetPrivateProfileStringW(L"menu",Wide(key.key).c_str(),Wide(key.initialName).c_str(),name,65,configPath.c_str());key.code=GetPrivateProfileIntW(L"menu",Wide(std::string(key.key)+"-code").c_str(),key.initialCode,configPath.c_str());if(name[0]&&key.code>0)key.name=Utf8(name);else{key.name.clear();key.code=0;}}
+ PublishMenuKey();
  {wchar_t text[32]{};GetPrivateProfileStringW(L"menu",L"schematic-place-range",L"4.5",text,32,configPath.c_str());schematicRange=std::clamp((float)wcstod(text,nullptr),1.f,6.f);}
  schematicDelay=std::clamp((int)GetPrivateProfileIntW(L"menu",L"schematic-place-delay",75,configPath.c_str()),0,500);schematicPerTick=std::clamp((int)GetPrivateProfileIntW(L"menu",L"schematic-placements-per-tick",1,configPath.c_str()),1,8);
  {wchar_t text[2048]{};GetPrivateProfileStringW(L"menu",L"item-profiles",L"sword*|",text,2048,configPath.c_str());itemProfiles.clear();std::string all=Utf8(text),name;
@@ -2335,7 +2541,7 @@ void DrawMenuSettings(ImVec2 origin,float s,float opacity){
   Label(d,semibold,15*s,at(x0+(width-TextWidth(semibold,15,label))/2,26*U-10.5f),label,style==3?Rgba(246,160,171,fade):style==1?Rgba(255,255,255,fade):Rgba(230,230,235,fade));
   return Hit(("##"+id).c_str(),lo,ImVec2(width*s,28*U*s))&&enabled;};
  auto toggle=[&](MenuOption& option){const float a=row(option.key,option.title,option.description);Toggle(d,at(areaW-12*U-34,26*U-9),s,Animate(std::string("menu")+option.key,option.value?1.f:0.f,io.DeltaTime),a);
-  if(Hit(option.key,at(areaW-12*U-34,26*U-9),ImVec2(34*s,18*s))){if(&option==&PublicOption())SetPublicCommunity(!option.value);else{option.value=!option.value;WritePrivateProfileStringW(L"menu",Wide(option.key).c_str(),option.value?L"1":L"0",configPath.c_str());}}};
+  if(Hit(option.key,at(areaW-12*U-34,26*U-9),ImVec2(34*s,18*s))){if(&option==&PublicOption())SetPublicCommunity(!option.value);else{option.value=!option.value;WriteSetting(L"menu",Wide(option.key).c_str(),option.value?L"1":L"0",configPath.c_str());}}};
  // stepper: 150 u block, 28 u "-" and "+" buttons, 16.392 u value in the middle; returns -1, 0 or +1
  auto stepper=[&](const std::string& id,const char* value,bool canLower,bool canRaise,float a){const float right=areaW-12*U;
   Label(d,regular,12*U*s,at(right-75*U-TextWidth(regular,12*U,value)/2,26*U-.7f*12*U),value,Rgba(214,210,226,a));
@@ -2378,11 +2584,11 @@ const bool waiting=listening==-100-i;const char* value=waiting?"Press a key...":
  // ---- SCHEMATICS ----
  header("SCHEMATICS","\xee\x80\xa2");for(int i=0;i<4;++i)toggle(schematicOptions[i]);
  {char text[32];snprintf(text,sizeof(text),"%.1f blocks",schematicRange);const float a=row("schematic-place-range","Place range","How far away auto place reaches.");
-  if(int step=stepper("schematic-place-range",text,schematicRange>1,schematicRange<6,a)){schematicRange=std::clamp(schematicRange+step*.5f,1.f,6.f);WritePrivateProfileStringW(L"menu",L"schematic-place-range",std::to_wstring(schematicRange).c_str(),configPath.c_str());}}
+  if(int step=stepper("schematic-place-range",text,schematicRange>1,schematicRange<6,a)){schematicRange=std::clamp(schematicRange+step*.5f,1.f,6.f);WriteSetting(L"menu",L"schematic-place-range",std::to_wstring(schematicRange).c_str(),configPath.c_str());}}
  {char text[32];snprintf(text,sizeof(text),"%d ms",schematicDelay);const float a=row("schematic-place-delay","Place delay","Time between auto placed blocks.");
-  if(int step=stepper("schematic-place-delay",text,schematicDelay>0,schematicDelay<500,a)){schematicDelay=std::clamp(schematicDelay+step*25,0,500);WritePrivateProfileStringW(L"menu",L"schematic-place-delay",std::to_wstring(schematicDelay).c_str(),configPath.c_str());}}
+  if(int step=stepper("schematic-place-delay",text,schematicDelay>0,schematicDelay<500,a)){schematicDelay=std::clamp(schematicDelay+step*25,0,500);WriteSetting(L"menu",L"schematic-place-delay",std::to_wstring(schematicDelay).c_str(),configPath.c_str());}}
  {char text[32];snprintf(text,sizeof(text),"%d",schematicPerTick);const float a=row("schematic-placements-per-tick","Placements per tick","How many blocks auto place puts down at once.");
-  if(int step=stepper("schematic-placements-per-tick",text,schematicPerTick>1,schematicPerTick<8,a)){schematicPerTick=std::clamp(schematicPerTick+step,1,8);WritePrivateProfileStringW(L"menu",L"schematic-placements-per-tick",std::to_wstring(schematicPerTick).c_str(),configPath.c_str());}}
+  if(int step=stepper("schematic-placements-per-tick",text,schematicPerTick>1,schematicPerTick<8,a)){schematicPerTick=std::clamp(schematicPerTick+step,1,8);WriteSetting(L"menu",L"schematic-placements-per-tick",std::to_wstring(schematicPerTick).c_str(),configPath.c_str());}}
  toggle(schematicOptions[4]);
  // ---- ABOUT: red button, 92 u ("Reset all") or 150 u ("Click again to reset"), disabled when everything is default ----
  header("ABOUT","\xee\x80\xa1");
@@ -2391,10 +2597,10 @@ const bool waiting=listening==-100-i;const char* value=waiting?"Press a key...":
   for(auto* option:MenuToggles())changed|=option->value!=option->initial;changed|=PublicOption().value;for(auto& key:menuKeys)changed|=key.code!=key.initialCode;
   if(button("reset-all",armed?"Click again to reset":"Reset all",areaW-12*U,(armed?150:92)*U,3,changed||armed,a)){
    if(!armed)resetArmed=ImGui::GetTime();
-   else{for(const wchar_t* name:{L"schematic-place-range",L"schematic-place-delay",L"schematic-placements-per-tick",L"item-profiles"})WritePrivateProfileStringW(L"menu",name,nullptr,configPath.c_str());
-    for(size_t k=0;k<itemProfiles.size()+4;++k)WritePrivateProfileStringW(L"menu",(L"item-profile-"+std::to_wstring(k)).c_str(),nullptr,configPath.c_str());
-    for(auto* option:MenuToggles())WritePrivateProfileStringW(L"menu",Wide(option->key).c_str(),nullptr,configPath.c_str());
-    for(auto& key:menuKeys){WritePrivateProfileStringW(L"menu",Wide(key.key).c_str(),nullptr,configPath.c_str());WritePrivateProfileStringW(L"menu",Wide(std::string(key.key)+"-code").c_str(),nullptr,configPath.c_str());}
+   else{for(const wchar_t* name:{L"schematic-place-range",L"schematic-place-delay",L"schematic-placements-per-tick",L"item-profiles"})WriteSetting(L"menu",name,nullptr,configPath.c_str());
+    for(size_t k=0;k<itemProfiles.size()+4;++k)WriteSetting(L"menu",(L"item-profile-"+std::to_wstring(k)).c_str(),nullptr,configPath.c_str());
+    for(auto* option:MenuToggles())WriteSetting(L"menu",Wide(option->key).c_str(),nullptr,configPath.c_str());
+    for(auto& key:menuKeys){WriteSetting(L"menu",Wide(key.key).c_str(),nullptr,configPath.c_str());WriteSetting(L"menu",Wide(std::string(key.key)+"-code").c_str(),nullptr,configPath.c_str());}
     LoadMenuSettings();SetPublicCommunity(false);profileOpen=-1;resetArmed=-1;}}}
  ImGui::SetCursorPosY(y*s);ImGui::Dummy(ImVec2(1,1));FadeEdges(s,opacity);ImGui::EndChild();
 }
@@ -2465,7 +2671,7 @@ std::atomic<bool> vsyncDisabled{false};std::atomic<bool> streamHide{false};ImTex
 // (a HUD element being resized asks for a new size every frame). Returns true when the font texture must be recreated.
 // The language changed: every font is loaded again with the glyphs of the new language (same sizes as before).
 void SetMenuLanguage(int index){if(index==lang::Current()||!menuModule)return;lang::Set(menuModule,index);const std::string code=lang::Info().code;
- WritePrivateProfileStringW(L"menu",L"language",std::wstring(code.begin(),code.end()).c_str(),configPath.c_str());languageReload=true;}
+ WriteSetting(L"menu",L"language",std::wstring(code.begin(),code.end()).c_str(),configPath.c_str());languageReload=true;}
 bool FontsRebuild(){
  // a language picked in the launcher while the game runs is taken within two seconds
  {static double checked=0;const double now=ImGui::GetTime();if(now-checked>2&&menuModule&&!configPath.empty()){checked=now;wchar_t code[16]{};GetPrivateProfileStringW(L"menu",L"language",L"",code,16,configPath.c_str());
@@ -2475,7 +2681,26 @@ bool FontsRebuild(){
  if(fontPending.empty()||ImGui::GetTime()-fontRequestedAt<.15)return false;size_t total=0;for(auto& [base,family]:fontFamilies)total+=family.sizes.size();
  bool added=false;for(auto& [base,key]:fontPending){if(total>=160)break;auto& family=fontFamilies[base];if(family.sizes.count(key)||!family.data)continue;if(AddSizedFont(family,key)){++total;added=true;}}
  fontPending.clear();if(!added)return false;ImGui::GetIO().Fonts->Build();SaveFontSizes();return true;}
+// Follow launcher-side changes even when the menu is closed. Never undo unsaved local edits.
+void RefreshMenuKey(){
+ static ULONGLONG next=0;
+ static FILETIME last{};
+ const auto now=GetTickCount64();
+ if(now<next||configPath.empty()||listening==-101||!pendingSaves.empty())return;
+ next=now+500;
+ WIN32_FILE_ATTRIBUTE_DATA file{};
+ if(!GetFileAttributesExW(configPath.c_str(),GetFileExInfoStandard,&file)||
+    CompareFileTime(&last,&file.ftLastWriteTime)==0)return;
+ const auto code=GetPrivateProfileIntW(L"menu",L"menu-key-code",0,configPath.c_str());
+ if(!code||code>=255){last=file.ftLastWriteTime;return;}
+ wchar_t name[65]{};
+ if(!GetPrivateProfileStringW(L"menu",L"menu-key",L"",name,65,configPath.c_str()))return;
+ last=file.ftLastWriteTime;
+ auto& key=menuKeys[1];
+ key.name=Utf8(name);key.code=(int)code;PublishMenuKey();
+}
 void DrawMenu(float opacity,ImTextureID logo){
+ RefreshMenuKey();
  windowFonts.clear();   // a new frame starts with no pushed window font
  if(typingValue&&ImGui::GetFrameCount()-typingSeen>1){typing.clear();typingValue=false;}   // the panel with the typed value closed: Escape and the menu key act again
  PublicTick();   // PUBLIC answers (installs, revocations, updates) are handled even while the menu is closed
@@ -2483,8 +2708,20 @@ void DrawMenu(float opacity,ImTextureID logo){
  if(opacity>0&&interfaceOptions[0].value&&RequestBlur){auto* under=ImGui::GetBackgroundDrawList();if(auto blurred=RequestBlur(under))under->AddImage(blurred,ImVec2(0,0),ImGui::GetIO().DisplaySize,ImVec2(0,0),ImVec2(1,1),Rgba(255,255,255,opacity));}
  // "Auto save config": every change is copied into the most recently loaded or created config
  // pending setting writes go to disk 0.3 s after the last change; the auto-saved config copy waits 0.6 s
- {const double quiet=ImGui::GetTime()-settingsChangedAt;if(!pendingSaves.empty()&&quiet>.3)FlushSaves();
- if(settingsDirty&&quiet>.6&&interfaceOptions[3].value&&!currentConfig.empty()){settingsDirty=false;configEdited=false;FlushSaves();WritePrivateProfileStringW(nullptr,nullptr,nullptr,configPath.c_str());if(GetFileAttributesW(ConfigFile(currentConfig).c_str())!=INVALID_FILE_ATTRIBUTES)CopyIni(configPath,ConfigFile(currentConfig),false);}}
+ {const double quiet=ImGui::GetTime()-settingsChangedAt;
+  const auto now=GetTickCount64();
+  if(!pendingSaves.empty()&&quiet>.3&&now>=nextSaveRetry)FlushSaves();
+  static ULONGLONG retryConfig=0;
+  if(settingsDirty&&quiet>.6&&interfaceOptions[3].value&&!currentConfig.empty()&&pendingSaves.empty()&&now>=retryConfig){
+   const auto target=ConfigFile(currentConfig);
+   if(GetFileAttributesW(target.c_str())!=INVALID_FILE_ATTRIBUTES&&CopyIni(configPath,target,false)){
+    settingsDirty=configEdited=autoSaveWarning=false;retryConfig=0;
+   }else{
+    if(!autoSaveWarning)SayAndNotify("Could not save config.");
+    retryConfig=now+3000;autoSaveWarning=true;
+   }
+  }
+ }
  DrawHud(logo);
  if(waypointsOpen){DrawWaypointManager(opacity);return;}
  if(packsOpen){DrawPackManager(opacity);return;}
@@ -2493,6 +2730,10 @@ void DrawMenu(float opacity,ImTextureID logo){
  // Scale, size and place for this window (menu_fit.hpp): the menu, and its side panel shrink
  // together in a small window (text never below 0.7), and are drawn as before from 1920 x 1080 up. The player's own
  // size, scale and place (menuWantW, menuWantH, menuScale, menuX, menuY) are kept; menuW and menuH are this frame's.
+ // Only the standalone renderer probe can advance this read-only panel sweep.
+ static const bool sweep=OwnProbe()&&GetEnvironmentVariableW(L"NICKEL_PROBE_PANELS",nullptr,0)>0;
+ static size_t inspected=0;
+ if(sweep&&inspected<modules.size()){tab=category=0;selected=(int)inspected;}
  const bool panel=(tab<6&&selected>=0)||tab==7||tab==8||tab==9||PublicTab(tab)||(tab==6&&profileOpen>=0);
  const nickel::menu::MenuFit fitted=nickel::menu::FitMenu({io.DisplaySize.x,io.DisplaySize.y,menuWantW,menuWantH,menuScale,menuX,menuY,panel,dragMode!=0});
  const float s=fitted.s,base=fitted.base;if(s<=0)return;menuW=fitted.w;menuH=fitted.h;
@@ -2511,7 +2752,7 @@ void DrawMenu(float opacity,ImTextureID logo){
   if(inside){if(close(mouse.x,origin.x))edge|=1;if(close(mouse.x,corner.x))edge|=2;if(close(mouse.y,origin.y))edge|=4;if(close(mouse.y,corner.y))edge|=8;}
   const bool header=inside&&!edge&&mouse.y<origin.y+64*s&&mouse.x>origin.x+244*s&&mouse.x<corner.x-(tab==5?425:tab<6?270:tab==7||tab==8||PublicTab(tab)?296:140)*s;const int mode=dragMode?dragMode:edge;
   if(mode&&mode!=16)ImGui::SetMouseCursor(((mode&3)&&(mode&12))?((((mode&1)&&(mode&4))||((mode&2)&&(mode&8)))?ImGuiMouseCursor_ResizeNWSE:ImGuiMouseCursor_ResizeNESW):(mode&3)?ImGuiMouseCursor_ResizeEW:ImGuiMouseCursor_ResizeNS);
-  auto keep=[&]{auto write=[&](const wchar_t* key,float value){WritePrivateProfileStringW(L"menu",key,std::to_wstring(value).c_str(),configPath.c_str());};write(L"width",menuWantW);write(L"height",menuWantH);write(L"scale",menuScale);write(L"x",menuX);write(L"y",menuY);};
+  auto keep=[&]{auto write=[&](const wchar_t* key,float value){WriteSetting(L"menu",key,std::to_wstring(value).c_str(),configPath.c_str());};write(L"width",menuWantW);write(L"height",menuWantH);write(L"scale",menuScale);write(L"x",menuX);write(L"y",menuY);};
   if(header&&ImGui::IsMouseDoubleClicked(0)){menuWantW=1012;menuWantH=578;menuScale=1;menuX=menuY=-1;dragMode=0;keep();}
   else if(!dragMode&&io.MouseClicked[0]&&(edge||header)){dragMode=edge?edge:16;dragStart=mouse;dragW=menuW;dragH=menuH;dragScale=s/base;dragX=origin.x;dragY=origin.y;menuX=origin.x;menuY=origin.y;}
   if(dragMode){
@@ -2582,11 +2823,20 @@ const bool modulesTab=tab<6;const float panelTop=64.f;const std::string crumb=st
  if(tab<6){
   // search field spans x 748..990, magnifier on the left, text from x = 785
   ImGui::SetCursorScreenPos(P(menuW-264,20));ImGui::SetNextItemWidth(242*s);ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding,0);ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,ImVec2(37*s,8.75f*s));ImGui::PushStyleColor(ImGuiCol_FrameBg,ImVec4(15/255.f,15/255.f,20/255.f,.96f));ImGui::PushStyleColor(ImGuiCol_FrameBgHovered,ImVec4(20/255.f,20/255.f,27/255.f,.97f));ImGui::PushStyleColor(ImGuiCol_FrameBgActive,ImVec4(20/255.f,20/255.f,27/255.f,.98f));
-  ImGui::InputTextWithHint("##Search",lang::Visual(lang::Tr("Search modules")),search,sizeof(search));ImGui::PopStyleColor(3);ImGui::PopStyleVar(2);
+  ImGui::InputTextWithHint("##Search",lang::Visual(lang::Tr("Modules and settings")),search,sizeof(search));ImGui::PopStyleColor(3);ImGui::PopStyleVar(2);
   if(!DrawGlyph(d,nicons::k_search,P(menuW-251,34),15*s,Rgba(130,130,142,opacity))){d->AddCircle(P(menuW-245.5f,39.5f),5*s,Rgba(130,130,142,opacity),0,1.5f*s);d->AddLine(P(menuW-241.8f,43.2f),P(menuW-238,47),Rgba(130,130,142,opacity),1.5f*s);}
-  std::vector<int> list;std::string query=search;std::transform(query.begin(),query.end(),query.begin(),[](unsigned char c){return (char)std::tolower(c);});
-  // search: case-insensitive substring match on the module NAME only
-  for(int i=0;i<(int)modules.size();++i){auto& m=modules[i];auto hay=m.name;std::transform(hay.begin(),hay.end(),hay.begin(),[](unsigned char c){return (char)std::tolower(c);});if(!m.category.empty()&&(query.empty()?m.category==names[category]:hay.find(query)!=std::string::npos))list.push_back(i);}
+  std::vector<int> list;
+  const auto query=SearchWords(search);
+  std::wistringstream split(query);
+  std::vector<std::wstring> words;
+  for(std::wstring word;split>>word;)words.push_back(word);
+  if(words.empty()){
+   for(int i=0;i<(int)modules.size();++i)if(modules[i].category==names[category])list.push_back(i);
+  }else{
+   const auto& index=SearchIndex();
+   for(int i=0;i<(int)modules.size();++i)if(!modules[i].category.empty()&&
+     std::all_of(words.begin(),words.end(),[&](const auto& w){return index[i].find(w)!=std::wstring::npos;}))list.push_back(i);
+  }
   // Card order follows the catalogue (tools/build_native_catalog.py) and also applies to search results.
   // Subtitle on the background: module count, with the enabled count in a highlight (white box, accent text).
   {int on=0;for(int i:list)if(modules[i].enabled)++on;const std::string count=std::string("  \xc2\xb7  ")+std::to_string(list.size())+" "+lang::Tr(list.size()==1?"module":"modules");
@@ -2632,7 +2882,13 @@ const bool modulesTab=tab<6;const float panelTop=64.f;const std::string crumb=st
  EndWindow();
  // `selected` and `tab` may have changed during this frame (category click or the open card), so read them again
  // here; reusing the earlier `panel` value could index modules[-1].
- if(tab<6&&selected>=0&&selected<(int)modules.size())DrawSettingsPanel(modules[selected],P(menuW+19,0),s,opacity);
+ if(tab<6&&selected>=0&&selected<(int)modules.size()){
+  DrawSettingsPanel(modules[selected],P(menuW+19,0),s,opacity);
+  if(sweep&&(size_t)selected==inspected){
+   std::printf("PANEL %s\n",modules[inspected].id.c_str());
+   if(++inspected==modules.size())SetEnvironmentVariableW(L"NICKEL_PROBE_PANELS_DONE",std::to_wstring(inspected).c_str());
+  }
+ }
  if(tab==7)DrawConfigPanel(P(menuW+19,0),s,opacity);
  if(tab==8)DrawScriptPanel(P(menuW+19,0),s,opacity);
  if(tab==9)DrawSchematicPanel(P(menuW+19,0),s,opacity);

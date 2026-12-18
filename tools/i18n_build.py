@@ -57,7 +57,7 @@ def table(code, entries):
         try:
             import arabic_reshaper
         except ImportError:
-            return None          # --check on a machine without the package: this table is not compared
+            return None
         shaper = arabic_reshaper.ArabicReshaper({"delete_harakat": True, "support_ligatures": True})
         entries = {k: shaper.reshape(v) for k, v in entries.items()}
     blob = bytearray()
@@ -83,9 +83,7 @@ def main():
         entries = {**entries, **extra.get(code, {})}
         blob = table(code, entries)
         if blob is None:
-            if check:
-                continue
-            raise SystemExit("Arabic needs: pip install arabic-reshaper")
+            raise SystemExit("Arabic table unavailable. Install arabic-reshaper==3.1.0 before running checks.")
         out = I18N / "out" / f"{code}.bin"
         if check:
             if not out.exists() or out.read_bytes() != blob:
@@ -93,6 +91,8 @@ def main():
             continue
         out.write_bytes(blob)
         print(f"{code}: {len(entries)} of {len(texts)} texts, {len(blob)} bytes")
+    if check and not stale:
+        print("Language tables verified: " + ", ".join(LANGS))
     if stale:
         print("out of date: " + ", ".join(stale) + " (run python tools/i18n_build.py)")
         sys.exit(1)

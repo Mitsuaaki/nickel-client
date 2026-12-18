@@ -1420,8 +1420,8 @@ void DrawPublicPanel(ImVec2 origin, float s, float opacity) {
                                     0,
                                     true);
             if (pressed == 1) {
-                LoadConfig(record.Name(), true);
-                page.Message("Loaded config " + record.Name() + ".");
+                if (LoadConfig(record.Name(), true)) page.Message("Loaded config " + record.Name() + ".");
+                else page.Message("Could not load config. Current config kept.");
             } else if (pressed == 2) {
                 page.OpenSource(card);
             }

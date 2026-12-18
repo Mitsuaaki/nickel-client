@@ -10,6 +10,56 @@ using Nickel.Desktop;
 var checks = new List<(string Name, Func<bool> Run)>();
 void Check(string name, Func<bool> run) => checks.Add((name, run));
 
+void PreferenceCheck(string name, Func<string, bool> run) => Check("preferences: " + name, () =>
+{
+ var folder = Directory.CreateTempSubdirectory("NickelPreferences-");
+ try { return run(Path.Combine(folder.FullName, "preferences.json")); }
+ finally { folder.Delete(true); }
+});
+PreferenceCheck("new installation, two saves and a backup", f =>
+{
+ var p = Preferences.Load(f);
+ p.Theme = 1; p.Save(); p.Theme = 4; p.Save();
+ return Preferences.Load(f).Theme == 4 && Preferences.Load(f + ".bak").Theme == 1;
+});
+PreferenceCheck("keep damaged original until an explicit save", f =>
+{
+ File.WriteAllText(f, "{\"UsageStatistics\":false");
+ var p = Preferences.Load(f);
+ if (!p.Recovery || p.UsageStatistics || p.DiscordPresence || p.AutomaticLoad ||
+     File.ReadAllText(f) != "{\"UsageStatistics\":false") return false;
+ p.Theme = 3; p.Save();
+ return !p.Recovery && Preferences.Load(f).Theme == 3 &&
+   File.ReadAllText(Directory.GetFiles(Path.GetDirectoryName(f)!, "*.damaged-*").Single()) == "{\"UsageStatistics\":false";
+});
+PreferenceCheck("recover useful settings without sharing", f =>
+{
+ var p = Preferences.Load(f); p.Theme = 4; p.AutomaticLoad = true; p.Save(); p.Theme = 3; p.Save();
+ File.WriteAllText(f, "null");
+ var recovered = Preferences.Load(f);
+ return recovered.Recovery && recovered.FromBackup && recovered.Theme == 4 &&
+  !recovered.UsageStatistics && !recovered.DiscordPresence && !recovered.AutomaticLoad;
+});
+PreferenceCheck("locked file never becomes a new install", f =>
+{
+ File.WriteAllText(f, "{}");
+ using var file = File.Open(f, FileMode.Open, FileAccess.Read, FileShare.None);
+ var p = Preferences.Load(f);
+ try { p.Save(); return false; } catch (IOException) { return p.Unreadable && !p.UsageStatistics && !p.DiscordPresence; }
+});
+PreferenceCheck("stale writer cannot undo another window", f =>
+{
+ var a = Preferences.Load(f); a.Save(); var b = Preferences.Load(f);
+ a.UsageStatistics = false; a.Save(); b.Theme = 4;
+ try { b.Save(); return false; } catch (IOException) { return !Preferences.Load(f).UsageStatistics; }
+});
+PreferenceCheck("unknown fields survive, absent consent remains off", f =>
+{
+ File.WriteAllText(f, "{\"future\":42}", Encoding.UTF8);
+ var p = Preferences.Load(f); p.Save();
+ return !p.UsageStatistics && !p.DiscordPresence && Preferences.Load(f).Extra!["future"].GetInt32() == 42;
+});
+
 // ---- the published 1.1.0-beta release: its manifest and the signature made by tools/release-signer
 const string PublishedManifest = """{"product":"Nickel","channel":"beta","version":"1.1.0-beta","tag":"v1.1.0-beta","file":"Nickel.exe","size":9351768,"sha256":"08e6faab9fd710d4b73d81ab397adaa2eb9aaab2584a746bbd96cdb523029c70"}""";
 const string PublishedSignature = "MEQCIGR8JCK40pAhP99qf95bKy1KXzO4FuJRNDZtANfPO7TXAiBmHIQohy9PccQoOw8zcP0EchKu58ppa+9rU9GffvjnlA==";
@@ -116,6 +166,12 @@ Check("hash: a truncated hash is refused", () => !ReleaseTrust.HashMatches(SHA25
 // ---- the launcher's own self-tests (also run by "Nickel.exe --self-test")
 Check("ReleaseTrust.SelfTest passes", () => Report(ReleaseTrust.SelfTest()));
 Check("GameBuilds.SelfTest passes", () => Report(GameBuilds.SelfTest()));
+Check("exact and adapted builds have distinct notices", () =>
+ GameBuilds.Classify(true, true) == GameBuilds.Compatibility.Validated &&
+ GameBuilds.Classify(false, true) == GameBuilds.Compatibility.Adapted);
+Check("a missing or negative module report always takes priority", () =>
+ new[] { true, false }.All(exact => GameBuilds.Classify(exact, null) == GameBuilds.Compatibility.Unknown &&
+  GameBuilds.Classify(exact, false) == GameBuilds.Compatibility.Suspended));
 // a second launcher still running from Nickel.exe.old: Windows refuses to delete it ("Access to the path ... is denied"), the update renames it aside
 Check("update swap: an .old that is still running is renamed aside, the swap goes on", () =>
 {

@@ -138,6 +138,11 @@ if(WIN32 AND EXISTS "${CMAKE_SOURCE_DIR}/vendor/imgui/imgui.cpp")
   target_compile_definitions(nickel_https_client_checks PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
   target_link_libraries(nickel_https_client_checks PRIVATE winhttp bcrypt ws2_32)
 endif()
+# Offline coverage for placement, directional states, input and slot restoration.
+add_executable(nickel_client_regression_checks tests/client_regression_checks.cpp)
+target_include_directories(nickel_client_regression_checks PRIVATE native)
+add_test(NAME client_regression_checks COMMAND nickel_client_regression_checks)
+
 # The menu's scale, size and place for the game window's size (native/menu_fit.hpp)
 add_executable(nickel_menu_fit_checks tests/menu_fit_checks.cpp)
 target_include_directories(nickel_menu_fit_checks PRIVATE native)
@@ -160,6 +165,7 @@ find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)
   add_test(NAME catalog_validation_checks COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tests/catalog_validation_checks.py)
   add_test(NAME catalog_sync_checks COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/sync_catalog.py --check)
+  add_test(NAME interface_consistency_checks COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tests/interface_consistency_checks.py)
   add_test(NAME language_tables_checks COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/i18n_build.py --check)
   add_test(NAME tracked_inputs_checks COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/check_tracked_inputs.py)
   # docs/scripting/nickel.d.luau declares every function the script engine registers
@@ -220,7 +226,15 @@ endif()
 if(NICKEL_ENABLE_RENDERER_TESTS AND TARGET nickel_overlay_probe)
   add_test(NAME overlay_renderer_dx11 COMMAND nickel_overlay_probe)
   add_test(NAME overlay_renderer_dx12 COMMAND nickel_overlay_probe --dx12)
-  set_tests_properties(overlay_renderer_dx11 overlay_renderer_dx12 PROPERTIES
+  add_test(NAME overlay_menu_key COMMAND nickel_overlay_probe --menu-key)
+  add_test(NAME overlay_menu_key_dx12 COMMAND nickel_overlay_probe --menu-key --dx12)
+  add_test(NAME module_panels_fr_dx11 COMMAND nickel_overlay_probe --panels)
+  add_test(NAME module_panels_en_dx12 COMMAND nickel_overlay_probe --panels --dx12)
+  set_tests_properties(overlay_menu_key overlay_menu_key_dx12 module_panels_fr_dx11 module_panels_en_dx12 PROPERTIES
+    WORKING_DIRECTORY "$<TARGET_FILE_DIR:nickel_overlay_probe>" TIMEOUT 75)
+  add_test(NAME overlay_renderer_dx12_deferred COMMAND nickel_overlay_probe --dx12)
+  set_tests_properties(overlay_renderer_dx12_deferred PROPERTIES ENVIRONMENT "NICKEL_PROBE_DEFER_RESIZE=1")
+  set_tests_properties(overlay_renderer_dx11 overlay_renderer_dx12 overlay_renderer_dx12_deferred PROPERTIES
     WORKING_DIRECTORY "$<TARGET_FILE_DIR:nickel_overlay_probe>" TIMEOUT 30)
 endif()
 

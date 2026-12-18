@@ -32,6 +32,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Arabic shaping for the language table check
+        run: python -m pip install arabic-reshaper==3.1.0
+
       - name: Catalogs in step
         run: python tools/sync_catalog.py --check
 
@@ -39,7 +42,7 @@ jobs:
         run: python tools/check_tracked_inputs.py
 
       - name: Configure
-        run: cmake -S . -B build
+        run: cmake -S . -B build -DNICKEL_ENABLE_RENDERER_TESTS=ON
 
       - name: Build overlay and checks
         run: cmake --build build --config Release --parallel

@@ -4,8 +4,8 @@
 // - capture: checks (name 1..48 [A-Za-z0-9_-], busy, exists, world, heights, 4,194,304 blocks), missing
 // chunks, sub-chunk layers 0 and 1, palette {name, states, version}, 3 ms per tick,
 // uncompressed little-endian .mcstructure file in %APPDATA%\Nickel\schematics;
-// - load: 64 MiB max, format detected by content (game_nbt.hpp), anchored at the saved origin when it is
-// within 256 blocks in X and Z of the player, otherwise at the player; several schematics;
+// - load: 64 MiB max, format detected by content (game_nbt.hpp), Bedrock uses the saved origin when it is
+// within 256 blocks in X and Z of the player, otherwise at the player. Sponge offsets are player-relative.
 // loading one already loaded selects it;
 // - resolution on every level change: name -> block family (item registry, item+0x178), variant whose states match best;
 // unresolved types are counted ("They show in red");
@@ -25,7 +25,8 @@
 // draw fill {data, count}, HashedString 0x38 bytes, client slot +0x530, LevelRenderer +0x488 -> +0x660. The rest is unchanged.
 // Ghost meshes are off there until game_block_esp.hpp (BeBuild / BeFreeMesh) is ported: see ScRenderWork.
 #pragma once
-#include "game_nbt.hpp"
+#include "schematic_rules.hpp"
+#include "new_file.hpp"
 #include "game_block_esp.hpp"
 #include "game_actions.hpp"
 #include "game_sus.hpp"
@@ -59,13 +60,12 @@ struct ScShared{std::recursive_mutex guard;std::vector<std::unique_ptr<ScSchem>>
  bool wantMaterials=false;int materialsFor=0;std::map<std::string,int> materialNeeded,materialHave;size_t materialLeft=0;};
 inline ScShared& Schematics(){static auto* s=new ScShared;return *s;}
 inline std::wstring ScFolder(){PWSTR base=nullptr;std::wstring out;if(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData,0,nullptr,&base))&&base){out=std::wstring(base)+L"\\Nickel\\schematics";}if(base)CoTaskMemFree(base);return out;}
-inline std::string ScNarrow(const std::wstring& w){std::string s;for(wchar_t c:w)s.push_back(c<128?(char)c:'?');return s;}
-inline std::string ScLower(std::string s){for(auto& c:s)c=(char)tolower((unsigned char)c);return s;}
+inline std::string ScNarrow(const std::wstring& w){return std::filesystem::path(w).u8string();}
 inline void ScSay(const std::string& text){auto& s=Schematics();std::lock_guard<std::recursive_mutex> l(s.guard);if(s.messages.size()<64)s.messages.push_back(text);}
 inline std::vector<ScFile> ScListFiles(){std::vector<ScFile> out;const std::wstring dir=ScFolder();if(dir.empty())return out;std::error_code ec;
  for(auto& e:std::filesystem::directory_iterator(dir,ec)){if(!e.is_regular_file(ec))continue;std::string ext=ScLower(ScNarrow(e.path().extension().wstring()));if(!ext.empty()&&ext[0]=='.')ext=ext.substr(1);
   if(ext!="nbt"&&ext!="schem"&&ext!="litematic"&&ext!="mcstructure")continue;ScFile f;f.name=ScNarrow(e.path().stem().wstring());f.path=e.path().wstring();f.size=(uint64_t)e.file_size(ec);f.ext=ext;out.push_back(f);}
- std::sort(out.begin(),out.end(),[](const ScFile& a,const ScFile& b){return ScLower(a.name)<ScLower(b.name);});return out;}
+ ScDisambiguate(out);std::sort(out.begin(),out.end(),[](const ScFile& a,const ScFile& b){return ScLower(a.name)<ScLower(b.name);});return out;}
 inline bool ScValidName(const std::string& n){if(n.empty()||n.size()>48)return false;for(char c:n)if(!isalnum((unsigned char)c)&&c!='_'&&c!='-')return false;return true;}
 // ---- Game states -> NBT (compound *(block+0xf0): "name", "states", "version")
 inline bool ScGameString(uint64_t at,std::string* out){return SusString(at,out);}
@@ -83,7 +83,6 @@ inline int scPermOffset=-1;
 inline bool ScPermutations(uint64_t legacy,uint64_t* begin,uint64_t* end){if(scPermOffset<0){for(int off=0x8;off<0x600;off+=8){uint64_t b{},e{},p{},back{};
    if(!Read(legacy+off,&b)||!Read(legacy+off+8,&e)||!b||e<=b||(e-b)%8||(e-b)>8*65536||!Read(b,&p)||!p||!Read(p+0x68,&back)||back!=legacy)continue;scPermOffset=off;break;}if(scPermOffset<0)return false;}
  return Read(legacy+scPermOffset,begin)&&Read(legacy+scPermOffset+8,end)&&*begin&&*end>=*begin;}
-inline bool ScSameValue(const nbt::Tag& a,const nbt::Tag& b){if(a.type==nbt::String||b.type==nbt::String)return a.s==b.s||(a.type!=nbt::String&&std::to_string(a.i)==b.s)||(b.type!=nbt::String&&std::to_string(b.i)==a.s);return a.i==b.i;}
 inline void ScResolve(const Context& c,ScSchem& sc){std::unordered_map<std::string,uint64_t> families;const uint64_t registry=ItemRegistry(c);uint64_t head{},node{};
  if(registry&&Read(registry+0x98,&head)&&head&&Read(head,&node))for(int v=0;node&&node!=head&&v<16384;++v){uint64_t holder{},item{},block{};char name[96]{};
   if(Read(node+V70(0x40,0x48),&holder)&&holder&&Read(holder,&item)&&item&&Read(item+F_ITEM(0x178),&block)&&block&&Text(block+F_BLOCKLEGACY(0xe8),name,sizeof(name))&&name[0])families.emplace(name,block);if(!Read(node,&node))break;}
@@ -91,27 +90,8 @@ inline void ScResolve(const Context& c,ScSchem& sc){std::unordered_map<std::stri
  for(size_t i=0;i<sc.data.palette.size();++i){const auto& want=sc.data.palette[i];if(want.name=="minecraft:air"||want.name=="minecraft:structure_void"){sc.isAir[i]=1;continue;}
   auto f=families.find(want.name);uint64_t b{},e{};if(f==families.end()||!ScPermutations(f->second,&b,&e)){++sc.unresolvedTypes;continue;}int best=-1;uint64_t pick=0;
   for(uint64_t at=b;at<e&&at<b+8*4096;at+=8){uint64_t block{};if(!Read(at,&block)||!block)continue;nbt::Tag all;ScGameCompound(c,block+F_BLOCK(0xf0),all);const nbt::Tag* st=all.get("states");int score=0;
-   for(auto& [k,v]:want.states.comp){if(!st)break;const nbt::Tag* g=st->get(k);if(g&&ScSameValue(*g,v))++score;}if(score>best){best=score;pick=block;}}
+   for(auto& [k,v]:want.states.comp){if(!st)break;if(ScPropertyMatches(*st,k,v))++score;}if(score>best){best=score;pick=block;}}
   if(pick)sc.resolved[i]=pick;else ++sc.unresolvedTypes;}}
-// ---- Transformations
-inline void ScDims(const ScSchem& sc,int* w,int* h,int* d){*h=sc.data.sy;if(sc.rot&1){*w=sc.data.sz;*d=sc.data.sx;}else{*w=sc.data.sx;*d=sc.data.sz;}}
-inline void ScToWorld(const ScSchem& sc,int x,int y,int z,int* out){const int sx=sc.data.sx,sz=sc.data.sz;if(sc.mx)x=sx-1-x;if(sc.mz)z=sz-1-z;int tx=x,tz=z;
- switch(sc.rot&3){case 1:tx=sz-1-z;tz=x;break;case 2:tx=sx-1-x;tz=sz-1-z;break;case 3:tx=z;tz=sx-1-x;break;default:break;}out[0]=sc.px+tx;out[1]=sc.py+y;out[2]=sc.pz+tz;}
-inline bool ScToLocal(const ScSchem& sc,const int* w,int* out){const int sx=sc.data.sx,sz=sc.data.sz;const int tx=w[0]-sc.px,y=w[1]-sc.py,tz=w[2]-sc.pz;int x=tx,z=tz;
- switch(sc.rot&3){case 1:x=tz;z=sz-1-tx;break;case 2:x=sx-1-tx;z=sz-1-tz;break;case 3:x=sx-1-tz;z=tx;break;default:break;}if(sc.mx)x=sx-1-x;if(sc.mz)z=sz-1-z;
- if(x<0||y<0||z<0||x>=sx||y>=sc.data.sy||z>=sz)return false;out[0]=x;out[1]=y;out[2]=z;return true;}
-inline bool ScLayerOk(const ScSchem& sc,int y){return sc.layerMode==0||(sc.layerMode==1&&y==sc.layer)||(sc.layerMode==2&&y<=sc.layer);}
-// Oriented states (clockwise rotation seen from above, then mirrors)
-inline std::string ScTurnDir(const std::string& v,int rot,bool mx,bool mz){static const char* ring[4]={"north","east","south","west"};std::string r=v;
- if(mx){if(r=="east")r="west";else if(r=="west")r="east";}if(mz){if(r=="north")r="south";else if(r=="south")r="north";}
- for(int i=0;i<4;++i)if(r==ring[i]){r=ring[(i+rot)&3];break;}return r;}
-inline nbt::Tag ScTurnStates(const nbt::Tag& in,int rot,bool mx,bool mz){if(!rot&&!mx&&!mz)return in;nbt::Tag out=in;
- for(auto& [k,v]:out.comp){if((k=="pillar_axis"||k=="portal_axis")&&v.type==nbt::String&&(rot&1)){if(v.s=="x")v.s="z";else if(v.s=="z")v.s="x";}
-  else if((k=="minecraft:cardinal_direction"||k=="minecraft:facing_direction"||k=="minecraft:block_face"||k=="torch_facing_direction")&&v.type==nbt::String)v.s=ScTurnDir(v.s,rot,mx,mz);
-  else if(k=="facing_direction"&&v.type==nbt::Int){static const char* n[6]={"down","up","north","south","west","east"};if(v.i>=2&&v.i<=5){const std::string t=ScTurnDir(n[v.i],rot,mx,mz);for(int i=2;i<6;++i)if(t==n[i])v.i=i;}}
-  else if(k=="weirdo_direction"&&v.type==nbt::Int){static const char* n[4]={"east","west","south","north"};if(v.i>=0&&v.i<4){const std::string t=ScTurnDir(n[v.i],rot,mx,mz);for(int i=0;i<4;++i)if(t==n[i])v.i=i;}}
-  else if(k=="direction"&&v.type==nbt::Int){static const char* n[4]={"south","west","north","east"};if(v.i>=0&&v.i<4){const std::string t=ScTurnDir(n[v.i],rot,mx,mz);for(int i=0;i<4;++i)if(t==n[i])v.i=i;}}}
- return out;}
 // Effective palette: rotated states, resolved again (rotated variant)
 inline void ScApplyTransform(const Context& c,ScSchem& sc,const nbt::Data& original){sc.data.palette=original.palette;for(auto& p:sc.data.palette)p.states=ScTurnStates(p.states,sc.rot,sc.mx,sc.mz);ScResolve(c,sc);sc.bucketsReady=false;++sc.transformVersion;}
 inline uint64_t ScSubKey(int x,int y,int z){return BeKey(x,y,z);}
@@ -175,17 +155,24 @@ inline void ScCaptureStep(const Context& c){auto& s=Schematics();auto& cap=s.cap
  s.capProgress=cap.subs.empty()?1.f:(float)cap.next/(float)cap.subs.size();if(cap.next<cap.subs.size())return;
  if(cap.version>=0)d.palette[0].version=(int32_t)cap.version;const std::wstring dir=ScFolder();std::error_code ec;std::filesystem::create_directories(dir,ec);cap.active=false;
  if(dir.empty()){ScSay("Couldn't open the schematics folder.");return;}const std::wstring path=dir+L"\\"+std::wstring(cap.name.begin(),cap.name.end())+L".mcstructure";
- if(std::filesystem::exists(path,ec)){ScSay("A schematic named '"+cap.name+"' already exists.");return;}const auto bytes=nbt::EncodeMcstructure(d);std::ofstream out(path,std::ios::binary);
- if(!out||!out.write((const char*)bytes.data(),(std::streamsize)bytes.size())){ScSay("Couldn't write '"+cap.name+"'.");return;}size_t count=0;for(int32_t v:d.l0)if(v>0)++count;
+ if(std::filesystem::exists(path,ec)){ScSay("A schematic named '"+cap.name+"' already exists.");return;}const auto bytes=nbt::EncodeMcstructure(d);
+ if(!nickel::SaveNewFile(path,bytes.data(),bytes.size())){ScSay("Couldn't write '"+cap.name+"'.");return;}size_t count=0;for(int32_t v:d.l0)if(v>0)++count;
  ScSay("Saved '"+cap.name+"' ("+std::to_string(d.sx)+" \xc3\x97 "+std::to_string(d.sy)+" \xc3\x97 "+std::to_string(d.sz)+", "+std::to_string(count)+" blocks).");s.filesAt=0;}
 inline void ScLoad(const std::string& name){auto& s=Schematics();std::lock_guard<std::recursive_mutex> l(s.guard);
  s.queue.push_back([name](const Context& c){auto& s=Schematics();if(!ActorRegion(c)){ScSay("Join a world first.");return;}for(auto& sc:s.list)if(ScLower(sc->name)==ScLower(name)){s.selected=sc->id;return;}
   ScFile file;bool found=false;for(auto& f:ScListFiles())if(ScLower(f.name)==ScLower(name)){file=f;found=true;}if(!found){ScSay("No schematic named '"+name+"'. Use .schem list to see them.");return;}
   if(file.size>0x4000000){ScSay("Couldn't read '"+name+"'. The file is damaged or isn't a supported schematic.");return;}std::ifstream in(file.path,std::ios::binary);std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>());
   auto sc=std::make_unique<ScSchem>();if(!nbt::Decode(bytes,sc->data)){ScSay("Couldn't read '"+name+"'. The file is damaged or isn't a supported schematic.");return;}
-  sc->id=s.nextId++;sc->name=file.name;sc->file=ScNarrow(file.path);float me[3]{};uint64_t state{};float feet[3]{},lift=0;Read(c.actor+F_ACTOR(0x240),&state);if(state)Floats(state,feet,3);uintptr_t off{};if(Element(c.registry,c.entity,"OffsetsComponent",0x44,&off))Floats(off,&lift,1);(void)me;
+  uint64_t state{};float feet[3]{},lift=0;uintptr_t off{};
+  if(!Read(c.actor+F_ACTOR(0x240),&state)||!state||!Floats(state,feet,3)||
+     (Element(c.registry,c.entity,"OffsetsComponent",0x44,&off)&&!Floats(off,&lift,1))){
+   ScSay("Wait for the player position before loading a schematic.");return;
+  }
+  sc->id=s.nextId++;sc->name=file.name;sc->file=ScNarrow(file.path);
   const int p[3]={(int)std::floor(feet[0]),(int)std::floor(feet[1]-lift),(int)std::floor(feet[2])};const auto& d=sc->data;
-  if(d.hasOrigin&&(d.ox||d.oy||d.oz)&&std::abs(d.ox-p[0])<=256&&std::abs(d.oz-p[2])<=256){sc->px=d.ox;sc->py=d.oy;sc->pz=d.oz;}else{sc->px=p[0];sc->py=p[1];sc->pz=p[2];}
+  int anchor[3]{};
+  if(!ScPlacement(d,p,anchor)){ScSay("Schematic position out of range.");return;}
+  sc->px=anchor[0];sc->py=anchor[1];sc->pz=anchor[2];
   ScOriginals()[sc->id]=sc->data;ScResolve(c,*sc);uint64_t level{};Read(c.actor+F_ACTOR(0x200),&level);sc->resolvedLevel=level;sc->warn=sc->unresolvedTypes>0;s.selected=sc->id;
   ScSay("Loaded '"+sc->name+"' ("+std::to_string(d.sx)+" \xc3\x97 "+std::to_string(d.sy)+" \xc3\x97 "+std::to_string(d.sz)+").");
   if(sc->unresolvedTypes)ScSay(std::to_string(sc->unresolvedTypes)+" block types in '"+sc->name+"' aren't available in this version. They show in red.");

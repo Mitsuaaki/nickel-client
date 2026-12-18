@@ -216,7 +216,7 @@ inline void PbChestStealerFrame(){auto& s=PlayerB();std::lock_guard<std::recursi
   else PbChestFailure(st,slot,result);
   return;}
  if(k.autoClose&&!PbChestStealerWaits(c,st,box)){PbChestClose(c,st);PbChestReset(st);}}
-inline void PbChestFillerFrame(){auto& s=PlayerB();std::lock_guard<std::recursive_mutex> lock(s.guard);auto& st=s.fill;if(!s.filler||!st.active)return;const PbChestCfg& k=s.fillCfg;
+inline void PbChestFillerFrame(){auto& s=PlayerB();std::lock_guard<std::recursive_mutex> lock(s.guard);auto& st=s.fill;if(!s.filler||s.stealer||!st.active)return;const PbChestCfg& k=s.fillCfg;
  Context c{};if(!Local(&c)){PbChestReset(st);return;}int e{};if(!PbOpenEnum(c,c.actor,st.window,st.type,&e))return;
  if(!st.waitValid||ActionMs(st.waitAt)<=st.wait)return;if(ActionCursorBusy(c,c.actor))return;
  uint64_t mgr{};if(!Read(c.actor+F_ACTOR(0xae0),&mgr)||!mgr)return;const uint64_t box=PbContainer(c,mgr,(uint8_t)e);if(!box)return;
@@ -319,7 +319,7 @@ inline void RefillFrame(){auto& s=PlayerB();{std::lock_guard<std::recursive_mute
 // Menu thread, every frame: enable / disable edges (Chest Stealer and Chest Filler drop their window both ways; Inventory
 // Manager and Auto Refill restart their timers when turned on).
 inline void PlayerBEnable(bool stealer,bool filler,bool manager,bool refill){auto& s=PlayerB();std::lock_guard<std::recursive_mutex> lock(s.guard);
- if(stealer!=s.stealer)PbChestReset(s.steal);if(filler!=s.filler)PbChestReset(s.fill);
+ if(stealer!=s.stealer)PbChestReset(s.steal);if(filler!=s.filler||stealer!=s.stealer)PbChestReset(s.fill);
  if(manager&&!s.manager){s.imLastAt=ActionNs();s.imLastValid=true;s.imClickAt=ActionNs();s.imClickValid=true;}
  if(refill&&!s.refill){s.arWait=0;s.arLastAt=ActionNs();s.arLastValid=true;s.arRefilled=false;}
  s.stealer=stealer;s.filler=filler;s.manager=manager;s.refill=refill;}

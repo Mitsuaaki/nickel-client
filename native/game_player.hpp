@@ -166,6 +166,7 @@ inline bool RecentInventory(){
 }
 struct InvModules{std::mutex guard;bool totem=false,spoof=true;int totemDelay=50;bool armor=false;int armorMode=0;float armorLow=50,armorHigh=100;
  double totemWait=0,armorWait=0;int64_t totemAt=0,armorAt=0;bool totemArmed=false,armorArmed=false,wasTotem=false,wasArmor=false;
+ nickel::practice::EquipObservation quick;
  int armorPendingPiece=-1;std::string armorPendingName;int64_t armorPendingAt=0;};   // last armour move, until the worn piece shows it
 inline InvModules& InvMods(){static auto* m=new InvModules;return *m;}
 inline bool InvNameIs(uint64_t stack,const char* want){std::string n;return ActionName(stack,&n)&&n==want;}
@@ -199,7 +200,23 @@ inline int ArmorMove(const Context& c,uintptr_t actor){if(ActionCursorBusy(c,act
  return r;}
 inline void InvModulesFrameWork(){auto& m=InvMods();Context c{};bool totem,spoof,armor;int mode;{std::lock_guard<std::mutex> l(m.guard);totem=m.totem;spoof=m.spoof;armor=m.armor;mode=m.armorMode;
   if(totem&&!m.wasTotem){m.totemWait=0;m.totemAt=ActionNs();m.totemArmed=true;}m.wasTotem=totem;if(armor&&!m.wasArmor){m.armorWait=0;m.armorAt=ActionNs();m.armorArmed=true;}m.wasArmor=armor;}
- if(!Local(&c))return;
+ // The Nickel menu only cancels Quick Totem (a key press); Auto Totem and Auto Armor keep running as before.
+ const bool local=Local(&c);
+ if(!local||menuPause){
+  quickTotemUntil=0;
+  std::lock_guard<std::mutex> l(m.guard);m.quick={};
+ }
+ if(!local)return;
+ using EquipResult=nickel::practice::EquipObservation::Result;
+ EquipResult result=EquipResult::Idle;
+ {std::lock_guard<std::mutex> l(m.guard);
+  if(m.quick.owner)result=m.quick.Poll(c.actor,GetTickCount64(),TotemHeld(c,c.actor));}
+ if(result==EquipResult::Waiting){quickTotemUntil=0;return;}
+ if(result==EquipResult::Timeout||result==EquipResult::Reverted){
+  if(actionLog)actionLog("Quick Totem: offhand did not settle. Check the inventory.");
+  ClientMessage(c,"Quick Totem: check the offhand. No automatic retry.");
+  return;
+ }
  // A HUD pass can precede the inventory pass. Leave the key pending until that pass.
  const auto deadline=InvScreenOpen()?quickTotemUntil.exchange(0):0;
  if(deadline && GetTickCount64()<=deadline && !menuPause){
@@ -208,7 +225,10 @@ inline void InvModulesFrameWork(){auto& m=InvMods();Context c{};bool totem,spoof
   const int slot=TotemFind(c,c.actor);uint8_t count{};
   if(slot>=0)Read(ActionStackAt(c,ActionContainer(c.actor),slot)+0x22,&count);
   if(nickel::practice::Equip(TotemHeld(c,c.actor),ActionCursorBusy(c,c.actor),slot,count)){
-   InvCancel(2);TotemMove(c,c.actor);
+   InvCancel(2);
+   if(TotemMove(c,c.actor)==0){
+    std::lock_guard<std::mutex> l(m.guard);m.quick.Begin(c.actor,GetTickCount64());
+   }else ClientMessage(c,"Quick Totem: item transfer unavailable.");
   }
   return;
  }

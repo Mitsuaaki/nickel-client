@@ -447,6 +447,12 @@ static void SyncNavigation(HookRequests& hooks) {
             c.searchGreed = num("search_greed", 1.25f);
             c.cacheRadius = (int)num("cache_radius", 8);
             list("mine_blocks", mineText, &c.mineBlocks);
+            c.visibleOnly = Flag(*pf, "visible_only", true);
+            c.smartMining = Flag(*pf, "smart_mining", true);
+            c.smoothMovement = Flag(*pf, "smooth_movement", true);
+            c.autoResume = Flag(*pf, "auto_resume", true);
+            c.pathHud = Flag(*pf, "path_hud", true);
+            c.mineStats = Flag(*pf, "mine_stats", true);
             c.fastMine = Flag(*pf, "fast_mine", false);
             list("junk_items", junkText, &c.junkItems);
             {
@@ -455,7 +461,8 @@ static void SyncNavigation(HookRequests& hooks) {
             }
             c.stopWhenFull = Flag(*pf, "stop_when_full", true);
             c.saveTools = Flag(*pf, "save_tools", true);
-            c.autoEat = Flag(*pf, "auto_eat", true);
+            static Module* eat = ModuleById("auto_eat");
+            c.autoEat = Flag(*pf, "auto_eat", true) && !(eat && eat->enabled);
             c.wanderRadius = (int)num("wander_radius", 96);
             c.followDistance = num("follow_distance", 3);
             c.renderPath = Flag(*pf, "render_path", true);
