@@ -294,12 +294,58 @@ static void SyncContainerTransfers() {
             }
         }
         if ((ModuleEnabled(cs) || ModuleEnabled(cf)) && game::InstallSendHook(WriteLog) == 1) {
-            game::sendPlayer = game::PlayerBSend;
+            game::sendPlayer = PlayerInventorySend;
         }
     }
 }
 
+static void SyncInventoryTweaks() {
+    static Module* tweaks = ModuleById("inventory_tweaks");
+    const bool enabled = ModuleEnabled(tweaks);
+    namespace iv = nickel::tweaks;
+    inventoryui::saveLocks();
+    static iv::Config keys;
+    static unsigned revision = 0;
+    if (enabled && revision != settingsRevision) {
+        revision = settingsRevision;
+        keys.sweep = Flag(*tweaks, "sweep", true);
+        keys.merge = Flag(*tweaks, "merge_stacks", true);
+        keys.match = Flag(*tweaks, "matching", true);
+        keys.drop = Flag(*tweaks, "drop_matching", true);
+        keys.protectHotbar = Flag(*tweaks, "protect_hotbar", false);
+        keys.delay = std::clamp(int(SettingNumber(*tweaks, "delay", 40)), 0, 250);
+        keys.hold = std::clamp(int(SettingNumber(*tweaks, "drop_hold", 300)), 0, 1000);
+        keys.adaptive = Flag(*tweaks, "adaptive", true);
+        keys.highlight = Flag(*tweaks, "highlight", true);
+        keys.feedback = Flag(*tweaks, "feedback", true);
+        keys.locks = Flag(*tweaks, "locks", true);
+        keys.bindings = iv::defaults;
+        for (const auto& setting : tweaks->settings) {
+            const auto index = iv::bindingIndex(setting.id);
+            if (index < keys.bindings.size()) keys.bindings[index] = inventoryui::code(setting);
+        }
+        if (!keys.sweep) keys.bindings[size_t(iv::Gesture::Sweep)] = 0;
+        if (!keys.match) keys.bindings[size_t(iv::Gesture::Matching)] = 0;
+        if (!keys.drop) keys.bindings[size_t(iv::Gesture::Drop)] = 0;
+        if (!keys.locks) keys.bindings[size_t(iv::Gesture::Lock)] = 0;
+    }
+    const bool ready = enabled && game::InstallScreenHook(WriteLog) == 1 && game::InstallControlHook(WriteLog) == 1
+        && game::InstallEvents(WriteLog) == 1 && game::InstallReceiveHooks(WriteLog) == 1
+        && game::InstallSendHook(WriteLog) == 1;
+    if (!ready && game::InvTweaks().enabled) game::IvResetWindow();
+    game::SetInvTweaks(ready, keys);
+    game::observeInventoryCell.store(ready ? game::IvCaptureCell : nullptr, std::memory_order_release);
+    if (ready) {
+        game::playerReceive = PlayerReceives;
+        game::receiveUtility = game::UtilityReceive;
+        game::sendPlayer = PlayerInventorySend;
+        game::inventoryModulesFrame = PlayerInventoryFrames;
+        game::inventoryScreen = game::InventoryFrame;
+    }
+}
+
 static void SyncInventory(const FrameOptions& frame, HookRequests& hooks) {
+    SyncInventoryTweaks();
     SyncPlayerTick(frame, hooks);
     SyncInventoryEquipment(frame);
     SyncContainerTransfers();

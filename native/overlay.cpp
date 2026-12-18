@@ -25,6 +25,7 @@
 #include <dcomp.h>
 #include <thread>
 #include "menu.hpp"
+#include "inventory_input.hpp"
 #include "probe_api.hpp"
 #include "game_materials.hpp"
 using Microsoft::WRL::ComPtr;
@@ -108,6 +109,7 @@ void DecodeLogo(){
 struct InputMessage{HWND hwnd;UINT message;WPARAM wparam;LPARAM lparam;};std::mutex inputQueueMutex;std::vector<InputMessage> inputQueue;
 bool InputForMenu(UINT message){return (message>=WM_MOUSEFIRST&&message<=WM_MOUSELAST)||(message>=WM_KEYFIRST&&message<=WM_KEYLAST)||message==WM_MOUSELEAVE||message==WM_SETFOCUS||message==WM_KILLFOCUS||message==WM_INPUTLANGCHANGE;}
 LRESULT CALLBACK WindowProc(HWND hwnd,UINT message,WPARAM wparam,LPARAM lparam){
+ if(!overlay::MenuIsOpen()&&nickel::tweaks::capture().message(hwnd,message,wparam,lparam))return 0;
  auto& input=nickel::practice::Input();
  if(input.window){
   if(message==WM_KILLFOCUS||message==WM_DESTROY)input.Reset();
@@ -483,7 +485,7 @@ thread_local int inputDepth=0;
 // counters differ by a constant; forcing them to a single frozen value shifted one of them (Y position and wheel).
 // Each stream therefore keeps its own frozen value and offset. The key is the reading's device
 // (IGameInputReading::GetDevice, index 5 in v1 to v4); the object is only used as a key and released immediately.
-struct InputStream{bool frozen=false,seen=false;int64_t offset[4]{},held[4]{},last[2]{};double carry[2]{};};   // last / carry: Sticky Aim scale
+struct InputStream{bool frozen=false,seen=false;int64_t offset[4]{},held[4]{},last[2]{},lastWheel{},skipWheel{};double carry[2]{};};   // last / carry: Sticky Aim scale
 std::map<void*,InputStream> inputStreams;
 void FilterMouse(void* self,GameInputMouse* state){
  void* device=nullptr;((void(STDMETHODCALLTYPE*)(void*,void**))(*(void***)self)[5])(self,&device);if(device)((IUnknown*)device)->Release();
@@ -499,9 +501,14 @@ void FilterMouse(void* self,GameInputMouse* state){
   // Sticky Aim: the part (1 - scale) of each new movement goes into the offset, so the game sees the rest only
   const float scale=overlay::LookScale();
   for(int i=0;i<2;++i){if(stream.seen&&scale<1.0f){stream.carry[i]+=(double)(raw[i]-stream.last[i])*(1.0-scale);const int64_t whole=(int64_t)stream.carry[i];stream.offset[i]+=whole;stream.carry[i]-=(double)whole;}else stream.carry[i]=0;stream.last[i]=raw[i];}
-  stream.seen=true;
+  auto& capture=nickel::tweaks::capture();
+  if(stream.seen&&raw[3]!=stream.lastWheel&&capture.wheelBound())stream.skipWheel+=raw[3]-stream.lastWheel;
+  stream.lastWheel=raw[3];stream.seen=true;
+  if((state->buttons&1u)&&capture.claim(VK_LBUTTON))state->buttons&=~1u;
+  if((state->buttons&2u)&&capture.claim(VK_RBUTTON))state->buttons&=~2u;
+  if((state->buttons&4u)&&capture.claim(VK_MBUTTON))state->buttons&=~4u;
   if(!overlay::Playing())for(int i=0;i<4;++i)stream.offset[i]=0;}   // a game screen with a cursor reads absolute positions: no offset left from the menu
- state->positionX=raw[0]-stream.offset[0];state->positionY=raw[1]-stream.offset[1];state->wheelX=raw[2]-stream.offset[2];state->wheelY=raw[3]-stream.offset[3];
+ state->positionX=raw[0]-stream.offset[0];state->positionY=raw[1]-stream.offset[1];state->wheelX=raw[2]-stream.offset[2];state->wheelY=raw[3]-stream.offset[3]-stream.skipWheel;
 }
 #define NICKEL_INPUT_SLOT(n) \
  bool STDMETHODCALLTYPE MouseState##n(void* self,GameInputMouse* state){++inputDepth;bool ok=originalMouseState[n](self,state);--inputDepth;if(!sawMouseState.exchange(true))Log("GameInput: first mouse state read by the game");if(ok&&state&&inputDepth==0)FilterMouse(self,state);return ok;} \

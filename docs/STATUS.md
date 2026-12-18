@@ -40,6 +40,45 @@ python -X utf8 tools\bench.py --modules <ids>                           # does a
 `results\report-<date>.md`: verdicts BROKEN / NO EFFECT SEEN / EFFECT at the top, then what the server measured and
 what the picture showed for each module. Run it on the changed modules before and after a change and compare.
 
+## Inventory Tweaks
+
+The Player module is opt-in. The Actions and Shortcuts tabs share one binding
+table. Shift + left drag transfers the visited stacks. Ctrl + Shift + left
+click transfers matching stacks from the pointed side. Alt + Shift + left
+drag previews a rectangle and transfers on release. Ordinary right click is
+free. Ctrl highlights exact matches. The counter, progress and warnings sit
+below the hotbar, with a top or side fallback when space is tight. Alt + left
+click pins slots for the tweaker. Backpack pins belong to the current
+configuration. Chest pins belong to that open container.
+
+Shift + wheel moves one item, Ctrl + wheel a stack. Up stores in the chest
+and down takes into the pack. Scrolling in reverse pulls the matching item
+from the opposite side. A one-item split requires a known limit and a plain
+stack. G deposits only item kinds already in the chest, R fills incomplete
+stacks in the pack. Middle click sorts the pointed side, excluding the
+hotbar. Keys 1 through 9 swap with the hotbar and F equips supported
+offhand items. Ctrl + Shift + Q targets exact copies on the hovered side
+and keeps the configured hold threshold. Chest drops stage one stack at a
+time in an empty unlocked player slot without merging. Require the original
+chest slot to be empty and the staged contents and count to match before
+calling the player inventory drop routine. An interruption leaves a staged
+item with the player. Moving off the original
+cell or releasing before the hold ends cancels the drop. Dispatched operations
+are requests to the game, not server acknowledgements.
+
+Only verified 27/54-slot storage windows or a 3x9 inventory with a distinct
+hotbar qualify. A missing hovered control requires the other eight cell centres
+on its baseline and a complete aligned row. An incomplete frame suspends a sweep
+for up to 220 ms. Resume only on the same live container and layout. A changed
+source is skipped during a sweep. Fixed swaps and drops still cancel on change.
+Unsupported windows, merchant screens, focus loss and stale geometry cancel
+the gesture. Reuse an unchanged list of control rectangles
+instead of sorting it again. Win32 and GameInput share physical button
+ownership. Keep fast click/release pairs and wheel notches in order. Never
+defer drop confirmation behind a transfer. Every dispatch re-reads the
+current window, source and any fixed target. Back off according to measured
+latency, bounded by the configured minimum and 250 ms.
+
 ## Open Discord reports · 2.8.0-beta
 
 - The own-process menu probes reproduce a launcher key change and a focus loss followed by a newer hotkey before

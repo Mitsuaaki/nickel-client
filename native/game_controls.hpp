@@ -40,7 +40,15 @@ inline int ControlWork(void* control){
 }
 inline uint64_t ControlSeenTick(int){return Controls().cursorTick;}
 inline int ControlGuarded(void* control){__try{return ControlWork(control);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Controls().fault,1);return 0;}}
-inline int ControlDetour(void* a,void* control,void* c,void* d,void* e,void* f,uint8_t g){if(!Controls().fault&&ControlGuarded(control))return 0;return controlOriginal(a,control,c,d,e,f,g);}
+inline std::atomic<void(*)(void*)> observeInventoryCell{};
+inline int ControlDetour(void* a,void* control,void* c,void* d,void* e,void* f,uint8_t g){
+ if(!Controls().fault&&ControlGuarded(control))return 0;
+ if(auto inventory=observeInventoryCell.load(std::memory_order_relaxed)){
+  static volatile long inventoryFault=0;
+  GuardVoid("Inventory Tweaks: geometry",&inventoryFault,inventory,control);
+ }
+ return controlOriginal(a,control,c,d,e,f,g);
+}
 // ---- Custom Item Name "Format" setting: hook #244, game function at RVA 0x4d55810,
 // bool f(rcx, std::string* text, r8, r9) = held-item text above the hotbar. The game runs first; if it returns true
 // and the text is not empty, every "{name}" in the format is replaced by that text and the result written back.
