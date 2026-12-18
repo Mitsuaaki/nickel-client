@@ -5025,7 +5025,7 @@ window.NICKEL_CATALOG = {
    "settings": [
     {
      "id": "sweep",
-     "name": "Drag stacks",
+     "name": "Drag Stacks",
      "description": "Shift + LMB moves stacks along your path",
      "kind": "bool",
      "minimum": 0,
@@ -5041,7 +5041,7 @@ window.NICKEL_CATALOG = {
     },
     {
      "id": "matching",
-     "name": "Move matching",
+     "name": "Move Matching",
      "description": "Ctrl + Shift + LMB moves matching stacks",
      "kind": "bool",
      "minimum": 0,
@@ -5057,7 +5057,7 @@ window.NICKEL_CATALOG = {
     },
     {
      "id": "drop_matching",
-     "name": "Mass drop",
+     "name": "Mass Drop",
      "description": "Hold Ctrl + Shift + Q over a stack",
      "kind": "bool",
      "minimum": 0,
@@ -5137,7 +5137,7 @@ window.NICKEL_CATALOG = {
     },
     {
      "id": "adaptive",
-     "name": "Adaptive delay",
+     "name": "Adaptive Delay",
      "description": "Increase spacing on slower connections",
      "kind": "bool",
      "minimum": 0,
@@ -5153,7 +5153,7 @@ window.NICKEL_CATALOG = {
     },
     {
      "id": "locks",
-     "name": "Slot locks",
+     "name": "Slot Locks",
      "description": "Alt + LMB locks a slot for this module",
      "kind": "bool",
      "minimum": 0,
@@ -5169,7 +5169,7 @@ window.NICKEL_CATALOG = {
     },
     {
      "id": "highlight",
-     "name": "Highlight matches",
+     "name": "Highlight Matches",
      "description": "Hold Ctrl to see identical items",
      "kind": "bool",
      "minimum": 0,
@@ -5185,7 +5185,7 @@ window.NICKEL_CATALOG = {
     },
     {
      "id": "feedback",
-     "name": "Inventory hints",
+     "name": "Inventory Hints",
      "description": "Show counts and progress below the hotbar",
      "kind": "bool",
      "minimum": 0,
@@ -5201,7 +5201,7 @@ window.NICKEL_CATALOG = {
     },
     {
      "id": "bind_sweep",
-     "name": "Drag stacks",
+     "name": "Drag Stacks",
      "description": "",
      "kind": "key",
      "minimum": 0,
@@ -5217,7 +5217,7 @@ window.NICKEL_CATALOG = {
     },
     {
      "id": "bind_all",
-     "name": "Move matching",
+     "name": "Move Matching",
      "description": "",
      "kind": "key",
      "minimum": 0,
@@ -5233,7 +5233,7 @@ window.NICKEL_CATALOG = {
     },
     {
      "id": "bind_drop",
-     "name": "Mass drop",
+     "name": "Mass Drop",
      "description": "",
      "kind": "key",
      "minimum": 0,
@@ -5249,7 +5249,7 @@ window.NICKEL_CATALOG = {
     },
     {
      "id": "bind_one",
-     "name": "Scroll one",
+     "name": "Scroll One",
      "description": "",
      "kind": "key",
      "minimum": 0,
@@ -5265,7 +5265,7 @@ window.NICKEL_CATALOG = {
     },
     {
      "id": "bind_stack",
-     "name": "Scroll stack",
+     "name": "Scroll Stack",
      "description": "",
      "kind": "key",
      "minimum": 0,
@@ -5281,7 +5281,7 @@ window.NICKEL_CATALOG = {
     },
     {
      "id": "bind_lock",
-     "name": "Lock slot",
+     "name": "Lock Slot",
      "description": "",
      "kind": "key",
      "minimum": 0,
@@ -5297,7 +5297,7 @@ window.NICKEL_CATALOG = {
     },
     {
      "id": "bind_box",
-     "name": "Box select",
+     "name": "Box Select",
      "description": "",
      "kind": "key",
      "minimum": 0,
@@ -5313,7 +5313,7 @@ window.NICKEL_CATALOG = {
     },
     {
      "id": "bind_sort",
-     "name": "Sort side",
+     "name": "Sort Side",
      "description": "",
      "kind": "key",
      "minimum": 0,
@@ -5329,7 +5329,7 @@ window.NICKEL_CATALOG = {
     },
     {
      "id": "bind_deposit",
-     "name": "Quick deposit",
+     "name": "Quick Deposit",
      "description": "",
      "kind": "key",
      "minimum": 0,

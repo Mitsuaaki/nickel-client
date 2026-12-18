@@ -691,43 +691,40 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
    else if(ImGui::IsMouseClicked(2))record(VK_MBUTTON);
    else if(io.MouseWheel!=0)record(nickel::tweaks::Wheel);
   }
+  // Two-part switch drawn like the other choice rows of the panel: square, theme colour when selected.
   for(int i=0;i<2;++i){
-   const bool active=shortcuts==(i==1);const float left=i?150.f:24.f;
+   const bool active=shortcuts==(i==1);const float left=i?148.5f:24.f;
    const char* title=lang::Tr(i?"Shortcuts":"Actions");
-   d->AddRectFilled(R(left,0),R(left+123,28),active?Rgba(97,210,177,.17f*opacity):Rgba(255,255,255,.05f*opacity),5*s);
-   Label(d,semibold,14*s,R(left+(123-TextWidth(semibold,14,title))/2,5),title,
-      active?Rgba(132,240,201,opacity):muted);
-   if(Hit(i?"##tweakKeys":"##tweakActions",R(left,0),{123*s,28*s})){
+   const bool over=Hover(R(left,0),{124.5f*s,24*s});
+   d->AddRectFilled(R(left,0),R(left+124.5f,24),active?AccDeep(opacity):Rgba(255,255,255,(over?.12f:.07f)*opacity),0);
+   Label(d,regular,13*s,R(left+(124.5f-TextWidth(regular,13,title))/2,4),title,active?text:muted);
+   if(Hit(i?"##tweakKeys":"##tweakActions",R(left,0),{124.5f*s,24*s})){
     shortcuts=i==1;listeningSetting=nullptr;listeningModule=nullptr;errorUntil=0;
    }
   }
-  y+=35;
+  y+=34;
   auto caption=[&](const char* value,bool warn=false){
-   Label(d,regular,12*s,R(24,0),Fit(regular,12,lang::Tr(value),249).c_str(),warn?Rgba(255,151,121,opacity):muted);y+=19;
+   Label(d,regular,12*s,R(24,0),Fit(regular,12,lang::Tr(value),249).c_str(),warn?Rgba(246,160,171,opacity):muted);y+=17;
+  };
+  // Full-width secondary button, as on the Settings pages.
+  auto action=[&](const char* id,const char* value){
+   const bool over=Hover(R(24,0),{249*s,26*s});
+   d->AddRectFilled(R(24,0),R(273,26),Rgba(255,255,255,(over?.14f:.09f)*opacity),0);
+   const char* shown=lang::Tr(value);
+   Label(d,semibold,13*s,R(148.5f-TextWidth(semibold,13,shown)/2,5),shown,Rgba(230,230,235,opacity));
+   const bool hit=Hit(id,R(24,0),{249*s,26*s});y+=36;return hit;
   };
   if(shortcuts){
    if(errorUntil>GetTickCount64())caption(errorMessage,true);
    else caption("Click to bind. Del clears. Esc cancels.");
    caption("Wheel up: store. Wheel down: take.");
-   if(Hit("##resetTweaks",R(24,0),ImVec2(249*s,22*s))){
+   y+=8;
+   if(action("##resetTweaks","Reset shortcuts")){
     for(auto& setting:m.settings)if(setting.kind=="key"){setting.text.clear();Save(m,&setting);}
     listeningSetting=nullptr;listeningModule=nullptr;
    }
-   Label(d,semibold,13*s,R(24,1),"Reset shortcuts",Rgba(130,226,205,opacity));y+=31;
-  }else{
-   for(int i:{0,1,2,8,9}){
-    if(const auto* bind=Find(m,nickel::tweaks::bindingIds[i])){
-     const auto name=label(code(*bind));
-     Label(d,regular,12*s,R(24,0),bind->name.c_str(),muted);
-     Label(d,semibold,12*s,R(273-TextWidth(semibold,12,name.c_str()),0),name.c_str(),Rgba(157,226,208,opacity));y+=20;
-    }
-   }
-   if(game::InvTweaks().packLocks.load()){
-    Label(d,semibold,12*s,R(24,2),"Unlock inventory slots",Rgba(243,195,101,opacity));
-    if(Hit("##clearInvPins",R(24,0),{249*s,22*s})){game::InvTweaks().packLocks=0;game::InvTweaks().saveLocks=true;}
-    y+=24;
-   }
-   y+=6;
+  }else if(game::InvTweaks().packLocks.load()){
+   if(action("##clearInvPins","Unlock inventory slots")){game::InvTweaks().packLocks=0;game::InvTweaks().saveLocks=true;}
   }
  }
  if(!profile&&m.id=="seed_ore_esp"){
@@ -1620,20 +1617,22 @@ void DrawHud(ImTextureID logo){
   const auto display=game::InventoryTweaksView();const auto time=GetTickCount64();
   if(display.w>0&&display.h>0&&time>=display.stamp&&time-display.stamp<=140){
    const auto sx=io.DisplaySize.x/display.w,sy=io.DisplaySize.y/display.h;
-   const ImU32 accent=display.dropping?IM_COL32(255,106,108,255):display.warning?IM_COL32(255,177,106,255):IM_COL32(113,233,178,255);
+   // Theme accent; Nickel's danger red for drops, its pale red for warnings (Settings > Reset all).
+   const ImU32 accent=display.dropping?IM_COL32(240,86,106,255):display.warning?IM_COL32(246,160,171,255):Acc(1);
    for(const auto& rect:display.selected)if(rect.size>0){
     const ImVec2 low{rect.x*sx+1,rect.y*sy+1},high{(rect.x+rect.size)*sx-1,(rect.y+rect.size)*sy-1};
-    worldList->AddRectFilled(low,high,(accent&0xffffff)|IM_COL32(0,0,0,43),3.f);
-    worldList->AddRect(low,high,accent,3.f,0,1.7f);
+    worldList->AddRectFilled(low,high,(accent&0xffffff)|IM_COL32(0,0,0,43),0);
+    worldList->AddRect(low,high,accent,0,0,1.5f);
    }
    for(const auto& rect:display.locked)if(rect.size>0){
     const float k=std::clamp(rect.size*sx*.021f,.65f,1.75f);
     const float x=rect.x*sx+8*k,y=rect.y*sy+8*k;
-    const auto gold=IM_COL32(255,209,108,255);
-    worldList->AddRectFilled({x-7*k,y-7*k},{x+7*k,y+7*k},IM_COL32(37,27,17,217),3*k);
-    worldList->AddRect({x-2.6f*k,y-5*k},{x+2.6f*k,y+2*k},gold,2.4f*k,0,1.5f*k);
-    worldList->AddRectFilled({x-4.2f*k,y-k},{x+4.2f*k,y+5*k},gold,k);
-    worldList->AddCircleFilled({x,y+1.6f*k},k,IM_COL32(68,45,24,255),8);
+    // Padlock on a panel square (the icon font only carries lock-open).
+    const auto ink=Acc(1);
+    worldList->AddRectFilled({x-7*k,y-7*k},{x+7*k,y+7*k},IM_COL32(18,17,25,220),0);
+    worldList->AddRect({x-2.6f*k,y-5*k},{x+2.6f*k,y+2*k},ink,2.4f*k,0,1.5f*k);
+    worldList->AddRectFilled({x-4.2f*k,y-k},{x+4.2f*k,y+5*k},ink,0);
+    worldList->AddCircleFilled({x,y+1.6f*k},k,IM_COL32(18,17,25,255),8);
    }
    if(display.status&&display.grid.ready()){
     const float k=std::clamp(io.DisplaySize.y/900.f,.8f,1.4f);
@@ -1653,12 +1652,15 @@ void DrawHud(ImTextureID logo){
     const float width=hudWidth(semibold,fs,label.c_str())+22*k,height=(display.preview?31:26)*k;
     const auto [x,y]=game::iv::feedbackPosition(display.grid,{io.DisplaySize.x,io.DisplaySize.y},
                                                 {sx,sy},{width,height},8*k);
-    worldList->AddRectFilled({x,y},{x+width,y+height},IM_COL32(14,19,25,232),6*k);
-    worldList->AddRectFilled({x+4*k,y+6*k},{x+6*k,y+20*k},accent,k);
-    hudText(semibold,fs,{x+12*k,y+5*k},label.c_str(),IM_COL32(235,242,247,255));
+    // Same card as the notifications: #121119, 10 % white border, 16 % white top line, title #f5f4fa.
+    worldList->AddRectFilled({x,y},{x+width,y+height},IM_COL32(18,17,25,220),0);
+    worldList->AddRect({x,y},{x+width,y+height},IM_COL32(255,255,255,26),0,0,1);
+    worldList->AddLine({x+1,y+.5f},{x+width-1,y+.5f},IM_COL32(255,255,255,41),1);
+    worldList->AddRectFilled({x,y},{x+3*k,y+height},accent,0);
+    hudText(semibold,fs,{x+12*k,y+5*k},label.c_str(),IM_COL32(245,244,250,255));
     if(display.preview){
-     worldList->AddRectFilled({x+6*k,y+25*k},{x+width-6*k,y+27*k},IM_COL32(107,83,70,200),2);
-     worldList->AddRectFilled({x+6*k,y+25*k},{x+6*k+display.hold*(width-12*k),y+27*k},accent,2);
+     worldList->AddRectFilled({x+6*k,y+25*k},{x+width-6*k,y+27*k},IM_COL32(255,255,255,33),0);
+     worldList->AddRectFilled({x+6*k,y+25*k},{x+6*k+display.hold*(width-12*k),y+27*k},accent,0);
     }
    }
   }
