@@ -181,9 +181,9 @@ inline bool IvWork(){
     const bool resume=run.plan.drag&&run.last.sameChest(view)&&gate.held(run.heldChord);
     const bool first=run.revision!=rev||(!run.last.same(view)&&!resume)||now>run.frameAt+(resume?450:220);
     if(first){
-        run.stop();run.last=view;run.revision=rev;
+        run.stop();run.revision=rev;
     }
-    run.last=view;run.frameAt=now;run.cursor=cursor;
+    run.bindSurface(view);run.frameAt=now;run.cursor=cursor;
     cfg.packLocks=shared.packLocks.load();cfg.chestLocks=run.chestLocks;
     IvUpdateGrid(run,view,now);
     if(run.gridMissing&&!gate.down(VK_ESCAPE))return true;

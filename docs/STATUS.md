@@ -49,7 +49,11 @@ drag previews a rectangle and transfers on release. Ordinary right click is
 free. Ctrl highlights exact matches. The counter, progress and warnings sit
 below the hotbar, with a top or side fallback when space is tight. Alt + left
 click pins slots for the tweaker. Backpack pins belong to the current
-configuration. Chest pins belong to that open container.
+configuration. Chest pins survive focus loss, menu pauses and redraws of the
+same open container. A new window or game session clears them. A rectangle
+remembers each cell when first selected, including empty cells. Releasing
+rechecks the selected stacks before any move. A change to an item, its
+tags or its count cancels the selection. Each move still checks its source.
 
 Shift + wheel moves one item, Ctrl + wheel a stack. Up stores in the chest
 and down takes into the pack. Scrolling in reverse pulls the matching item
@@ -78,6 +82,11 @@ ownership. Keep fast click/release pairs and wheel notches in order. Never
 defer drop confirmation behind a transfer. Every dispatch re-reads the
 current window, source and any fixed target. Back off according to measured
 latency, bounded by the configured minimum and 250 ms.
+
+`inventory_tweaks_checks` covers gesture state with simulated stacks. The
+server bench has no Inventory Tweaks scenario. Check focus changes with a
+pinned chest slot and a concurrent edit in a shared chest in game before
+release. No live item transfer or drop was verified in this local build.
 
 ## Open Discord reports · 2.8.0-beta
 

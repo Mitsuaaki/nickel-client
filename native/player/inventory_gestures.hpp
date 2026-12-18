@@ -4,6 +4,7 @@
 #include "../inventory_input.hpp"
 #include <atomic>
 #include <mutex>
+#include <unordered_map>
 
 namespace game {
 namespace iv=nickel::tweaks;
@@ -62,11 +63,13 @@ struct InvGesture {
     std::vector<iv::Press> events;
     unsigned heldChord=0;
     iv::Slot boxFrom{},boxTo{},marked{};
+    std::unordered_map<int,iv::Item> boxItems;
     iv::Point cursor{},capturedAt{-1,-1};
     std::vector<iv::Cell> priorCells,highlights;
     std::string hoverName;
     unsigned hoverItems=0;
     uint64_t highlightAt=0,chestLocks=0,pingAt=0,nextSend=0;
+    uint64_t pinSession=0,pinSerial=0;
     int64_t ping=0;
     iv::Layout grid{};
     InvSurface last{};
@@ -76,13 +79,19 @@ struct InvGesture {
     const char* notice=nullptr;
     bool warn=false;
     void message(const char* label,bool warning,uint64_t now){notice=label;noticeAt=now;warn=warning;}
+    // Pins belong to the open container, even when focus loss discards the render surface.
+    void bindSurface(const InvSurface& view){
+        if(!view.serial||pinSession!=view.session||pinSerial!=view.serial)chestLocks=0;
+        pinSession=view.session;pinSerial=view.serial;last=view;
+    }
+    void clearBox(){boxFrom={};boxTo={};boxItems.clear();}
     void cancel(){
-        waiting.clear();plan.reset();heldChord=0;boxFrom={};boxTo={};marked={};highlights.clear();
+        waiting.clear();plan.reset();heldChord=0;clearBox();marked={};highlights.clear();
         highlightAt=0;busySince=0;
     }
     void stop(){
         if(!frameAt&&!collecting&&!plan.busy()&&waiting.empty())return;
-        collecting=false;cancel();cells.clear();priorCells.clear();frameAt=noticeAt=nextSend=0;chestLocks=0;
+        collecting=false;cancel();cells.clear();priorCells.clear();frameAt=noticeAt=nextSend=0;
         gridMissing=pingAt=0;ping=0;capturedAt={-1,-1};
         notice=nullptr;last={};grid={};iv::capture().clear();
     }
@@ -90,6 +99,26 @@ struct InvGesture {
 inline InvGesture& IvSession(){static thread_local InvGesture run;return run;}
 inline iv::Point IvCentre(const iv::Layout& grid,iv::Slot s){
     auto r=grid.rect(s);return {r.x+r.size/2,r.y+r.size/2};
+}
+// Remember even empty cells on first entry. Resizing the box must not select a replacement stack.
+template<class Read> void IvBox(InvGesture& run,iv::Slot end,bool commit,const iv::Config& cfg,uint64_t now,const Read& read){
+    if(!end.valid()||end.side!=run.boxFrom.side){run.cancel();return;}
+    if(run.boxTo!=end){
+        run.boxTo=end;
+        iv::rectangle(run.plan,run.boxFrom,end,run.grid.count,cfg,[&](iv::Slot s){
+            auto [it,added]=run.boxItems.try_emplace(s.index);
+            if(added)it->second=read(s);
+            return it->second;
+        });
+        run.plan.preview=true;
+    }
+    if(!commit)return;
+    for(const auto& entry:run.plan.queue){
+        if(!entry.expect.unchanged(read(entry.slot))){
+            run.cancel();run.message("Slot changed. Action stopped",true,now);return;
+        }
+    }
+    run.clearBox();run.heldChord=0;run.plan.preview=false;
 }
 template<class Read> void IvPress(InvGesture& run,const iv::Press& e,iv::Config& cfg,uint64_t now,const Read& read){
     using G=iv::Gesture;
@@ -105,9 +134,7 @@ template<class Read> void IvPress(InvGesture& run,const iv::Press& e,iv::Config&
     if(e.release){
         if(!run.heldChord||run.heldChord!=e.chord)return;
         if(run.boxFrom.valid()){
-            if(!s.valid()||s.side!=run.boxFrom.side){run.cancel();return;}
-            iv::rectangle(p,run.boxFrom,s,run.grid.count,cfg,read);
-            run.boxFrom={};run.boxTo={};
+            IvBox(run,s,true,cfg,now,read);return;
         }else if(p.drag){
             if(s.valid()&&s.side==p.source)p.input(run.grid,IvCentre(run.grid,s),{true,false,true,false},cfg,now,read);
             p.drag=p.havePoint=false;
@@ -142,7 +169,7 @@ template<class Read> void IvPress(InvGesture& run,const iv::Press& e,iv::Config&
     case G::Sweep:start({true,false,true,false});break;
     case G::Matching:start({true,true,true,false});break;
     case G::Drop:start({true,true,false,true});break;
-    case G::Box:run.boxFrom=run.boxTo=s;iv::rectangle(p,s,s,run.grid.count,cfg,read);p.preview=true;break;
+    case G::Box:run.boxFrom=s;IvBox(run,s,false,cfg,now,read);break;
     case G::One:case G::Stack:iv::scrollMove(p,s,e.action==G::One,e.direction,run.grid.count,cfg,read);break;
     case G::Deposit:case G::Restock:iv::matchStorage(p,e.action==G::Deposit,run.grid.count,cfg,read);break;
     case G::Sort:iv::sortSide(p,s.side,run.grid.count,cfg,read);break;
@@ -160,15 +187,8 @@ template<class Read> void IvContinue(InvGesture& run,const iv::Config& cfg,iv::S
     const bool held=p.drag?iv::capture().dragging(run.heldChord,now):
                            run.heldChord&&iv::Capture::held(run.heldChord);
     if(run.boxFrom.valid()){
-        const bool valid=at.valid()&&at.side==run.boxFrom.side;
-        if(!valid){run.cancel();return;}
-        if(run.boxTo!=at){
-            run.boxTo=at;iv::rectangle(p,run.boxFrom,at,run.grid.count,cfg,read);p.preview=true;
-        }
-        if(!held){
-            if(iv::Capture::down(run.heldChord&255)){run.cancel();return;}
-            run.boxFrom={};run.boxTo={};p.preview=false;
-        }
+        if(!held&&iv::Capture::down(run.heldChord&255)){run.cancel();return;}
+        IvBox(run,at,!held,cfg,now,read);
     }else if(p.preview){
         p.input(run.grid,run.cursor,{held,held,false,held},cfg,now,read);
     }else if(p.drag){

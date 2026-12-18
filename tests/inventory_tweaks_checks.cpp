@@ -166,6 +166,70 @@ void stacking(){
     check(destination(base,64,36,true,false,read).slot<0,"unreadable slots do not count as empty");
 }
 #ifdef _WIN32
+void chestProtection(){
+    using G=Gesture;
+    game::InvGesture run;
+    game::InvSurface view;view.session=3;view.serial=77;view.count=27;
+    Config cfg;
+    const Slot pinned{Side::Chest,3},other{Side::Chest,4};
+    auto read=[&](Slot slot){return slot==pinned||slot==other?sample(11,10):Item{};};
+    auto resume=[&]{
+        run.bindSurface(view);run.frameAt=100;run.grid=demo(view.count);
+        cfg.chestLocks=run.chestLocks;
+    };
+    auto preview=[&]{
+        game::IvPress(run,{G::Drop,Ctrl|Shift|'Q',other,0,110},cfg,110,read);
+        return run.plan.preview&&run.plan.queue.size()==1&&run.plan.queue.front().slot==other;
+    };
+    resume();
+    game::IvPress(run,{G::Lock,Alt|Left,pinned,0,101},cfg,101,read);
+    check(cfg.locked(pinned)&&preview(),"a chest pin excludes a matching stack from the drop preview");
+    run.stop();
+    check(!run.plan.busy()&&!run.grid.ready(),"a pause clears pending work and geometry");
+    ++view.view;
+    resume();
+    check(cfg.locked(pinned)&&preview(),"resuming the same chest keeps the pinned stack out of a new drop");
+    run.stop();++view.serial;resume();
+    check(!cfg.locked(pinned),"reopening a chest with a reused window ID clears old pins");
+    game::IvPress(run,{G::Lock,Alt|Left,pinned,0,101},cfg,101,read);
+    run.stop();++view.session;resume();
+    check(!cfg.locked(pinned),"a new session never inherits a pin for an identical serial");
+}
+void boxChanges(){
+    using G=Gesture;
+    game::InvGesture run;run.grid=demo(27);
+    Config cfg;
+    const Slot first{Side::Chest,0},last{Side::Chest,1};
+    auto a=sample(11,10),b=sample(12,5);
+    auto read=[&](Slot slot){return slot==first?a:b;};
+    auto press=[&]{game::IvPress(run,{G::Box,Shift|Alt|Left,first,0,100},cfg,100,read);};
+    auto release=[&](Slot end){
+        game::IvPress(run,{G::Count,Shift|Alt|Left,end,0,150,true},cfg,150,read);
+    };
+    press();
+    a=sample(99,10);release(first);
+    check(!run.plan.busy()&&run.warn,"a replacement between preview and release cancels the box transfer");
+    run.cancel();press();
+    --a.amount;release(last);
+    check(!run.plan.busy(),"extending a box on release does not accept a changed count");
+    run.cancel();a=Item{};a.safe=true;press();
+    a=sample(99,10);release(last);
+    check(run.plan.queue.size()==1&&run.plan.queue.front().slot==last,
+          "an originally empty cell cannot add an unexpected item on release");
+    run.cancel();press();release(last);
+    check(run.plan.ready(150)&&run.plan.queue.size()==2,"a new selection uses a fresh snapshot");
+    run.cancel();press();
+    game::IvBox(run,last,false,cfg,110,read);
+    game::IvBox(run,first,false,cfg,120,read);
+    b.tags="changed";
+    game::IvBox(run,last,false,cfg,130,read);
+    check(run.plan.preview&&run.plan.queue.size()==2&&run.plan.queue.back().expect.tags.empty(),
+          "shrinking and expanding a preview preserves the original item tags");
+    game::IvBox(run,last,true,cfg,150,read);
+    check(!run.plan.busy()&&run.warn,"a changed stack cancels the entire selection on a sampled release");
+    press();release({Side::Pack,9});
+    check(!run.plan.busy()&&run.boxItems.empty(),"crossing containers discards the preview and its snapshots");
+}
 void nativeInputs(){
     using G=Gesture;
     auto layout=demo(54);auto input=controls(layout);
@@ -386,6 +450,6 @@ void gestures(){
 }
 int main(){layouts();feedback();matching();stacking();gestures();shortcuts();helpers();
 #ifdef _WIN32
-nativeInputs();
+nativeInputs();chestProtection();boxChanges();
 #endif
 std::printf("%d passed, %d failed\n",passed,errors);return errors?1:0;}
