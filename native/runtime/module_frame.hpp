@@ -38,6 +38,7 @@ static void ApplyModuleFrame(const FrameOptions& frame) {
     }
     game::RakNetFallback(frame.rakNetFallback, WriteLog);
     game::ForceRakNet(frame.forceRakNet, WriteLog); // Settings > Connection
+    game::GuestServers(frame.guestServers, WriteLog);
     game::InstallTransportDetection(WriteLog);
     game::PollTransport(WriteLog);
     game::screenNameLog = WriteLog;

@@ -94,6 +94,7 @@
 #include "game_simulate.hpp"
 #include "file_dialog.hpp"
 #include "game_network.hpp"
+#include "game_guest_join.hpp"
 #include "game_transport.hpp"
 #include "player/pearls_fishing_and_regen.hpp"
 #include "game_items.hpp"
@@ -250,7 +251,7 @@ std::wstring configPath;RECT previousClip{};int cursorBalance=0;
 // range 4.5, delay 75 ms, 1 placement per tick.
 struct MenuOption{const char* key;const char* title;const char* description;bool value;bool initial;};
 MenuOption interfaceOptions[]={{"background-blur","Background blur","Blurs the entire game behind the menu.",false,false},{"module-descriptions","Module descriptions","Shows descriptions on module cards and when you hover over a setting.",true,true},{"remember-menu-state","Remember menu state","Keeps your search, selected module and open settings when you close the menu.",false,false},{"auto-save-config","Auto save config","Saves setting changes to your current config automatically.",false,false},{"open-in-menus","Open in menus","Lets the menu and keybinds work while chat, pause or another game screen is open.",false,false},{"blur-theme","Blur theme","Blurs the theme background behind the menu so text and modules stand out.",false,false}};   // "Open in menus" lets client keys work while another game screen is open
-MenuOption connectionOptions[]={{"raknet-fallback","RakNet fallback","Joins servers added by address over RakNet when they give no NetherNet answer, instead of failing. Applies from the next join.",true,true},{"force-raknet","Force RakNet","Always joins servers added by address over RakNet, even when they also accept NetherNet. Applies from the next join.",false,false}};
+MenuOption connectionOptions[]={{"raknet-fallback","RakNet fallback","Joins servers added by address over RakNet when they give no NetherNet answer, instead of failing. Applies from the next join.",true,true},{"force-raknet","Force RakNet","Always joins servers added by address over RakNet, even when they also accept NetherNet. Applies from the next join.",false,false},{"guest-servers","Guest servers","Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.",false,false}};
 // Settings > Connection, after connectionOptions. Not a [menu] toggle: it is kept in its own file, which configs do not
 // carry (pub::ReadCommunitySetting; PublicOption() and SetPublicCommunity() in public_ui.hpp).
 MenuOption publicCommunityOption={"public-community","Online community (PUBLIC)","Lists the scripts and configs players share on nickelclient.com. While off, Nickel sends nothing to the site.",true,true};   // on by default
@@ -1087,7 +1088,7 @@ void DrawHud(ImTextureID logo){
  Port70Sweep();
  if(static Module* gui=ModuleById("click_gui");gui&&gui->enabled)gui->enabled=false;   // in memory only: a 2.6.2 config with it on would otherwise read EDITED right after loading
  MenuFrameUi frameUi;
- const auto options=runtime::ReadFrameOptions(ImGui::GetTime(),frameUi,connectionOptions[0].value,connectionOptions[1].value);
+ const auto options=runtime::ReadFrameOptions(ImGui::GetTime(),frameUi,connectionOptions[0].value,connectionOptions[1].value,connectionOptions[2].value);
  auto* users=options.users;
  static Module* oreMap=ModuleById("seed_ore_esp");
  UpdateHudShown();ImDrawList* const worldList=ImGui::GetBackgroundDrawList();

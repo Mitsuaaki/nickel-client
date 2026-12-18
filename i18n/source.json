@@ -2573,6 +2573,8 @@
   "Lower-rated tools, weapons and armor",
   "Check before sharing your screen",
   "Reset",
+  "Guest servers",
+  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.",
   "ACCOUNT",
   "Xbox account",
   "F4 on the title screen. Sign out or switch profiles.",

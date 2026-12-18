@@ -75,6 +75,11 @@ void UrlParsing() {
     Check(!Parses("https://nickel_client.com/") && !Parses("https://nickel%2eclient.com/"),
             "other characters in the host are refused");
     Check(!Parses(("https://nickelclient.com/" + std::string(3000, 'a')).c_str()), "a very long URL is refused");
+    const std::string dns253 = std::string(63, 'a') + "." + std::string(63, 'b') + "."
+            + std::string(63, 'c') + "." + std::string(61, 'd');
+    Check(Parses(("https://" + dns253 + "/").c_str())
+                    && !Parses(("https://" + dns253 + "a/").c_str()),
+            "the default parser keeps its 253-character DNS limit");
 }
 
 void HostAllowlist() {
@@ -111,6 +116,74 @@ void RedirectTargets() {
     Check(!ResolveSameOriginRedirect(base, "http://nickelclient.com/x", &next), "a scheme change is refused");
     Check(!ResolveSameOriginRedirect(base, "https://nickelclient.com:444/x", &next), "a port change is refused");
     Check(!ResolveSameOriginRedirect(base, "files/a", &next), "a relative path is refused");
+}
+
+void ExactEndpoints() {
+    HostPolicy policy;
+    const Url plain{"http", "bedrock.example", 19132, "/v1/join"};
+    const Url secure{"https", "bedrock.example", 19132, "/v1/join"};
+    const Url ipv6{"http", "::1", 19146, "/v1/join"};
+    Url parsed;
+    Check(CheckUrl(policy, ExactUrlText(plain), &parsed) == Error::HostNotAllowed,
+            "plain discovery needs an explicit URL opt-in");
+    Check(CheckUrl(policy, ExactUrlText(ipv6), &parsed) == Error::BadUrl,
+            "IPv6 remains refused by the default URL parser");
+    policy.exactUrls = {plain, secure, ipv6};
+    for (const Url& endpoint : policy.exactUrls) {
+        Check(CheckUrl(policy, ExactUrlText(endpoint), &parsed) == Error::None && Allowed(policy, parsed)
+                        && parsed.scheme == endpoint.scheme && parsed.host == endpoint.host
+                        && parsed.port == endpoint.port && parsed.target == endpoint.target,
+                "an exact selected endpoint retains its complete origin and path");
+    }
+    Check(ExactUrlText(ipv6) == "http://[::1]:19146/v1/join", "IPv6 authority is bracketed");
+    Check(ExactUrlText({"https", "BEDROCK.EXAMPLE", 19132, "/v1/join"}) == ExactUrlText(secure),
+            "explicit URL formatting normalizes host case");
+    const Url fqdn{"https", "bedrock.example.", 19132, "/v1/join"};
+    Check(ExactUrlText(fqdn) == "https://bedrock.example.:19132/v1/join",
+            "an explicit FQDN retains its terminal dot");
+    policy.exactUrls.push_back(fqdn);
+    Check(CheckUrl(policy, ExactUrlText(fqdn), &parsed) == Error::None && parsed.host == fqdn.host,
+            "the exact FQDN policy preserves the selected host spelling");
+    const std::string dns253 = std::string(63, 'a') + "." + std::string(63, 'b') + "."
+            + std::string(63, 'c') + "." + std::string(61, 'd');
+    Check(!ExactUrlText({"http", dns253 + ".", 19132, "/v1/join"}).empty()
+                    && ExactUrlText({"http", dns253 + "a", 19132, "/v1/join"}).empty()
+                    && ExactUrlText({"http", dns253 + "a.", 19132, "/v1/join"}).empty(),
+            "explicit FQDN accepts 254 characters only when the last character is the terminal dot");
+    for (const char* altered : {"http://other.example:19132/v1/join", "http://api.bedrock.example:19132/v1/join",
+                 "http://bedrock.example.evil:19132/v1/join", "http://bedrock.example:19133/v1/join",
+                 "http://bedrock.example:19132/admin", "http://bedrock.example:19132/v1/join?extra=1",
+                 "http://bedrock.example:19132/v1/join#extra", "http://[::2]:19146/v1/join",
+                 "http://[::1]:19147/v1/join", "http://[::1]:19146/v1/join?extra=1"}) {
+        Check(CheckUrl(policy, altered, &parsed) != Error::None,
+                "explicit policy refuses changed host, subdomain, port, path, query and fragment");
+    }
+    for (const Url& invalid : {Url{"ftp", "bedrock.example", 19132, "/v1/join"},
+                 Url{"http", "user@bedrock.example", 19132, "/v1/join"},
+                 Url{"http", "bedrock.example/other", 19132, "/v1/join"},
+                 Url{"http", "", 19132, "/v1/join"},
+                 Url{"http", ".", 19132, "/v1/join"},
+                 Url{"http", "bedrock..example.", 19132, "/v1/join"},
+                 Url{"http", "bedrock.example..", 19132, "/v1/join"},
+                 Url{"http", "bedrock.example\r\nInjected:1", 19132, "/v1/join"},
+                 Url{"http", "bedrock.example", 0, "/v1/join"},
+                 Url{"http", "bedrock.example", 19132, "v1/join"},
+                 Url{"http", "bedrock.example", 19132, "/v1/join\r\nInjected:1"},
+                 Url{"http", "bedrock.example", 19132, "/v1\\join"},
+                 Url{"http", "bedrock.example", 19132, "/v1/join#fragment"},
+                 Url{"http", "[::1]", 19132, "/v1/join"},
+                 Url{"http", "::gg", 19132, "/v1/join"},
+                 Url{"http", "1::2::3", 19132, "/v1/join"},
+                 Url{"http", "::1%12", 19132, "/v1/join"}}) {
+        Check(ExactUrlText(invalid).empty(), "unsafe explicit URL components are refused before networking");
+    }
+    Check(!ExactUrlText({"https", "::ffff:127.0.0.1", 19146, "/v1/join"}).empty(),
+            "a valid mapped numeric IPv6 address is accepted by the explicit formatter");
+    Check(ExactUrlText({"http", "bedrock.example", 19132, "/" + std::string(2048, 'a')}).empty(),
+            "an oversized explicit URL is refused");
+    policy.exactUrls.clear();
+    Check(CheckUrl(policy, ExactUrlText(plain), &parsed) == Error::HostNotAllowed,
+            "removing the explicit URL revokes the exception");
 }
 
 void HeaderChecks() {
@@ -402,6 +475,10 @@ private:
                             "Content-Type: application/json\r\nContent-Digest: " + ContentDigestFor(body)
                                     + "\r\nETag: \"" + Sha256Hex(body) + "\"\r\n",
                             body));
+        } else if (path == "/v1/join") {
+            const std::string body = request.method + "|" + HeaderValue(request.headers, "Authorization") + "|"
+                    + HeaderValue(request.headers, "Cookie");
+            Send(client, Reply("200 OK", "Set-Cookie: nickel_test_cookie=do-not-return; Path=/\r\n", body));
         } else if (path == "/echo") {
             const std::string body = request.method + " " + HeaderValue(request.headers, "X-Test") + " " + request.body;
             Send(client, Reply("200 OK", "Content-Type: text/plain\r\n", body));
@@ -484,6 +561,33 @@ Request Get(const std::string& url) {
     request.url = url;
     request.timeoutMs = 5000;
     return request;
+}
+
+void ExactRequests(const TestServer& server) {
+    Url endpoint;
+    Check(ParseUrl(server.UrlFor("/v1/join"), &endpoint), "the local fixture supplies an explicit discovery origin");
+    ClientOptions options;
+    options.policy.exactUrls = {endpoint};
+    HttpsClient scoped(options);
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        const auto response = scoped.Send(Get(ExactUrlText(endpoint)));
+        Check(response.Ok() && response.body == "GET||",
+                "explicit discovery GET sends no credentials and never replays Set-Cookie");
+    }
+    Check(scoped.Send(Get(server.UrlFor("/json"))).error == Error::HostNotAllowed,
+            "an explicit HTTP client cannot request another path on the same origin");
+    Url redirect;
+    Check(ParseUrl(server.UrlFor("/redirect-same"), &redirect), "the local fixture supplies a redirect endpoint");
+    options.policy.exactUrls = {redirect};
+    HttpsClient redirectClient(options);
+    Request request = Get(ExactUrlText(redirect));
+    auto response = redirectClient.Send(request);
+    Check(response.error == Error::None && response.status == 302,
+            "an explicit request returns a redirect without following it by default");
+    request.maxRedirects = 2;
+    response = redirectClient.Send(request);
+    Check(response.error == Error::RedirectRefused && response.status == 302,
+            "even an opted-in redirect cannot escape an explicit URL's allowed target");
 }
 
 void Requests(const TestServer& server, HttpsClient& client) {
@@ -823,6 +927,7 @@ void WorkerFailures(const TestServer& server, HttpsClient& client) {
 int main() {
     UrlParsing();
     HostAllowlist();
+    ExactEndpoints();
     RedirectTargets();
     HeaderChecks();
     Digests();
@@ -833,6 +938,7 @@ int main() {
     Check(started, "the local test server listens on 127.0.0.1");
     if (started) {
         HttpsClient client(LoopbackOptions());
+        ExactRequests(server);
         Requests(server, client);
         SizeCaps(server, client);
         Redirects(server, client);
