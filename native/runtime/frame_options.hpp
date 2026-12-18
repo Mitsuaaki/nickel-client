@@ -3,7 +3,7 @@
 
 struct FrameOptions {
     FrameUi& ui;
-    bool rakNetFallback, forceRakNet;
+    bool rakNetFallback, forceRakNet, guestServers;
     double time;
     bool pauseLag, pauseDelays, pauseTiming;
     Module* users;
@@ -34,7 +34,7 @@ static nickel::trials::Session ReadSession(Module* users) {
     return session;
 }
 
-static FrameOptions ReadFrameOptions(double time, FrameUi& ui, bool rakNetFallback, bool forceRakNet) {
+static FrameOptions ReadFrameOptions(double time, FrameUi& ui, bool rakNetFallback, bool forceRakNet, bool guestServers = false) {
     static Module* disabler = ModuleById("disabler");
     static Module* users = ModuleById("nickel_users");
     static Module* mouseBuffer = ModuleById("raw_input_buffer");
@@ -43,5 +43,5 @@ static FrameOptions ReadFrameOptions(double time, FrameUi& ui, bool rakNetFallba
     const bool pauseLag = ModuleEnabled(disabler);
     const bool pauseDelays = pauseLag && Flag(*disabler, "pause_delays", true);
     const bool pauseTiming = pauseLag && Flag(*disabler, "pause_timing", true);
-    return {ui, rakNetFallback, forceRakNet, time, pauseLag, pauseDelays, pauseTiming, users, ReadSession(users)};
+    return {ui, rakNetFallback, forceRakNet, guestServers, time, pauseLag, pauseDelays, pauseTiming, users, ReadSession(users)};
 }

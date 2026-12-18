@@ -280,6 +280,18 @@ void Report(const Check& c,const char* path){
 int wmain(int argc,wchar_t** argv){
  Check c;c.started=GetTickCount64();
  for(int i=1;i<argc;++i){auto arg=std::wstring(argv[i]);if(arg==L"--motion"){c.motion=true;SetEnvironmentVariableW(L"NICKEL_REVIEW_MOTION",L"1");}else if(arg==L"--dx12")c.dx12=true;else if(arg==L"--visible")c.visible=true;else if(arg==L"--review"){c.visible=true;c.review=true;}else if(arg==L"--snapshot")c.review=true;else if(arg==L"--panels")c.panels=true;else if(arg==L"--menu-key")c.menuKey=true;}
+ // Render an account dialog with a synthetic profile into the hidden one-process backbuffer.
+ for(int i=1;i<argc;++i)if(!wcscmp(argv[i],L"--account-preview")||!wcscmp(argv[i],L"--signout-preview")){
+  c.review=true;c.visible=false;
+  SetEnvironmentVariableW(L"NICKEL_REVIEW_ACCOUNTS",!wcscmp(argv[i],L"--signout-preview")?L"2":L"1");
+  if(GetEnvironmentVariableW(L"NICKEL_PREVIEW_LOCAL_EXIT",nullptr,0))SetEnvironmentVariableW(L"NICKEL_REVIEW_PROFILE_EXIT",L"1");
+  SetEnvironmentVariableW(L"NICKEL_REVIEW_NO_MOUSE",L"1");
+ }
+ for(int i=1;i<argc;++i)if(!wcscmp(argv[i],L"--xbox-entry-preview")){
+  c.review=true;c.visible=false;
+  SetEnvironmentVariableW(L"NICKEL_REVIEW_XBOX_ENTRY",L"1");
+  SetEnvironmentVariableW(L"NICKEL_REVIEW_NO_MOUSE",L"1");
+ }
  if(c.panels||c.menuKey){
   // Use only generated test data, even when the probe runs outside CTest.
   wchar_t local[MAX_PATH]{};

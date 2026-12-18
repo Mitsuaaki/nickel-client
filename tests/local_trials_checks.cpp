@@ -200,6 +200,7 @@ int main(int argc, char** argv) {
         pause.enabled = true;
         ModuleById("raw_input_buffer")->enabled = true;
         const auto initial = ReadFrameOptions(0, ui, false, false);
+        CHECK(!initial.guestServers && ReadFrameOptions(0, ui, false, false, true).guestServers);
         CHECK(initial.pauseLag && initial.pauseTiming && initial.pauseDelays && Input().window == 30);
         CHECK(game::reads == 0);
         ModuleById("nickel_users")->enabled = true;
