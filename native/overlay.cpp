@@ -25,6 +25,7 @@
 #include <dcomp.h>
 #include <thread>
 #include "menu.hpp"
+#include "minimized_fps.hpp"
 #include "probe_api.hpp"
 #include "game_materials.hpp"
 using Microsoft::WRL::ComPtr;
@@ -375,8 +376,7 @@ void HideRender(){auto& h=Hide();auto index=h.chain->GetCurrentBackBufferIndex()
  if(FAILED(list12->Close()))return;ID3D12CommandList* lists[]={list12.Get()};queue12->ExecuteCommandLists(1,lists);frame.fence=++fenceValue;if(SUCCEEDED(queue12->Signal(fence12.Get(),frame.fence)))++submittedFrames;StampUploads(frame.fence);
  // Do not block the game thread on the compositor: a dropped overlay frame is harmless, the next one re-renders into the same buffer.
  if(h.chain->Present(0,DXGI_PRESENT_DO_NOT_WAIT)==DXGI_ERROR_WAS_STILL_DRAWING)return;}
-void Draw(IDXGISwapChain* swap,UINT flags){
- if(flags&DXGI_PRESENT_TEST)return;std::lock_guard<std::recursive_mutex> lock(renderMutex);
+void DrawFrame(IDXGISwapChain* swap){
  if(!context&&!Initialize(swap))return;if(swap!=activeSwap)return;
  if(resizeWait&&fence12){
   if(retryResizeSignal){
@@ -412,6 +412,22 @@ void Draw(IDXGISwapChain* swap,UINT flags){
   ComPtr<IDXGISwapChain3> chain;if(FAILED(swap->QueryInterface(IID_PPV_ARGS(&chain))))return;auto index=chain->GetCurrentBackBufferIndex();if(index>=frames.size())return;auto& frame=frames[index];if(!FenceWait(frame.fence)||FAILED(frame.allocator->Reset())||FAILED(list12->Reset(frame.allocator.Get(),nullptr)))return;
   D3D12_RESOURCE_BARRIER barrier{};barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;barrier.Transition.pResource=frame.buffer.Get();barrier.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;barrier.Transition.StateBefore=D3D12_RESOURCE_STATE_PRESENT;barrier.Transition.StateAfter=D3D12_RESOURCE_STATE_RENDER_TARGET;list12->ResourceBarrier(1,&barrier);list12->OMSetRenderTargets(1,&frame.rtv,FALSE,nullptr);ID3D12DescriptorHeap* heaps[]={srvHeap.Get()};list12->SetDescriptorHeaps(1,heaps);RecordUploads();currentFrameIndex=index;currentFrame=&frame;ImGui_ImplDX12_RenderDrawData(ImGui::GetDrawData(),list12.Get());currentFrame=nullptr;std::swap(barrier.Transition.StateBefore,barrier.Transition.StateAfter);list12->ResourceBarrier(1,&barrier);if(FAILED(list12->Close()))return;ID3D12CommandList* lists[]={list12.Get()};queue12->ExecuteCommandLists(1,lists);frame.fence=++fenceValue;if(SUCCEEDED(queue12->Signal(fence12.Get(),frame.fence)))++submittedFrames;StampUploads(frame.fence);
  }
+}
+// Both Present paths share this gate. Never delay the capture chain or wait under renderMutex.
+void Draw(IDXGISwapChain* swap,UINT flags){
+ if(flags&DXGI_PRESENT_TEST)return;
+ HWND window{};int limit{};
+ {
+  std::lock_guard<std::recursive_mutex> lock(renderMutex);
+  DrawFrame(swap);
+  if(swap!=activeSwap||(flags&DXGI_PRESENT_DO_NOT_WAIT))return;
+  window=gameWindow;limit=overlay::minimizedFps;
+ }
+ static thread_local nickel::render::BackgroundPacer pacer;
+ const HWND root=limit&&window?GetAncestor(window,GA_ROOT):nullptr;
+ pacer.pace(limit,[root]{return root&&nickel::render::inBackground(IsIconic(root)!=FALSE,GetForegroundWindow()==root);},
+            []{return std::chrono::steady_clock::now();},
+            [](auto delay){std::this_thread::sleep_for(delay);});
 }
 std::atomic<bool> sawPresent{false},sawPresent1{false};
 // Vsync Disabler (applied in the Present hook): outside DXGI_PRESENT_TEST and for the game's swap chain, sync

@@ -191,6 +191,7 @@ inline constexpr ModuleIcon kModuleIcons[] = {
   {"no_packet", 0xE26A},   // package-x
   {"packet_logger", 0xE45F},   // scroll-text
   {"vsync_disabler", 0xE11D},   // monitor
+  {"minimized_fps", 0xE1DC},   // monitor-off
   {"air_place", 0xE509},   // square-dashed-mouse-pointer
   {"auto_block", 0xE581},   // brick-wall
   {"bed_breaker", 0xE2C1},   // bed

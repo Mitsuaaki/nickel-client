@@ -71,7 +71,7 @@ inline void PrepareMenuCatalog(std::vector<Module>& list) {
     }
     AddEditorSettings(list);
     for (auto& item : list) {
-        if (item.id == "discord_presence") {
+        if (item.id == "discord_presence" || item.id == "minimized_fps") {
             item.enabled = true;
         }
         if (item.id == "notifications") {

@@ -30,6 +30,8 @@ extern ImTextureID (*GetImage)(int slot);
 extern const char* backendName;
 // Vsync Disabler: read by the renderer's Present hook
 extern std::atomic<bool> vsyncDisabled;
+// Only accessed under the renderer lock. Zero disables pacing.
+inline int minimizedFps = 0;
 // Mouse buttons forced by click modules: press or release for a duration (ns, 0 = a single pass);
 // SyntheticButtons is applied by the renderer's GetMouseState hook.
 void ForceButton(int button,bool press,long long durationNs);

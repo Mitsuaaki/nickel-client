@@ -1868,7 +1868,10 @@
   "Hide in Third Person",
   "Hide the crosshair in third person",
   "Scale with GUI",
-  "Scale the crosshair with the GUI scale"
+  "Scale the crosshair with the GUI scale",
+  "Limit FPS when minimized or out of focus",
+  "FPS Limit",
+  "Maximum frame rate in the background"
  ],
  "menu": [
   "Rotations: rotation manager attached (GameUpdate, LevelTick, screen, camera, PlayerAuthInput)",

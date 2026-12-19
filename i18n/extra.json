@@ -659,7 +659,10 @@
   "Path HUD": "Интерфейс маршрута",
   "Show goal, distance and obstacles": "Показывать цель, расстояние и препятствия",
   "Mining Statistics": "Статистика добычи",
-  "Show blocks mined, active time and blocks per hour": "Показывать добытые блоки, активное время и блоки в час"
+  "Show blocks mined, active time and blocks per hour": "Показывать добытые блоки, активное время и блоки в час",
+  "Limit FPS when minimized or out of focus": "Лимит FPS при сворачивании и потере фокуса",
+  "FPS Limit": "Лимит FPS",
+  "Maximum frame rate in the background": "Максимальная частота кадров в фоне"
  },
  "tr": {
   "theme": "tema",

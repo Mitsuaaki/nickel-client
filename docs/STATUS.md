@@ -40,6 +40,13 @@ python -X utf8 tools\bench.py --modules <ids>                           # does a
 `results\report-<date>.md`: verdicts BROKEN / NO EFFECT SEEN / EFFECT at the top, then what the server measured and
 what the picture showed for each module. Run it on the changed modules before and after a change and compare.
 
+## Background FPS
+
+Utility > Background FPS defaults to 10 FPS and accepts 1–60. Present and Present1
+apply the same cap when the root window is minimized or another window has
+focus. Refocusing the restored window ends the wait. Test presents, nonblocking
+requests and secondary chains are excluded. Waiting happens outside the render mutex.
+
 ## Open Discord reports · 2.8.0-beta
 
 - The own-process menu probes reproduce a launcher key change and a focus loss followed by a newer hotkey before

@@ -8,6 +8,7 @@
 #include <wrl/client.h>
 #include <wincodec.h>
 #include "probe_api.hpp"
+#include <chrono>
 #include <cstdio>
 #include <string>
 #include <fstream>
@@ -38,7 +39,7 @@ bool SaveOwnFrame(Graphics& g){
  if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)))&&SUCCEEDED(factory->CreateBitmapFromMemory(desc.Width,desc.Height,GUID_WICPixelFormat32bppRGBA,mapped.RowPitch,mapped.RowPitch*desc.Height,(BYTE*)mapped.pData,&bitmap))&&SUCCEEDED(factory->CreateStream(&stream))&&SUCCEEDED(stream->InitializeFromFilename(L"menu-review.png",GENERIC_WRITE))&&SUCCEEDED(factory->CreateEncoder(GUID_ContainerFormatPng,nullptr,&encoder))&&SUCCEEDED(encoder->Initialize(stream.Get(),WICBitmapEncoderNoCache))&&SUCCEEDED(encoder->CreateNewFrame(&frame,nullptr))&&SUCCEEDED(frame->Initialize(nullptr))&&SUCCEEDED(frame->SetSize(desc.Width,desc.Height))){auto format=GUID_WICPixelFormat32bppBGRA;if(SUCCEEDED(frame->SetPixelFormat(&format))&&SUCCEEDED(factory->CreateFormatConverter(&convert))&&SUCCEEDED(convert->Initialize(bitmap.Get(),format,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom))&&SUCCEEDED(frame->WriteSource(convert.Get(),nullptr))&&SUCCEEDED(frame->Commit())&&SUCCEEDED(encoder->Commit()))ok=true;}}
  if(SUCCEEDED(com))CoUninitialize();g.context11->Unmap(staging.Get(),0);return ok;
 }
-bool Present(Graphics& g){
+bool Present(Graphics& g,bool present1=false){
  MSG msg{};while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){TranslateMessage(&msg);DispatchMessageW(&msg);}
  const float color[4]={.07f,.06f,.09f,1};
  if(!g.dx12){
@@ -54,6 +55,10 @@ bool Present(Graphics& g){
   ID3D12CommandList* lists[]={g.command.Get()};g.queue->ExecuteCommandLists(1,lists);
   if(FAILED(g.queue->Signal(g.fence.Get(),++g.fenceValue)))return false;
   if(g.fence->GetCompletedValue()<g.fenceValue&&(FAILED(g.fence->SetEventOnCompletion(g.fenceValue,g.event))||WaitForSingleObject(g.event,3000)!=WAIT_OBJECT_0))return false;
+ }
+ if(present1){
+  ComPtr<IDXGISwapChain1> chain;DXGI_PRESENT_PARAMETERS args{};
+  return SUCCEEDED(g.swap.As(&chain))&&SUCCEEDED(chain->Present1(1,0,&args));
  }
  return SUCCEEDED(g.swap->Present(1,0));
 }
@@ -179,6 +184,29 @@ struct Check {
   if(!clearedAfterResize)return Fail("resize_state","ready event or renderer state still set before the next Present");
   return true;
  }
+ bool checkMinimized=false;
+ // Change the minimized style only on our hidden probe, never the active desktop window.
+ bool MeasureMinimized(){
+  const auto style=GetWindowLongPtrW(hwnd,GWL_STYLE);
+  if(visible||IsIconic(hwnd))return Fail("minimized","expected a hidden test window");
+  auto sample=[&](const char* stage){
+   using namespace std::chrono;
+   if(!Frame())return false;
+   const auto start=steady_clock::now();
+   for(int i=0;i<10;++i){
+    if(!Present(g,(i&1)!=0))return false;
+    ++presents;
+   }
+   const double sec=duration<double>(steady_clock::now()-start).count();
+   std::printf("PACING %s: %.3f s, %.2f fps\n",stage,sec,10.0/sec);
+   return true;
+  };
+  if(GetForegroundWindow()==hwnd||!sample("unfocused"))return Fail("minimized","unfocused baseline failed");
+  SetWindowLongPtrW(hwnd,GWL_STYLE,style|WS_MINIMIZE);
+  const bool measured=IsIconic(hwnd)&&sample("minimized");
+  SetWindowLongPtrW(hwnd,GWL_STYLE,style);
+  return (measured&&!IsIconic(hwnd)&&GetForegroundWindow()!=hwnd&&sample("restored-unfocused"))||Fail("minimized","window state or present failed");
+ }
  bool Shutdown(){
   gpuDrained=!g.dx12||!g.queue.Get()||!g.fence.Get()||!g.event||GpuIdle(g);
   if(!gpuDrained)Fail("gpu_idle","host DX12 queue did not drain before stop");
@@ -231,6 +259,7 @@ struct Check {
    opened=menuKey?KeyCycle():Call("NickelProbeOpenMenu");if(!opened&&!menuKey)Fail("open_menu","NickelProbeOpenMenu rejected");Mark("open_menu",opened);
    if(opened){drawn=WaitDrawn()&&HoldVisible();Mark("menu_drawn",drawn);}
   }
+  if(drawn&&checkMinimized)drawn=MeasureMinimized();
   if(drawn&&DoResize()){
    Mark("resize_buffers",true);
    reinitialized=WaitReady("reinitialize",phase());Mark("reinitialize",reinitialized);
@@ -279,6 +308,7 @@ void Report(const Check& c,const char* path){
 }
 int wmain(int argc,wchar_t** argv){
  Check c;c.started=GetTickCount64();
+ for(int i=1;i<argc;++i)if(!wcscmp(argv[i],L"--background-fps"))c.checkMinimized=true;
  for(int i=1;i<argc;++i){auto arg=std::wstring(argv[i]);if(arg==L"--motion"){c.motion=true;SetEnvironmentVariableW(L"NICKEL_REVIEW_MOTION",L"1");}else if(arg==L"--dx12")c.dx12=true;else if(arg==L"--visible")c.visible=true;else if(arg==L"--review"){c.visible=true;c.review=true;}else if(arg==L"--snapshot")c.review=true;else if(arg==L"--panels")c.panels=true;else if(arg==L"--menu-key")c.menuKey=true;}
  if(c.panels||c.menuKey){
   // Use only generated test data, even when the probe runs outside CTest.
