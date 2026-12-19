@@ -659,7 +659,20 @@
   "Path HUD": "Интерфейс маршрута",
   "Show goal, distance and obstacles": "Показывать цель, расстояние и препятствия",
   "Mining Statistics": "Статистика добычи",
-  "Show blocks mined, active time and blocks per hour": "Показывать добытые блоки, активное время и блоки в час"
+  "Show blocks mined, active time and blocks per hour": "Показывать добытые блоки, активное время и блоки в час",
+  "DPS timing while holding Space": "DPS · с пробелом ждёт спуска",
+  "Extra wait": "Ожидание крита",
+  "Maximum wait after recovery. Sprint pauses automatically for the hit": "Сколько ждать крит после восстановления цели. Спринт прерывается автоматически на время удара",
+  "Queue manual hits against players only": "Ожидать крит только при ударе по игроку",
+  "Show timing": "Показать тайминг",
+  "Show the queued hit and remaining delay": "Показывать состояние удара и остаток задержки",
+  "Waiting for cooldown": "Пауза между сериями",
+  "Waiting for sprint to stop": "Жду остановки спринта",
+  "Limited space": "Мало места",
+  "Descent attack": "Удар на спуске",
+  "Normal attack": "Обычная атака",
+  "Waiting for your jump": "Жду твой прыжок",
+  "Waiting for descent": "Ожидание спуска"
  },
  "tr": {
   "theme": "tema",

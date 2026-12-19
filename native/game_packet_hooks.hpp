@@ -26,7 +26,13 @@ inline bool GameSendCancelled(uintptr_t p){static volatile long stopped[7]{};
  GuardVoid("Packet send: silent rotation",&stopped[2],rotationSilent,p);GuardVoid("Packet send: Kill Aura",&stopped[3],sendCombat,p);
  return GuardBool("Packet send: movement",&stopped[4],sendMovement,p)||GuardBool("Packet send: Backtrack",&stopped[5],sendBacktrack,p)||
   GuardBool("Packet send: utility",&stopped[6],sendUtility,p);}
-inline void GameSendDispatch(void* self,void* packet){if(GameSendCancelled((uintptr_t)packet))return;gameSendOriginal(self,packet);}
+inline void(*volatile observeCritMotion)(uintptr_t packet)=nullptr;
+inline void GameSendDispatch(void* self,void* packet){
+ if(GameSendCancelled((uintptr_t)packet))return;
+ static volatile long motionFault=0;
+ GuardVoid("Crit Helper: movement",&motionFault,observeCritMotion,(uintptr_t)packet);
+ gameSendOriginal(self,packet);
+}
 struct SendDepthScope{SendDepthScope(){++sendDepth;}~SendDepthScope(){--sendDepth;}};   // balanced on every exit
 inline void GameSendDetour(void* self,void* packet){SendDepthScope depth;GameSendDispatch(self,packet);}
 inline int InstallSendHook(void(*log)(const char*)){static int state=0;if(state)return state;state=-1;uintptr_t base{};uint32_t size{};if(!Supported(&base,&size))return state;

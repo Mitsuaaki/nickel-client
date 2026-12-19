@@ -13,6 +13,7 @@
 // keep their layout (same factory code). CompoundTag reads (enchantments) are off there.
 #pragma once
 #include "game_read.hpp"
+#include "crit_helper.hpp"
 #include "game_packet_hooks.hpp"
 #include <MinHook.h>
 #include <mutex>
@@ -63,7 +64,7 @@ inline bool Reach(uintptr_t local,uintptr_t target,float* distance){
 }
 
 struct PacketEvent{uint64_t actor;uint8_t type;uint64_t tick;};
-struct Events{std::mutex guard;uint64_t attackTarget=0,attackTick=0;uint32_t attackSerial=0,worldSerial=0;float reach=-1;std::vector<PacketEvent> packets;};
+struct Events{std::mutex guard;nickel::crit::History critHistory;uint64_t attackTarget=0,attackTick=0;uint32_t attackSerial=0,worldSerial=0;float reach=-1;std::vector<PacketEvent> packets;};
 inline Events& Shared(){static Events* events=new Events;return *events;}
 using AttackFunction=bool(*)(void*,void*,bool,void*);using PacketFunction=void(*)(void*,void*,void*,void*);
 inline AttackFunction attackOriginal=nullptr;inline PacketFunction actorEventOriginal=nullptr,startGameOriginal=nullptr;
@@ -81,20 +82,20 @@ inline bool AttackDetour(void* mode,void* target,bool flag,void* extra){
   if(GuardBool("Attack: Hit Select",&stopped[2],combatCancel,local,hit))return false;
   GuardVoid("Attack: health prediction",&stopped[3],predictAttack,local,hit);
   GuardVoid("Attack: Reach",&stopped[4],combatAttack);
-  if(RuntimeId((uintptr_t)target,&id)){float reach=-1;if(!Reach(context.actor,(uintptr_t)target,&reach))reach=-1;auto& events=Shared();std::lock_guard<std::mutex> lock(events.guard);events.attackTarget=id;events.attackTick=GetTickCount64();events.reach=reach;++events.attackSerial;}}
+  if(RuntimeId((uintptr_t)target,&id)){float reach=-1;if(!Reach(context.actor,(uintptr_t)target,&reach))reach=-1;auto& events=Shared();std::lock_guard<std::mutex> lock(events.guard);events.attackTarget=id;events.attackTick=GetTickCount64();events.critHistory.note(id,0,events.attackTick);events.reach=reach;++events.attackSerial;}}
  return attackOriginal(mode,target,flag,extra);
 }
 inline void ActorEventDetour(void* self,void* sender,void* callback,void* shared){
  if(ReceiveFilter(shared))return;   // PacketReceiveEvent cancelled by a Utility subscriber
  uint64_t packet{},actor{};uint8_t type{};
  if(Read((uintptr_t)shared,&packet)&&packet&&Read(packet+0x30,&actor)&&Read(packet+0x38,&type)&&(type==2||type==3)){static volatile long stopped=0;GuardVoid("ActorEvent: health prediction",&stopped,predictActorEvent,actor,type);}
- if(Read((uintptr_t)shared,&packet)&&packet&&Read(packet+0x30,&actor)&&Read(packet+0x38,&type)&&(type==2||type==3||type==0x41)){auto& events=Shared();std::lock_guard<std::mutex> lock(events.guard);if(events.packets.size()<512)events.packets.push_back({actor,type,GetTickCount64()});}
+ if(Read((uintptr_t)shared,&packet)&&packet&&Read(packet+0x30,&actor)&&Read(packet+0x38,&type)&&(type==2||type==3||type==0x41)){auto& events=Shared();std::lock_guard<std::mutex> lock(events.guard);const auto now=GetTickCount64();if(type==2||type==3)events.critHistory.note(actor,type,now);if(events.packets.size()<512)events.packets.push_back({actor,type,now});}
  actorEventOriginal(self,sender,callback,shared);
 }
 inline PacketFunction levelEventOriginal=nullptr;
 // #195 0x23a7260: LevelEventPacket receive (id 0x19); packet +0x30 event id, +0x34 position, +0x40 data
 inline void LevelEventDetour(void* self,void* sender,void* callback,void* shared){if(ReceiveFilter(shared))return;uint64_t packet{};static volatile long stopped=0;if(Read((uintptr_t)shared,&packet)&&packet)GuardVoid("LevelEvent: health prediction",&stopped,predictLevelEvent,packet);levelEventOriginal(self,sender,callback,shared);}
-inline void StartGameDetour(void* self,void* sender,void* callback,void* shared){if(ReceiveFilter(shared))return;FeatureNewWorld();{auto& events=Shared();std::lock_guard<std::mutex> lock(events.guard);++events.worldSerial;events.packets.clear();}startGameOriginal(self,sender,callback,shared);}
+inline void StartGameDetour(void* self,void* sender,void* callback,void* shared){if(ReceiveFilter(shared))return;FeatureNewWorld();{auto& events=Shared();std::lock_guard<std::mutex> lock(events.guard);++events.worldSerial;events.critHistory={};events.packets.clear();}startGameOriginal(self,sender,callback,shared);}
 // 1: hooks installed; -1: refused (wrong game build, unexpected bytes or MinHook failure). Only tried once.
 inline int InstallEvents(void(*log)(const char*)){
  static int state=0;if(state)return state;state=-1;uintptr_t base{};uint32_t size{};if(!Supported(&base,&size)){if(log)log("Game events: not the supported Minecraft image, no game hook installed");return state;}

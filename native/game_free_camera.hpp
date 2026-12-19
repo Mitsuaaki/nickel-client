@@ -157,14 +157,31 @@ inline void(*volatile sprintMoveC)(uint64_t input,uint64_t state,uint64_t flags,
 inline void(*volatile sprintInventory)(uint64_t input,uint64_t state,uint64_t movement)=nullptr;   // Inventory Move (movement/speed_and_sprint.hpp)
 inline bool(*volatile sprintAutoSprint)(uint64_t input,uint64_t movement,uint64_t intent,uint64_t* old)=nullptr;   // Auto Sprint (movement/speed_and_sprint.hpp)
 inline void(*volatile sprintAutoRestore)(uint64_t movement,uint64_t old)=nullptr;
+inline bool(*volatile sprintCritHelper)(uintptr_t input,uintptr_t state,uintptr_t intent,bool* interrupt)=nullptr;
+// A latched sprint needs a forward release in the sprint decision itself.
+// Keep the real keys, lateral motion and jump intact and restore forward immediately.
+inline bool SprintBreakForward(uint64_t movement,float* previous){
+ if(!movement||!Read(movement+sizeof(float),previous)||!std::isfinite(*previous)||*previous<=0)return false;
+ reinterpret_cast<float*>(movement)[1]=0.f;
+ return true;
+}
+inline void SprintRestoreForward(uint64_t movement,float previous){
+ reinterpret_cast<float*>(movement)[1]=previous;
+}
 inline void FreeCameraSprintDetour(uint64_t a,uint64_t b,uint64_t c,uint64_t d,uint64_t e,uint64_t f,uint64_t g,uint64_t input,uint64_t i,uint64_t j,uint64_t flags,uint64_t movement,uint64_t m,uint64_t n){
  FreeCameraSprintGuarded(input,movement,flags);if(auto dv=sprintDev)dv(input,j,movement);if(auto u=sprintUtility)u(input,j);if(auto mv=sprintMovement)mv(input,j,flags);if(auto sc=sprintScript)sc(input,j,movement);if(auto pb=sprintPvpBot)pb(input,j,movement);if(auto pf=sprintPathFinder)pf(input,j,movement);if(auto mc=sprintMoveC)mc(input,j,flags,movement);if(auto cr=sprintCrouch)cr(input,j);
  if(auto iv=sprintInventory)iv(input,j,movement);   // Inventory Move runs before Auto Sprint
- uint64_t forcedOld=0;auto autoSprint=sprintAutoSprint;const bool forced=autoSprint&&autoSprint(input,movement,m,&forcedOld);
+ static volatile long critFault=0;
+ bool interrupt=false;
+ const bool walk=GuardBool("Crit Helper: sprint",&critFault,sprintCritHelper,input,j,m,&interrupt);
+ uint64_t forcedOld=0;auto autoSprint=sprintAutoSprint;const bool forced=!walk&&autoSprint&&autoSprint(input,movement,m,&forcedOld);
  // The game receives the address of a local copy of the 16 bytes at rdx (rdx itself if the read fails); rcx
  // is forwarded.
  struct alignas(16) Copy16{uint8_t bytes[16];};Copy16 copy{};const bool copied=b&&Read(b,&copy);
+ float forward=0;
+ const bool released=walk&&interrupt&&GuardBool("Crit Helper: release",&critFault,SprintBreakForward,movement,&forward);
  freeCameraSprintOriginal(a,copied?(uint64_t)&copy:b,c,d,e,f,g,input,i,j,flags,movement,m,n);
+ if(released)GuardVoid("Crit Helper: restore",&critFault,SprintRestoreForward,movement,forward);
  if(forced)if(auto restore=sprintAutoRestore)restore(movement,forcedOld);   // the game saw the forced vector; the old one is put back
 }
 // PacketSendEvent: shared hook (game_packet_hooks.hpp), subscriber FreeCameraPacketGuarded.
