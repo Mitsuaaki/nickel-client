@@ -62,6 +62,7 @@ inline bool NoPacketWork(uintptr_t packet){auto& n=NoPacket();AcquireSRWLockShar
  if(!on)return false;if(!filter)return true;const int id=PacketId(packet);for(int x:ids)if(x==id)return true;return false;}
 inline bool NoPacketGuarded(uintptr_t packet){__try{return NoPacketWork(packet);}__except(EXCEPTION_EXECUTE_HANDLER){return false;}}
 // Luau scripts (native/script_engine.hpp): "." commands, packetSend, tick.
+inline std::atomic<void(*)()> commandBindTick{nullptr};
 inline bool(*volatile scriptSend)(uintptr_t)=nullptr;inline void(*volatile scriptTick)()=nullptr;
 inline void(*volatile playerSendC)(uintptr_t)=nullptr;inline void(*volatile playerTickC)()=nullptr;   // Player batch C (player/pearls_fishing_and_regen.hpp)
 inline bool UtilitySend(uintptr_t packet){if(NoPacketGuarded(packet))return true;if(auto ss=scriptSend)if(ss(packet))return true;if(auto pc=playerSendC)pc(packet);InvSendObserve(packet,PacketId(packet));InstaPacketSend(packet);PacketLoggerSend(packet);return false;}
@@ -71,5 +72,10 @@ inline bool UtilitySend(uintptr_t packet){if(NoPacketGuarded(packet))return true
 inline void PvpBotLevelTick();   // game_pvp_bot.hpp
 inline void MoveATick();inline void MoveBTick();inline void MoveCTick();inline void AutoMlgTick();inline void PfTick();inline void PearlChaserTick();   // game_movement_a..e.hpp
 inline void UtilityTick(){{Context c{};if(Local(&c)){uint64_t level{};if(Read(c.actor+F_ACTOR(0x200),&level)&&level&&currentTickLevel&&(uint64_t)currentTickLevel!=level)return;   // singleplayer: the local server level ticks on another thread; modules run on the client level tick only (as on a remote server)
- ItemRegistryCapture(c);static bool told=false;if(!told&&ItemRegistry().control.load()&&actionLog){told=true;actionLog("Actions: item registry seen on the level tick (lent to other threads for item descriptors)");}}}if(auto st=scriptTick)st();AirPlaceTick();AutoBlockTick();BedBreakerTick();BaseFinderTick();PlayerTick();Move3Tick();MoveATick();MoveBTick();MoveCTick();AutoMlgTick();PvpBotLevelTick();PfTick();PearlChaserTick();SchematicTick();ScaffoldTick();NukerTick();MineAuraTick();WindChargeTick();PearlCatchTick();TimerTick();VisualRangeTick();SpammerTick();AutoDisconnectTick();SkinStealerTick();WorldSeedTick();OreTick();if(auto pt=playerTickC)pt();Move2Tick();}   // No Fall last: it caps the velocity the other modules set
+ ItemRegistryCapture(c);static bool told=false;if(!told&&ItemRegistry().control.load()&&actionLog){told=true;actionLog("Actions: item registry seen on the level tick (lent to other threads for item descriptors)");}}}
+ if(auto cb=commandBindTick.load(std::memory_order_acquire)){
+  static volatile long stopped=0;
+  GuardVoid("Command binding",&stopped,cb);
+ }
+ if(auto st=scriptTick)st();AirPlaceTick();AutoBlockTick();BedBreakerTick();BaseFinderTick();PlayerTick();Move3Tick();MoveATick();MoveBTick();MoveCTick();AutoMlgTick();PvpBotLevelTick();PfTick();PearlChaserTick();SchematicTick();ScaffoldTick();NukerTick();MineAuraTick();WindChargeTick();PearlCatchTick();TimerTick();VisualRangeTick();SpammerTick();AutoDisconnectTick();SkinStealerTick();WorldSeedTick();OreTick();if(auto pt=playerTickC)pt();Move2Tick();}   // No Fall last: it caps the velocity the other modules set
 }

@@ -25,6 +25,7 @@
 #include <dcomp.h>
 #include <thread>
 #include "menu.hpp"
+#include "minimized_fps.hpp"
 #include "probe_api.hpp"
 #include "game_materials.hpp"
 using Microsoft::WRL::ComPtr;
@@ -105,7 +106,7 @@ void DecodeLogo(){
 // Input message queue: filled by the window procedure, drained by the render thread right before NewFrame.
 // Calling ImGui directly from the window procedure would need the render lock, which is held almost constantly,
 // so most clicks would be dropped.
-struct InputMessage{HWND hwnd;UINT message;WPARAM wparam;LPARAM lparam;};std::mutex inputQueueMutex;std::vector<InputMessage> inputQueue;
+struct InputMessage{HWND hwnd;UINT message;WPARAM wparam;LPARAM lparam;uint64_t bindGeneration=0;};std::mutex inputQueueMutex;std::vector<InputMessage> inputQueue;
 bool InputForMenu(UINT message){return (message>=WM_MOUSEFIRST&&message<=WM_MOUSELAST)||(message>=WM_KEYFIRST&&message<=WM_KEYLAST)||message==WM_MOUSELEAVE||message==WM_SETFOCUS||message==WM_KILLFOCUS||message==WM_INPUTLANGCHANGE;}
 LRESULT CALLBACK WindowProc(HWND hwnd,UINT message,WPARAM wparam,LPARAM lparam){
  auto& input=nickel::practice::Input();
@@ -124,12 +125,16 @@ LRESULT CALLBACK WindowProc(HWND hwnd,UINT message,WPARAM wparam,LPARAM lparam){
   return message==WM_NCACTIVATE?TRUE:0;
  const bool menuKey=(message==WM_KEYDOWN||message==WM_SYSKEYDOWN)&&!(lparam&(1LL<<30))&&overlay::MenuKeyMatches(wparam,lparam);
  if(menuKey&&!overlay::RecordingKey()&&overlay::CanToggleNow()){QueueMenuToggle();return 0;}
+ if(message==WM_KILLFOCUS||message==WM_DESTROY||(message==WM_ACTIVATEAPP&&!wparam))overlay::CancelBindInput();
  if(message==WM_KILLFOCUS||message==WM_DESTROY)menuCommand.store(MenuCommand::Close);
  if(message==WM_KEYDOWN&&wparam==VK_ESCAPE&&overlay::MenuIsOpen()&&!overlay::RecordingKey()){menuCommand.store(MenuCommand::Close);return 0;}
- if(InputForMenu(message)){std::lock_guard<std::mutex> lock(inputQueueMutex);
+ if(InputForMenu(message)){
+  const bool key=message==WM_KEYDOWN||message==WM_SYSKEYDOWN||message==WM_KEYUP||message==WM_SYSKEYUP;
+  const auto generation=key?overlay::BindGeneration():0;
+  std::lock_guard<std::mutex> lock(inputQueueMutex);
   // Consecutive mouse moves collapse into the last one (only the final position matters); buttons, keys, wheel and focus events are never dropped, only an absurd backlog evicts the oldest move first.
   if(message==WM_MOUSEMOVE&&!inputQueue.empty()&&inputQueue.back().message==WM_MOUSEMOVE)inputQueue.back()={hwnd,message,wparam,lparam};
-  else{if(inputQueue.size()>=4096){auto oldest=std::find_if(inputQueue.begin(),inputQueue.end(),[](const InputMessage& queued){return queued.message==WM_MOUSEMOVE;});if(oldest!=inputQueue.end())inputQueue.erase(oldest);}if(inputQueue.size()<16384)inputQueue.push_back({hwnd,message,wparam,lparam});}}
+  else{if(inputQueue.size()>=4096){auto oldest=std::find_if(inputQueue.begin(),inputQueue.end(),[](const InputMessage& queued){return queued.message==WM_MOUSEMOVE;});if(oldest!=inputQueue.end())inputQueue.erase(oldest);}if(inputQueue.size()<16384)inputQueue.push_back({hwnd,message,wparam,lparam,generation});}}
  if(overlay::MenuIsOpen()){
   if(message==WM_INPUT)return DefWindowProcW(hwnd,message,wparam,lparam);
   if((message>=WM_MOUSEFIRST&&message<=WM_MOUSELAST)||message==WM_KEYDOWN||message==WM_CHAR)return 0;
@@ -375,8 +380,7 @@ void HideRender(){auto& h=Hide();auto index=h.chain->GetCurrentBackBufferIndex()
  if(FAILED(list12->Close()))return;ID3D12CommandList* lists[]={list12.Get()};queue12->ExecuteCommandLists(1,lists);frame.fence=++fenceValue;if(SUCCEEDED(queue12->Signal(fence12.Get(),frame.fence)))++submittedFrames;StampUploads(frame.fence);
  // Do not block the game thread on the compositor: a dropped overlay frame is harmless, the next one re-renders into the same buffer.
  if(h.chain->Present(0,DXGI_PRESENT_DO_NOT_WAIT)==DXGI_ERROR_WAS_STILL_DRAWING)return;}
-void Draw(IDXGISwapChain* swap,UINT flags){
- if(flags&DXGI_PRESENT_TEST)return;std::lock_guard<std::recursive_mutex> lock(renderMutex);
+void DrawFrame(IDXGISwapChain* swap){
  if(!context&&!Initialize(swap))return;if(swap!=activeSwap)return;
  if(resizeWait&&fence12){
   if(retryResizeSignal){
@@ -395,7 +399,16 @@ void Draw(IDXGISwapChain* swap,UINT flags){
  const auto command=menuCommand.exchange(MenuCommand::None);
  if(command==MenuCommand::Close)overlay::CloseMenu(gameWindow);
  else if(command==MenuCommand::Toggle||(command==MenuCommand::Open&&!overlay::MenuIsOpen()))overlay::ToggleMenu(gameWindow);
- {std::vector<InputMessage> pending;{std::lock_guard<std::mutex> queueLock(inputQueueMutex);pending.swap(inputQueue);}for(auto& input:pending){if((input.message==WM_KEYDOWN||input.message==WM_SYSKEYDOWN)&&!(input.lparam&(1LL<<30)))overlay::HandleKey((unsigned)input.wparam,input.lparam);ImGui_ImplWin32_WndProcHandler(input.hwnd,input.message,input.wparam,input.lparam);}}
+ {std::vector<InputMessage> pending;
+  {std::lock_guard<std::mutex> queueLock(inputQueueMutex);pending.swap(inputQueue);}
+  for(auto& input:pending){
+   if((input.message==WM_KEYDOWN||input.message==WM_SYSKEYDOWN)&&!(input.lparam&(1LL<<30)))
+    overlay::HandleKey((unsigned)input.wparam,input.lparam,input.bindGeneration);
+   else if(input.message==WM_KEYUP||input.message==WM_SYSKEYUP)
+    overlay::ReleaseKey((unsigned)input.wparam,input.bindGeneration);
+   ImGui_ImplWin32_WndProcHandler(input.hwnd,input.message,input.wparam,input.lparam);
+  }
+ }
  // new font sizes baked between two frames: drop the font texture, the backend recreates it in NewFrame
  if(overlay::FontsRebuild()){if(backend==Backend::DX11)ImGui_ImplDX11_InvalidateDeviceObjects();else{Flush12();ImGui_ImplDX12_InvalidateDeviceObjects();}}
  if(backend==Backend::DX11)ImGui_ImplDX11_NewFrame();else ImGui_ImplDX12_NewFrame();ImGui_ImplWin32_NewFrame();ImGui::GetIO().MouseDrawCursor=overlay::MenuIsOpen();
@@ -412,6 +425,22 @@ void Draw(IDXGISwapChain* swap,UINT flags){
   ComPtr<IDXGISwapChain3> chain;if(FAILED(swap->QueryInterface(IID_PPV_ARGS(&chain))))return;auto index=chain->GetCurrentBackBufferIndex();if(index>=frames.size())return;auto& frame=frames[index];if(!FenceWait(frame.fence)||FAILED(frame.allocator->Reset())||FAILED(list12->Reset(frame.allocator.Get(),nullptr)))return;
   D3D12_RESOURCE_BARRIER barrier{};barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;barrier.Transition.pResource=frame.buffer.Get();barrier.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;barrier.Transition.StateBefore=D3D12_RESOURCE_STATE_PRESENT;barrier.Transition.StateAfter=D3D12_RESOURCE_STATE_RENDER_TARGET;list12->ResourceBarrier(1,&barrier);list12->OMSetRenderTargets(1,&frame.rtv,FALSE,nullptr);ID3D12DescriptorHeap* heaps[]={srvHeap.Get()};list12->SetDescriptorHeaps(1,heaps);RecordUploads();currentFrameIndex=index;currentFrame=&frame;ImGui_ImplDX12_RenderDrawData(ImGui::GetDrawData(),list12.Get());currentFrame=nullptr;std::swap(barrier.Transition.StateBefore,barrier.Transition.StateAfter);list12->ResourceBarrier(1,&barrier);if(FAILED(list12->Close()))return;ID3D12CommandList* lists[]={list12.Get()};queue12->ExecuteCommandLists(1,lists);frame.fence=++fenceValue;if(SUCCEEDED(queue12->Signal(fence12.Get(),frame.fence)))++submittedFrames;StampUploads(frame.fence);
  }
+}
+// Both Present paths share this gate. Never delay the capture chain or wait under renderMutex.
+void Draw(IDXGISwapChain* swap,UINT flags){
+ if(flags&DXGI_PRESENT_TEST)return;
+ HWND window{};int limit{};
+ {
+  std::lock_guard<std::recursive_mutex> lock(renderMutex);
+  DrawFrame(swap);
+  if(swap!=activeSwap||(flags&DXGI_PRESENT_DO_NOT_WAIT))return;
+  window=gameWindow;limit=overlay::minimizedFps;
+ }
+ static thread_local nickel::render::BackgroundPacer pacer;
+ const HWND root=limit&&window?GetAncestor(window,GA_ROOT):nullptr;
+ pacer.pace(limit,[root]{return root&&nickel::render::inBackground(IsIconic(root)!=FALSE,GetForegroundWindow()==root);},
+            []{return std::chrono::steady_clock::now();},
+            [](auto delay){std::this_thread::sleep_for(delay);});
 }
 std::atomic<bool> sawPresent{false},sawPresent1{false};
 // Vsync Disabler (applied in the Present hook): outside DXGI_PRESENT_TEST and for the game's swap chain, sync

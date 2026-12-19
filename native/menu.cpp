@@ -97,6 +97,7 @@
 #include "game_items.hpp"
 #include "game_sound.hpp"
 #include "player/inventory_transfers.hpp"
+#include "command_bindings.hpp"
 #include "public_page.hpp"      // PUBLIC: what the pages do (public_ui.hpp draws them); no sign-in, an install key
 #include "generated_arrow_shape.hpp"
 #include "../include/nickel/visual_projection.hpp"
@@ -338,6 +339,8 @@ void Save(const Module& module,const Setting* setting=nullptr){
  if(setting){auto value=(setting->kind=="number"||setting->kind=="bool")?std::to_string(setting->number):setting->kind=="range"?std::to_string(setting->number)+";"+setting->text:setting->text;pendingSaves.Put(configPath,Wide(module.id),Wide(setting->id),Wide(value).c_str());}
  else pendingSaves.Put(configPath,Wide(module.id),L"enabled",module.enabled?L"1":L"0");
 }
+#include "menu_binds.hpp"
+#include "menu_command_rows.hpp"
 std::string Plain(double value,double step){char text[48]{};snprintf(text,sizeof(text),step>=1?"%.0f":step>=.1?"%.1f":"%.2f",value);return text;}
 std::string Unit(const Setting& setting,double value){if(value==1&&(setting.unit==" blocks"||setting.unit==" chunks"||setting.unit==" ticks"))return setting.unit.substr(0,setting.unit.size()-1);return setting.unit;}
 std::string Number(const Setting& setting){return Plain(setting.number,setting.step)+Unit(setting,setting.number);}
@@ -375,8 +378,10 @@ void GradientEnds(const std::string& module,const std::string& text,std::string 
 std::vector<Module> defaults;
 // Preferences are local state only; no gameplay callbacks are invoked here.
 void ReadPreferences(){
+ binds::clear();
  ++settingsRevision;FlushSaves();WritePrivateProfileStringW(nullptr,nullptr,nullptr,configPath.c_str());   // flush the Windows INI cache (file was replaced)
  config::LoadPreferences(configPath,defaults,modules,keybinds,keycodes);
+ binds::load();
 }
 }
 
@@ -446,7 +451,16 @@ void SetWindow(HWND hwnd){gameWindowForKeys=hwnd;}
 // Key code of a key setting ("Name|code"), 0 if none.
 int SettingKey(const Module& item,const char* id){for(auto& setting:item.settings)if(setting.id==id){const size_t bar=setting.text.find('|');return bar==std::string::npos?0:atoi(setting.text.c_str()+bar+1);}return 0;}
 bool MenuKeyMatches(unsigned long long wparam,long long lparam){return MenuKeyIs(wparam,lparam);}
-bool RecordingKey(){return opened&&(typingValue||hudEditing||listeningSetting||listening>=0||listening<=-100);}
+unsigned long long BindGeneration(){
+ const auto current=binds::generation.load();
+ return GameplayInputAllowed()?current:0;
+}
+void CancelBindInput(){++binds::generation;}
+void ReleaseKey(unsigned vk,unsigned long long generation){
+ binds::restore(int(vk));
+ if(!opened)binds::edge(int(vk),false,generation);
+}
+bool RecordingKey(){return opened&&(binds::recording>=0||typingValue||hudEditing||listeningSetting||listening>=0||listening<=-100);}
 // Called on the render thread for each initial key press (overlay.cpp drains its queue before every frame).
 // Menu open with a "Keybind" pill listening: the key is recorded (Escape, Backspace, Delete clear it).
 // Menu closed: the key toggles every module bound to it.
@@ -456,7 +470,7 @@ std::array<int,7> KeystrokeCustom(const Module& keys){std::array<int,7> out{};co
 void KeystrokeBind(int index,int code){Module* keys=nullptr;for(auto& m:modules)if(m.id=="keystrokes")keys=&m;if(!keys||index<0||index>6)return;auto custom=KeystrokeCustom(*keys);custom[index]=code;
  for(auto& st:keys->settings)if(st.id=="custom_keys"){std::string text;for(int i=0;i<7;++i){if(i)text+=",";text+=std::to_string(custom[i]);}st.text=text;Save(*keys,&st);}}
 void CloseSeedWindow();   // menu_seed.hpp
-void HandleKey(unsigned vk,long long lparam){
+void HandleKey(unsigned vk,long long lparam,unsigned long long generation){
  // Menu key being recorded (Settings > Keybinds): modifiers count with their side; Escape cancels, Backspace / Delete
  // go back to Right Shift.
  if(opened&&listening==-101){auto& key=menuKeys[1];listening=-1;if(vk==VK_ESCAPE)return;unsigned code=SidedKey(vk,lparam);std::wstring name;
@@ -467,6 +481,7 @@ void HandleKey(unsigned vk,long long lparam){
  // re-binding a Keystrokes key: Escape cancels, Backspace / Delete goes back to the game's binding, any other key is taken
  if(keystrokeListening>=0){const int index=keystrokeListening;keystrokeListening=-1;if(vk==VK_ESCAPE)return;KeystrokeBind(index,vk==VK_BACK||vk==VK_DELETE?0:(int)vk);return;}
  if(vk==VK_SHIFT||vk==VK_RSHIFT||vk==VK_LSHIFT||vk==VK_CONTROL||vk==VK_MENU||vk==VK_LWIN||vk==VK_RWIN)return;
+ if(opened&&binds::record(vk,lparam))return;
  if(opened&&packsOpen){for(auto& item:modules)if(item.id=="pack_switcher"&&(vk==VK_ESCAPE||SettingKey(item,"manager_key")==(int)vk)&&gameWindowForKeys){ToggleMenu(gameWindowForKeys);break;}return;}   // pack window: Escape or its key closes it
  if(opened&&seedOpen){auto bound=keycodes.find("world_seed");if(vk==VK_ESCAPE||(bound!=keycodes.end()&&bound->second==(int)vk))CloseSeedWindow();return;}   // World Seed window
  if(opened&&waypointsOpen)return;   // Waypoints manager: text input goes through ImGui
@@ -502,11 +517,20 @@ void HandleKey(unsigned vk,long long lparam){
  for(auto& item:modules)if(item.id=="world_seed"&&!item.enabled&&gameWindowForKeys){auto bound=keycodes.find(item.id);bool dialog=false;for(auto& st:item.settings)if(st.id=="show_in")dialog=st.text=="Dialog";   // World Seed in Dialog mode: its key opens the seed window
   if(dialog&&bound!=keycodes.end()&&bound->second==(int)vk){item.enabled=true;Save(item);seedOpen=true;seedOwnsMenu=true;ToggleMenu(gameWindowForKeys);if(!opened){seedOpen=false;seedOwnsMenu=false;}return;}}
  // "Panic key": turns off every module at once.
- if(menuKeys[0].code==(int)vk){for(auto& item:modules)if(item.enabled){item.enabled=false;Save(item);}return;}
+ if(menuKeys[0].code==(int)vk){binds::clear();for(auto& item:modules)if(item.enabled){item.enabled=false;Save(item);}return;}
  for(auto& bound:configKeys)if(bound.second==(int)vk){LoadConfig(std::string(bound.first));return;}   // config keys take precedence over module keys
  // Click Gui is a shortcut for the same menu, never a persistent toggle.
  if(auto key=keycodes.find("click_gui");key!=keycodes.end()&&key->second==(int)vk&&gameWindowForKeys){ToggleMenu(gameWindowForKeys);return;}
- for(auto& item:modules){auto bound=keycodes.find(item.id);if(bound!=keycodes.end()&&bound->second==(int)vk&&item.id!="player_list"&&item.id!="zoom"&&item.id!="jetpack"){item.enabled=!item.enabled;Save(item);if(item.id!="item_inspect"&&notices.size()<16)notices.push_back({5,item.name,item.enabled?"Enabled":"Disabled"});}}   // Player List is shown while its key is held (see DrawHud)
+ binds::edge(int(vk),true,generation);
+ for(auto& item:modules){
+  auto bound=keycodes.find(item.id);
+  if(bound==keycodes.end()||bound->second!=int(vk))continue;
+  if(binds::eligible(item.id)){
+   if(!binds::modulePress(item,vk,generation))continue;
+  }else item.enabled=!item.enabled;
+  Save(item);
+  if(item.id!="item_inspect"&&notices.size()<16)notices.push_back({5,item.name,item.enabled?"Enabled":"Disabled"});
+ }
 }
 // Mouse release is handled by the GameInput / ClipCursor detours in overlay.cpp; calling the game's own cursor
 // functions here caused a downward camera jump when opening the menu.
@@ -515,6 +539,8 @@ std::atomic<ULONGLONG> gameLockAt{0},gameUnlockAt{0};
 void NoteGameCursor(bool lock){(lock?gameLockAt:gameUnlockAt).store(GetTickCount64());}
 void ToggleMenu(HWND hwnd){
  if(!opened&&!KeysAllowed()){mapOpen=false;return;}
+ CancelBindInput();binds::restore(0);binds::recording=-1;
+ if(binds::saveAt)binds::save();
  opened=!opened;game::menuPause=opened.load();
  if(opened){menuOpenedAt=GetTickCount64();for(int i=0;i<game::kScreenSlots;++i){const ULONGLONG at=game::otherScreenAt[i].load();menuOpenScreens[i]=at&&menuOpenedAt-at<250?game::otherScreenHash[i].load():0;}game::Context c{};menuOpenedInWorld=game::Local(&c);menuOpenedPlaying=Playing();}
  if(opened){GetClipCursor(&previousClip);ClipCursor(nullptr);cursorBalance=0;for(int i=0;i<16;++i){++cursorBalance;if(ShowCursor(TRUE)>=0)break;}SetCursor(LoadCursor(nullptr,IDC_ARROW));}
@@ -609,9 +635,21 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
   if(!shownId.empty()){DrawRegistryIcon(d,shownId,false,R(116,10),R(181,75),opacity);const std::string label=PrettyId(shownId);Label(d,regular,12*s,R(148.5f-TextWidth(regular,12,label.c_str())/2,82),label.c_str(),muted);}
   else Label(d,regular,13*s,R(148.5f-TextWidth(regular,13,"Failed to find item")/2,45),"Failed to find item",muted);
   y+=114;d->AddLine(R(24,-5),R(273,-5),Rgba(255,255,255,.07f*opacity),1);}
- else{Label(d,semibold,15*s,R(24,0),"Keybind",text);auto bound=keybinds.find(m.id);bool waiting=listening==(int)(&m-&modules[0]);
-  float w=pill(waiting?"...":bound==keybinds.end()?"None":bound->second.c_str(),Rgba(255,255,255,(waiting?.16f:.08f)*opacity),muted,48);
+ else{auto bound=keybinds.find(m.id);bool waiting=listening==(int)(&m-&modules[0]);
+  const bool hasMode=binds::eligible(m.id);
+  const auto keyLabel=Fit(bold,12,waiting?"...":bound==keybinds.end()?"None":bound->second,hasMode?76.f:160.f);
+  float w=pill(keyLabel.c_str(),Rgba(255,255,255,(waiting?.16f:.08f)*opacity),muted,48);
+  Label(d,semibold,15*s,R(24,0),Fit(semibold,15,"Keybind",249-w-(hasMode?92:7)).c_str(),text);
   if(Hit("##keybind",R(273-w,-1),ImVec2(w*s,20*s)))listening=waiting?-1:(int)(&m-&modules[0]);
+  if(hasMode){
+   auto mode=binds::module.mode(m.id);
+   const float right=273-w-7;
+   if(binds::choose(("##bind-mode-"+m.id).c_str(),d,mode,R(right-78,-1),R(right,19),s,opacity)){
+    listening=-1;binds::module.modes[m.id]=mode;
+    pendingSaves.Put(configPath,Wide(m.id),L"bind_mode",std::to_wstring(int(mode)).c_str());
+    settingsChangedAt=ImGui::GetTime();settingsDirty=true;if(!currentConfig.empty())configEdited=true;
+   }
+  }
   y+=33;}
  if(!profile){
   const char* help=panel::Help(m.id);
@@ -1012,7 +1050,9 @@ void UpdateHudShown(){
  else if(!hasLocal)playing=false;
  else if(gameScreen)playing=false;   // focused or not: a pause / chat / inventory screen is on
  else if(focused)playing=Playing();
- gameplayInputAllowed.store(!opened&&!hudEditing&&!mapOpen&&!waypointsOpen&&!packsOpen&&focused&&!gameScreen&&!OwnProbe()&&hasLocal&&Playing(),std::memory_order_relaxed);
+ const bool play=!opened&&!hudEditing&&!mapOpen&&!waypointsOpen&&!packsOpen&&focused&&!gameScreen&&!OwnProbe()&&hasLocal&&Playing();
+ if(gameplayInputAllowed.exchange(play,std::memory_order_relaxed)&&!play)CancelBindInput();
+ binds::frame(play);
  // hide 120 ms after leaving play (no flicker when the game briefly shows the cursor); show at once
  if(playing){leftAt=0;hudShown=true;}else{if(!leftAt)leftAt=now;if(now-leftAt>=120)hudShown=false;}
  game::hudHidden.store(!hudShown,std::memory_order_relaxed);
@@ -1020,6 +1060,18 @@ void UpdateHudShown(){
 }
 #include "menu_script_host.hpp"
 #include "script_engine.hpp"
+// Run the command on the client level tick. Only slash commands can leave the client.
+void binds::tick(){
+ std::vector<Request> work;
+ {std::lock_guard<std::mutex> lock(guard);work.swap(pending);game::commandBindTick.store(nullptr,std::memory_order_release);}
+ for(const auto& req:work){
+  game::Context c{};
+  if(!req.allowed(BindGeneration(),GetTickCount64())||!game::Local(&c))continue;
+  const auto& line=req.line;
+  if(line.front()=='/')game::SendCommand(c,line);
+  else if(!game::SchematicCommand(line)&&!game::PfChatCommand(line)&&!ScriptsCommand(line))ScriptsDotFallback(line);
+ }
+}
 #include "hud_crosshair.hpp"
 #include "hud_subtitles.hpp"
 std::string ExtraNumber(double value,int precision,const char* suffix=""){char text[48]{};snprintf(text,sizeof(text),"%.*f",precision,value);std::string out=text;if(out.find('.')!=std::string::npos){while(out.size()>1&&out.back()=='0'&&out[out.size()-2]!='.')out.pop_back();}return out+suffix;}
@@ -1373,7 +1425,7 @@ void DrawHud(ImTextureID logo){
  // key is bound, otherwise while the module is enabled. Names come from game::ReadPlayerNames (guarded game call).
  static Module* playerList=ModuleById("player_list");
  if(playerList&&playerList->enabled){
-  auto bound=keycodes.find("player_list");const bool held=bound==keycodes.end()||((AsyncKey(bound->second)&0x8000)!=0&&(opened||KeysAllowed()));
+  auto bound=keycodes.find("player_list");const bool held=bound==keycodes.end()||!binds::module.legacy("player_list")||((AsyncKey(bound->second)&0x8000)!=0&&(opened||KeysAllowed()));
   static game::PlayerNames names{};static int state=-1,logged=-99;static double next=0;
   if(held&&ImGui::GetTime()>=next){next=ImGui::GetTime()+.5;uint64_t rva=0;state=game::ReadPlayerNames(&names,&rva);if(state!=logged&&WriteLog){logged=state;char line[140]{};snprintf(line,sizeof(line),"Player List: result %d, getter RVA 0x%llx, %d entries, %d names",state,(unsigned long long)rva,names.total,names.count);WriteLog(line);}}
   // Names without colour codes: servers and NPC plugins colour the listed names (§9Blue_1 was drawn as text).
@@ -2565,7 +2617,8 @@ const bool waiting=listening==-100-i;const char* value=waiting?"Press a key...":
   const float h=Animate(std::string("keybind-hover")+key.key,opened&&ImGui::IsMouseHoveringRect(lo,hi)?1.f:0.f,io.DeltaTime),r=Animate(std::string("keybind-recording")+key.key,waiting?1.f:0.f,io.DeltaTime,14);
   const float fill=.08f+.04f*h;d->AddRectFilled(lo,hi,ToU32(MixColor(ImVec4(1,1,1,1),themeLive.accentDeep,r),(fill+(.42f-fill)*r)*a),0);
   Label(d,bold,11*U*s,at(right-w+(w-TextWidth(bold,11*U,value))/2,26*U-.7f*11*U),value,!waiting&&key.name.empty()?Rgba(120,120,132,a):Rgba(190+(int)(65*r),190+(int)(65*r),198+(int)(57*r),a));
-  if(Hit(key.key,lo,ImVec2(w*s,26*U*s)))listening=waiting?-1:-100-i;}
+  if(Hit(key.key,lo,ImVec2(w*s,26*U*s))){binds::recording=-1;listening=waiting?-1:-100-i;}}
+ binds::draw(d,s,areaW,U,row,button,at);
  // ---- ITEM PROFILES: "Profile name" field (168 u) + Add button (56 u), then one row per profile ----
  header("ITEM PROFILES","\xee\x80\x85");
  {const float a=row("profile-add","Add profile","Name a profile, then pick its items."),right=areaW-12*U;
@@ -2793,7 +2846,7 @@ void DrawMenu(float opacity,ImTextureID logo){
   if(active)d->AddRectFilled(P(16,y),P(228,y+entryH),Rgba(20,20,27,opacity),0);else if(hover>.001f)d->AddRectFilled(P(16,y),P(228,y+entryH),Rgba(15,15,20,hover*opacity),0);
   const float glyph=std::min(17.f,entryH-4);DrawIcon(d,i,P(27,y+(entryH-glyph)/2),glyph*s,active?Acc(opacity):Rgba(148,148,160,opacity));Label(d,semibold,13.5f*s,P(52,y+(entryH-16)/2),names[i],active?Rgba(255,255,255,opacity):Rgba(148,148,160,opacity));
   if(PublicTab(i)&&Public().page&&Public().page->AnyUpdate(PublicKindOf(i)))d->AddCircleFilled(P(210,y+entryH/2),2.5f*s,Acc(opacity));   // an installed item of this kind has an update
-  if(Hit(id.c_str(),P(16,y),ImVec2(212*s,pitch*s))){tab=i;if(i<6)category=i;selected=-1;listening=-1;search[0]=0;}
+  if(Hit(id.c_str(),P(16,y),ImVec2(212*s,pitch*s))){tab=i;if(i<6)category=i;selected=-1;listening=-1;binds::recording=-1;search[0]=0;}
  }
  }else{Label(d,semibold,10.5f*s,P(28,88),"LANGUAGE",Rgba(120,120,132,opacity));const float rowPitch=std::clamp((menuH-52-106)/lang::kCount,17.f,28.f),rowH=rowPitch-2,flagH=std::min(14.f,rowH-4),flagW=flagH*1.5f;
   for(int i=0;i<lang::kCount;++i){const float y=106+i*rowPitch;const bool active=i==lang::Current();const std::string id="lang"+std::to_string(i);const float hover=NavHover(id,Hover(P(16,y),ImVec2(212*s,rowPitch*s))?1:0,io.DeltaTime);

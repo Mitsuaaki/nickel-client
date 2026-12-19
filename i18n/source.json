@@ -1868,7 +1868,10 @@
   "Hide in Third Person",
   "Hide the crosshair in third person",
   "Scale with GUI",
-  "Scale the crosshair with the GUI scale"
+  "Scale the crosshair with the GUI scale",
+  "Limit FPS when minimized or out of focus",
+  "FPS Limit",
+  "Maximum frame rate in the background"
  ],
  "menu": [
   "Rotations: rotation manager attached (GameUpdate, LevelTick, screen, camera, PlayerAuthInput)",
@@ -2572,7 +2575,19 @@
   "Items at risk of being dropped",
   "Lower-rated tools, weapons and armor",
   "Check before sharing your screen",
-  "Reset"
+  "Reset",
+  "Command binds",
+  "Server /home or Nickel .help.",
+  "Use / for server commands or . for Nickel commands",
+  "On press",
+  "On release",
+  "Command",
+  "On press (optional)",
+  "On release (optional)",
+  "Next press (optional)",
+  "Could not save command bindings",
+  "Could not read command bindings",
+  "Shortcut already used"
  ],
  "launcher": [
   "NICKEL_TARGET_PID",
