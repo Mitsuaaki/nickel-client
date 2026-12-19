@@ -49,8 +49,9 @@ requests and secondary chains are excluded. Waiting happens outside the render m
 
 ## Command binds and module keys
 
-Settings > Keybinds accepts server slash commands and local dot commands. & is also accepted as a local prefix. Each row
-has a key and an optional paired command. Only the mode dropdown beside a key
+Settings > Keybinds uses the same prefixes as chat. Server commands start with
+`/` and local Nickel commands start with `.`. Each row has a key and an optional
+paired command. Only the mode dropdown beside a key
 opens the Toggle, Hold or Hold Off choices. Toggle alternates paired commands. Hold runs
 the first on press and the second on release. Hold Off reverses those edges.
 Commands stay in command-bindings.json outside shared profiles. The level tick

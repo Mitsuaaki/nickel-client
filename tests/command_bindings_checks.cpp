@@ -8,19 +8,24 @@ int main(){
     Command home{'H',Mode::Toggle,"/home",""};
     CHECK(home.edge(true,7)=="/home"&&home.edge(true,7).empty()&&home.edge(false,7).empty());
     CHECK(home.edge(true,7)=="/home");
-    Command pair{'J',Mode::Toggle,"&xp start","&xp stop"};
-    CHECK(pair.edge(true,1)=="&xp start"&&pair.edge(false,1).empty());
-    CHECK(pair.edge(true,1)=="&xp stop"&&pair.edge(true,2)=="&xp start");
+    Command pair{'J',Mode::Toggle,".path pause",".path resume"};
+    CHECK(pair.edge(true,1)==".path pause"&&pair.edge(false,1).empty());
+    CHECK(pair.edge(true,1)==".path resume"&&pair.edge(true,2)==".path pause");
     pair.mode=Mode::Hold;pair.reset();
-    CHECK(pair.edge(true,3)=="&xp start"&&pair.edge(false,3)=="&xp stop");
-    CHECK(pair.edge(true,3)=="&xp start"&&pair.edge(false,4).empty());
+    CHECK(pair.edge(true,3)==".path pause"&&pair.edge(false,3)==".path resume");
+    CHECK(pair.edge(true,3)==".path pause"&&pair.edge(false,4).empty());
     pair.mode=Mode::HoldOff;
-    CHECK(pair.edge(true,4)=="&xp stop"&&pair.edge(false,4)=="&xp start");
+    CHECK(pair.edge(true,4)==".path resume"&&pair.edge(false,4)==".path pause");
     home.mode=Mode::HoldOff;
     CHECK(home.edge(true,8).empty()&&home.edge(false,8)=="/home");
-    CHECK(!valid("")&&!valid("hello")&&!valid("/")&&!valid("& ")&&!valid("/home\n/list"));
-    CHECK(normalize("&help")==".help"&&normalize(".help")==".help"&&normalize("/home")=="/home");
-    CHECK(valid(".help")&&!valid(".")&&!valid("&"));
+    CHECK(!valid("")&&!valid("hello")&&!valid("/")&&!valid(".")&&!valid("/home\n/list"));
+    for(char prefix=' ';prefix<127;++prefix){
+        const auto line=std::string(1,prefix)+"help";
+        const bool supported=prefix=='/'||prefix=='.';
+        CHECK(valid(line)==supported);
+        Command bound{'K',Mode::Toggle,line,""};
+        CHECK(bound.edge(true,1)==(supported?line:""));
+    }
     Request queued{"/home",100,7};
     CHECK(queued.allowed(7,130)&&!queued.allowed(7,601));
     CHECK(!queued.allowed(0,120)&&!queued.allowed(8,120));

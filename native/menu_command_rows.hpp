@@ -29,7 +29,7 @@ static void draw(ImDrawList* d,float s,float areaW,float U,Row row,Button button
                 value=buffer;c.reset();saveAt=GetTickCount64()+400;
             }
             if(ImGui::IsItemActivated()){recording=-1;listening=-1;}
-            if(ImGui::IsItemHovered())ImGui::SetTooltip("%s",lang::Tr(bad?"Start with /, . or &":hint));
+            if(ImGui::IsItemHovered())ImGui::SetTooltip("%s",lang::Tr(bad?"Use / for server commands or . for Nickel commands":hint));
             if(ImGui::IsItemDeactivatedAfterEdit()&&saveAt)save();
             ImGui::PopStyleColor();ImGui::PopStyleVar(2);
         };

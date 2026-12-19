@@ -16,14 +16,9 @@ inline bool nativeHold(std::string_view id){
 }
 inline bool valid(std::string_view text){
     if(text.size()<2||text.size()>512||text[1]==' ')return false;
-    if(text.front()!='/'&&text.front()!='.'&&text.front()!='&')return false;
+    if(text.front()!='/'&&text.front()!='.')return false;
     for(unsigned char c:text)if(c<32||c==127)return false;
     return true;
-}
-// Normalize the local shortcut prefix without sending unknown local commands to the server.
-inline std::string normalize(std::string text){
-    if(!text.empty()&&text.front()=='&')text.front()='.';
-    return text;
 }
 struct Command {
     int key=0;

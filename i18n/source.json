@@ -2578,7 +2578,7 @@
   "Reset",
   "Command binds",
   "Server /home or Nickel .help.",
-  "Start with /, . or &",
+  "Use / for server commands or . for Nickel commands",
   "On press",
   "On release",
   "Command",

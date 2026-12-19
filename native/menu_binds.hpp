@@ -80,7 +80,7 @@ static void edge(int vk,bool down,uint64_t epoch){
         if(line.empty()||OwnProbe())return;
         if(!game::utilityTick)return;
         std::lock_guard<std::mutex> lock(guard);
-        if(pending.size()<32)pending.push_back({nickel::bind::normalize(std::move(line)),GetTickCount64(),epoch});
+        if(pending.size()<32)pending.push_back({std::move(line),GetTickCount64(),epoch});
         game::commandBindTick.store(tick,std::memory_order_release);
         return;
     }
