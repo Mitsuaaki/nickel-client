@@ -17,7 +17,11 @@ float MenuProgress(float dt);
 bool FontsRebuild();   // renderer, before NewFrame: true when sizes were added and the font texture must be recreated
 bool RecordingKey();
 bool MenuKeyMatches(unsigned long long wparam,long long lparam);   // the key message is the menu key (Right Shift by default)
-void HandleKey(unsigned vk,long long lparam);
+// A zero generation means the key was captured outside gameplay.
+unsigned long long BindGeneration();
+void CancelBindInput();
+void HandleKey(unsigned vk,long long lparam,unsigned long long generation);
+void ReleaseKey(unsigned vk,unsigned long long generation);
 // Provided by the renderer: adds the game blur to a draw list and returns the blurred texture (0 = unavailable)
 extern ImTextureID (*RequestBlur)(ImDrawList*);
 extern ImTextureID (*RequestMotionBlur)(ImDrawList*,const float*,float,int,float);

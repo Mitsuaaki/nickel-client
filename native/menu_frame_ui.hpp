@@ -9,7 +9,7 @@ public:
 
     bool BoundActionHeld(const Module& module) const override {
         const auto bound = keycodes.find(module.id);
-        if (bound == keycodes.end()) {
+        if (bound == keycodes.end() || !binds::module.legacy(module.id)) {
             return module.enabled;
         }
         return (overlay::AsyncKey(bound->second) & 0x8000) != 0 && !opened && KeysAllowed();

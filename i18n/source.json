@@ -2575,7 +2575,19 @@
   "Items at risk of being dropped",
   "Lower-rated tools, weapons and armor",
   "Check before sharing your screen",
-  "Reset"
+  "Reset",
+  "Command binds",
+  "Server /home or Nickel .help.",
+  "Start with /, . or &",
+  "On press",
+  "On release",
+  "Command",
+  "On press (optional)",
+  "On release (optional)",
+  "Next press (optional)",
+  "Could not save command bindings",
+  "Could not read command bindings",
+  "Shortcut already used"
  ],
  "launcher": [
   "NICKEL_TARGET_PID",

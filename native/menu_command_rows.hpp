@@ -1,0 +1,51 @@
+// Command shortcut rows in Settings, using the existing menu row and button metrics.
+#pragma once
+namespace binds {
+template<class Row,class Button,class At>
+static void draw(ImDrawList* d,float s,float areaW,float U,Row row,Button button,At at){
+    const float right=areaW-12*U;
+    const bool warning=error&&GetTickCount64()<errorUntil;
+    const auto intro=row("cmd-add","Command binds",warning?error:"Server /home or Nickel .help.");
+    if(button("cmd-add-button","Add",right,76*U,1,entries.size()<nickel::bind::limit,intro)){
+        recording=-1;listening=-1;focus=int(entries.size());entries.emplace_back();
+    }
+    int remove=-1;
+    for(int i=0;i<int(entries.size());++i){
+        auto& c=entries[i];
+        const std::string id="cmd-slot"+std::to_string(i);
+        const auto a=row(id,"","");
+        ImGui::PushID(id.c_str());
+        const float x=12*U,modeX=right-202*U,keyX=right-116*U;
+        const float w=(modeX-x-16*U)/2;
+        auto edit=[&](const char* field,std::string& value,float left,const char* hint,bool first){
+            char buffer[513]{};memcpy(buffer,value.data(),value.size());
+            ImGui::SetCursorScreenPos(at(left,12*U));ImGui::SetNextItemWidth(w*s);
+            const bool bad=!value.empty()&&!nickel::bind::valid(value);
+            ImGui::PushStyleVar(ImGuiStyleVar_Alpha,a);
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,{8*U*s,std::max(0.f,(28*U*s-ImGui::GetFontSize())*.5f)});
+            ImGui::PushStyleColor(ImGuiCol_FrameBg,bad?IM_COL32(79,35,42,255):IM_COL32(27,28,37,255));
+            if(first&&focus==i){ImGui::SetKeyboardFocusHere();focus=-1;}
+            if(ImGui::InputTextWithHint(field,lang::Tr(hint),buffer,sizeof(buffer))){
+                value=buffer;c.reset();saveAt=GetTickCount64()+400;
+            }
+            if(ImGui::IsItemActivated()){recording=-1;listening=-1;}
+            if(ImGui::IsItemHovered())ImGui::SetTooltip("%s",lang::Tr(bad?"Start with /, . or &":hint));
+            if(ImGui::IsItemDeactivatedAfterEdit()&&saveAt)save();
+            ImGui::PopStyleColor();ImGui::PopStyleVar(2);
+        };
+        edit("##first",c.first,x,c.mode==Mode::HoldOff?"On release":c.mode==Mode::Hold?"On press":"Command",true);
+        edit("##second",c.second,x+w+8*U,c.mode==Mode::HoldOff?"On press (optional)":c.mode==Mode::Hold?"On release (optional)":"Next press (optional)",false);
+        const bool wait=recording==i;
+        const auto label=wait?std::string("..."):keyName(c.key);
+        if(button("key",Fit(semibold,15,label,68*U).c_str(),right-36*U,80*U,wait?1:0,true,a)){
+            recording=wait?-1:i;listening=-1;listeningSetting=nullptr;listeningModule=nullptr;
+        }
+        if(choose("##commandMode",d,c.mode,at(modeX,12*U),at(keyX-6*U,40*U),s,a)){
+            recording=-1;c.reset();save();
+        }
+        if(button("remove","x",right,30*U,3,true,a))remove=i;
+        ImGui::PopID();
+    }
+    if(remove>=0){entries.erase(entries.begin()+remove);recording=-1;focus=-1;save();}
+}
+} // namespace binds

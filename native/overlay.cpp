@@ -106,7 +106,7 @@ void DecodeLogo(){
 // Input message queue: filled by the window procedure, drained by the render thread right before NewFrame.
 // Calling ImGui directly from the window procedure would need the render lock, which is held almost constantly,
 // so most clicks would be dropped.
-struct InputMessage{HWND hwnd;UINT message;WPARAM wparam;LPARAM lparam;};std::mutex inputQueueMutex;std::vector<InputMessage> inputQueue;
+struct InputMessage{HWND hwnd;UINT message;WPARAM wparam;LPARAM lparam;uint64_t bindGeneration=0;};std::mutex inputQueueMutex;std::vector<InputMessage> inputQueue;
 bool InputForMenu(UINT message){return (message>=WM_MOUSEFIRST&&message<=WM_MOUSELAST)||(message>=WM_KEYFIRST&&message<=WM_KEYLAST)||message==WM_MOUSELEAVE||message==WM_SETFOCUS||message==WM_KILLFOCUS||message==WM_INPUTLANGCHANGE;}
 LRESULT CALLBACK WindowProc(HWND hwnd,UINT message,WPARAM wparam,LPARAM lparam){
  auto& input=nickel::practice::Input();
@@ -125,12 +125,16 @@ LRESULT CALLBACK WindowProc(HWND hwnd,UINT message,WPARAM wparam,LPARAM lparam){
   return message==WM_NCACTIVATE?TRUE:0;
  const bool menuKey=(message==WM_KEYDOWN||message==WM_SYSKEYDOWN)&&!(lparam&(1LL<<30))&&overlay::MenuKeyMatches(wparam,lparam);
  if(menuKey&&!overlay::RecordingKey()&&overlay::CanToggleNow()){QueueMenuToggle();return 0;}
+ if(message==WM_KILLFOCUS||message==WM_DESTROY||(message==WM_ACTIVATEAPP&&!wparam))overlay::CancelBindInput();
  if(message==WM_KILLFOCUS||message==WM_DESTROY)menuCommand.store(MenuCommand::Close);
  if(message==WM_KEYDOWN&&wparam==VK_ESCAPE&&overlay::MenuIsOpen()&&!overlay::RecordingKey()){menuCommand.store(MenuCommand::Close);return 0;}
- if(InputForMenu(message)){std::lock_guard<std::mutex> lock(inputQueueMutex);
+ if(InputForMenu(message)){
+  const bool key=message==WM_KEYDOWN||message==WM_SYSKEYDOWN||message==WM_KEYUP||message==WM_SYSKEYUP;
+  const auto generation=key?overlay::BindGeneration():0;
+  std::lock_guard<std::mutex> lock(inputQueueMutex);
   // Consecutive mouse moves collapse into the last one (only the final position matters); buttons, keys, wheel and focus events are never dropped, only an absurd backlog evicts the oldest move first.
   if(message==WM_MOUSEMOVE&&!inputQueue.empty()&&inputQueue.back().message==WM_MOUSEMOVE)inputQueue.back()={hwnd,message,wparam,lparam};
-  else{if(inputQueue.size()>=4096){auto oldest=std::find_if(inputQueue.begin(),inputQueue.end(),[](const InputMessage& queued){return queued.message==WM_MOUSEMOVE;});if(oldest!=inputQueue.end())inputQueue.erase(oldest);}if(inputQueue.size()<16384)inputQueue.push_back({hwnd,message,wparam,lparam});}}
+  else{if(inputQueue.size()>=4096){auto oldest=std::find_if(inputQueue.begin(),inputQueue.end(),[](const InputMessage& queued){return queued.message==WM_MOUSEMOVE;});if(oldest!=inputQueue.end())inputQueue.erase(oldest);}if(inputQueue.size()<16384)inputQueue.push_back({hwnd,message,wparam,lparam,generation});}}
  if(overlay::MenuIsOpen()){
   if(message==WM_INPUT)return DefWindowProcW(hwnd,message,wparam,lparam);
   if((message>=WM_MOUSEFIRST&&message<=WM_MOUSELAST)||message==WM_KEYDOWN||message==WM_CHAR)return 0;
@@ -395,7 +399,16 @@ void DrawFrame(IDXGISwapChain* swap){
  const auto command=menuCommand.exchange(MenuCommand::None);
  if(command==MenuCommand::Close)overlay::CloseMenu(gameWindow);
  else if(command==MenuCommand::Toggle||(command==MenuCommand::Open&&!overlay::MenuIsOpen()))overlay::ToggleMenu(gameWindow);
- {std::vector<InputMessage> pending;{std::lock_guard<std::mutex> queueLock(inputQueueMutex);pending.swap(inputQueue);}for(auto& input:pending){if((input.message==WM_KEYDOWN||input.message==WM_SYSKEYDOWN)&&!(input.lparam&(1LL<<30)))overlay::HandleKey((unsigned)input.wparam,input.lparam);ImGui_ImplWin32_WndProcHandler(input.hwnd,input.message,input.wparam,input.lparam);}}
+ {std::vector<InputMessage> pending;
+  {std::lock_guard<std::mutex> queueLock(inputQueueMutex);pending.swap(inputQueue);}
+  for(auto& input:pending){
+   if((input.message==WM_KEYDOWN||input.message==WM_SYSKEYDOWN)&&!(input.lparam&(1LL<<30)))
+    overlay::HandleKey((unsigned)input.wparam,input.lparam,input.bindGeneration);
+   else if(input.message==WM_KEYUP||input.message==WM_SYSKEYUP)
+    overlay::ReleaseKey((unsigned)input.wparam,input.bindGeneration);
+   ImGui_ImplWin32_WndProcHandler(input.hwnd,input.message,input.wparam,input.lparam);
+  }
+ }
  // new font sizes baked between two frames: drop the font texture, the backend recreates it in NewFrame
  if(overlay::FontsRebuild()){if(backend==Backend::DX11)ImGui_ImplDX11_InvalidateDeviceObjects();else{Flush12();ImGui_ImplDX12_InvalidateDeviceObjects();}}
  if(backend==Backend::DX11)ImGui_ImplDX11_NewFrame();else ImGui_ImplDX12_NewFrame();ImGui_ImplWin32_NewFrame();ImGui::GetIO().MouseDrawCursor=overlay::MenuIsOpen();

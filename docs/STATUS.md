@@ -47,6 +47,16 @@ apply the same cap when the root window is minimized or another window has
 focus. Refocusing the restored window ends the wait. Test presents, nonblocking
 requests and secondary chains are excluded. Waiting happens outside the render mutex.
 
+## Command binds and module keys
+
+Settings > Keybinds accepts server slash commands and local dot commands. & is also accepted as a local prefix. Each row
+has a key and an optional paired command. Only the mode dropdown beside a key
+opens the Toggle, Hold or Hold Off choices. Toggle alternates paired commands. Hold runs
+the first on press and the second on release. Hold Off reverses those edges.
+Commands stay in command-bindings.json outside shared profiles. The level tick
+discards requests from an older screen or after focus loss. Module holds restore
+their previous state without saving the transient value.
+
 ## Open Discord reports · 2.8.0-beta
 
 - The own-process menu probes reproduce a launcher key change and a focus loss followed by a newer hotkey before
