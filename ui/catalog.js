@@ -995,6 +995,62 @@ window.NICKEL_CATALOG = {
    ]
   },
   {
+   "id": "crit_helper",
+   "name": "Crit Helper",
+   "description": "DPS timing while holding Space",
+   "category": "Combat",
+   "settings": [
+    {
+     "id": "crit_wait",
+     "name": "Extra wait",
+     "description": "Maximum wait after recovery. Sprint pauses automatically for the hit",
+     "kind": "number",
+     "minimum": 0,
+     "maximum": 250,
+     "step": 25,
+     "number": 200,
+     "text": "",
+     "options": [],
+     "unit": " ms",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    },
+    {
+     "id": "players_only",
+     "name": "Players Only",
+     "description": "Queue manual hits against players only",
+     "kind": "bool",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 1,
+     "number": 1,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    },
+    {
+     "id": "show_combo",
+     "name": "Show timing",
+     "description": "Show the queued hit and remaining delay",
+     "kind": "bool",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 1,
+     "number": 1,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    }
+   ]
+  },
+  {
    "id": "criticals",
    "name": "Criticals",
    "description": "Makes your attacks land as critical hits",

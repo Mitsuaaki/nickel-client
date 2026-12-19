@@ -274,7 +274,29 @@ static void SyncKillAura(HookRequests& hooks) {
     }
 }
 
+static void SyncCritHelper() {
+    static Module* helper = ModuleById("crit_helper");
+    static Module* aura = ModuleById("kill_aura");
+    static Module* bot = ModuleById("pvp_bot");
+    static Module* mace = ModuleById("auto_mace");
+    const bool active = helper && helper->enabled && !aura->enabled && !bot->enabled && !mace->enabled;
+    const bool ready = active && game::InstallEvents(WriteLog) == 1 && game::InstallScreenHook(WriteLog) == 1 &&
+                       game::InstallSendHook(WriteLog) == 1 && game::InstallFreeCameraHooks(WriteLog) == 1;
+    if (ready) {
+        game::combatCancel = CombatAttackCancel;
+        game::critClick = game::CritArm;
+        game::combatScreen = CombatScreens;
+        game::screenUtility = game::ActionGameUpdate;
+        game::actionCombatFrame = CombatActionFrames;
+        game::observeCritMotion = game::CritMotion;
+        game::sprintCritHelper = game::CritSprint;
+    }
+    game::ConfigureCritHelper(ready, ready && Flag(*helper, "players_only", true),
+        ready ? unsigned(std::clamp(SettingNumber(*helper, "crit_wait", 200.f), 0.f, 250.f)) : 200u);
+}
+
 static void SyncCombat(const FrameOptions& frame, HookRequests& hooks) {
+    SyncCritHelper();
     SyncAutoClicker(frame, hooks);
     SyncRightClicker();
     SyncAutoEat();

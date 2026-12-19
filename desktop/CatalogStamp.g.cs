@@ -2,7 +2,7 @@
 namespace Nickel.Desktop;
 internal static class CatalogStamp
 {
-    public const int Modules = 196;
-    public const int Settings = 1003;
-    public const string Sha256 = "53C74B19DB534DA0FCA52DC7D2BE00AFBFA944AAE43769D19B083E677ABBE8C6";
+    public const int Modules = 197;
+    public const int Settings = 1006;
+    public const string Sha256 = "7C24F3A17DE0C969F35D1869082AE845677A4425AF78B089EE06FA7307B272FB";
 }

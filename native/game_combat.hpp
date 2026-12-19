@@ -100,7 +100,7 @@ inline bool AttackActor(const Context& c,uintptr_t target){   // swing, then att
  *(uint64_t*)(t+0x68)=id;*(int32_t*)(t+0x70)=1;*(int32_t*)(t+0x74)=*sel;memcpy(t+0xe0,pos,12);memcpy(t+0xec,point,12);
  SendUseTransaction(c,c.actor,t);
  // The packet skips the game's attack function: record the attack for Reach Display, Combo Counter and Target HUD as its hook would.
- {float reach=-1;if(!Reach(c.actor,target,&reach))reach=-1;auto& events=Shared();std::lock_guard<std::mutex> lock(events.guard);events.attackTarget=id;events.attackTick=GetTickCount64();events.reach=reach;++events.attackSerial;}
+ {float reach=-1;if(!Reach(c.actor,target,&reach))reach=-1;auto& events=Shared();std::lock_guard<std::mutex> lock(events.guard);events.attackTarget=id;events.attackTick=GetTickCount64();events.critHistory.note(id,0,events.attackTick);events.reach=reach;++events.attackSerial;}
  if(auto p=predictAttack)p(c.actor,target);   // health prediction (Target HUD), as AttackDetour does
  return true;}
 
@@ -113,6 +113,7 @@ inline bool IsWeapon(const Context& c){std::string name;if(!ActionName(ActionHel
  auto& s=Combat();std::lock_guard<std::mutex> lock(s.guard);for(auto& w:s.weaponItems)if(BareItemName(w)==name)return true;return false;}
 
 // ---- Auto Clicker (ScreenViewRenderEvent, priority 2)
+inline bool(*volatile critClick)(uintptr_t local,uintptr_t target)=nullptr;
 struct AutoClickerShared{std::mutex guard;bool enabled=false,hold=true,breakBlocks=true,weaponsOnly=false,inventory=false,jitter=false;
  float low=15,high=18,jitterStrength=0.5f;int mode=0,randomization=0;
  bool init=false,active=false;double delay=0,interval=0,holdMs=0;int64_t last=0;ClickModel model;};
@@ -138,7 +139,12 @@ inline void AutoClickerWork(const char* screen){auto& s=AutoClicker();std::lock_
  if(!s.active)return;if((double)(CombatNs()-s.last)/1e6<=s.delay)return;
  if(s.jitter){const float j=s.jitterStrength;RotRequest r;r.module=kRotAutoClicker;r.yaw=RandRange(-j,j);r.pitch=RandRange(-j,j);r.relative=true;r.mode=0;r.priority=0;Rotations().enabled[kRotAutoClicker]=true;RotSubmit(std::move(r));}
  AutoClickerSchedule(s);
- if(s.mode==1&&playing){ActionSwing(c,c.actor,4);overlay::RecordClick(0);const uintptr_t target=CrosshairActor(c);if(target&&!ActorSkipAttack(target))AttackActor(c,target);return;}
+ if(s.mode==1&&playing){
+  const uintptr_t target=CrosshairActor(c);
+  overlay::RecordClick(0);
+  if(auto click=critClick;target&&click&&click(c.actor,target))return;
+  ActionSwing(c,c.actor,4);if(target&&!ActorSkipAttack(target))AttackActor(c,target);return;
+ }
  overlay::ForceButton(0,!s.hold,ClickDuration(s.holdMs,s.delay,s.hold));}
 // ---- Right Clicker (GameUpdateEvent; BlockBreakDelayEvent, priority 2). Forces the right button like Auto Clicker;
 // Delay in ms (CPS = 1000 / Delay for both bounds); Start Delay counts from activation; Blocks Only and item
@@ -318,6 +324,7 @@ inline void TriggerBotWork(const char* screen){auto& s=TriggerBot();std::lock_gu
  const uintptr_t target=CrosshairActor(c);if(!target||!CombatTargetValid(c,target,s.playersOnly))return;
  const int64_t now=CombatNs();if(s.scheduled&&(double)(now-s.last)/1e6<=s.delay)return;
  const float aps=s.low<s.high?s.low+(s.high-s.low)*Rand24():s.low;s.delay=1000.0/(double)std::max(0.1f,aps);s.scheduled=true;s.last=now;
- ActionSwing(c,c.actor,4);overlay::RecordClick(0);AttackActor(c,target);}
+ overlay::RecordClick(0);if(auto click=critClick;click&&click(c.actor,target))return;
+ ActionSwing(c,c.actor,4);AttackActor(c,target);}
 inline void CombatScreen(const char* screen){AutoMaceScreen(screen);if(strncmp(screen,"hud",3))combatUiTick=GetTickCount64();PvpBotScreen(screen);{static std::atomic<bool> crystalFault{false};if(!crystalFault){__try{CrystalOptimizerRender();}__except(EXCEPTION_EXECUTE_HANDLER){crystalFault=true;}}}static std::atomic<bool> fault{false};if(fault)return;__try{AutoClickerWork(screen);TriggerBotWork(screen);}__except(EXCEPTION_EXECUTE_HANDLER){fault=true;}}
 }

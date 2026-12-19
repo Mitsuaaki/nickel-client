@@ -92,6 +92,7 @@
 #include "game_simulate.hpp"
 #include "file_dialog.hpp"
 #include "game_network.hpp"
+#include "game_crit_helper.hpp"
 #include "game_transport.hpp"
 #include "player/pearls_fishing_and_regen.hpp"
 #include "game_items.hpp"
@@ -117,10 +118,10 @@
 static void AttachRotations(){static bool ready=false;if(ready)return;ready=game::InstallFreeLookHooks(overlay::WriteLog)==1&&game::InstallMapHooks(overlay::WriteLog)==1&&game::InstallScreenHook(overlay::WriteLog)==1&&game::InstallSendHook(overlay::WriteLog)==1;
  if(ready){game::RotInstall();game::rotationGameUpdate=game::DerpTick;game::utilityTick=game::UtilityTick;game::sprintUtility=game::JumpInput;game::InstallFreeCameraHooks(overlay::WriteLog);if(overlay::WriteLog)overlay::WriteLog("Rotations: rotation manager attached (GameUpdate, LevelTick, screen, camera, PlayerAuthInput)");}}
 // Combat modules that submit action sequences, run on the action thread before the planner
-static void CombatActionFrames(){game::AutoAnchorTick();game::AutoWebTick();game::LavaTick();game::AnchorOptimizerTick();game::ZipLineTick();game::AutoCrossbowTick();game::AutoCrystalTick();game::PvpBotFrame();}
+static void CombatActionFrames(){game::AutoAnchorTick();game::AutoWebTick();game::LavaTick();game::AnchorOptimizerTick();game::ZipLineTick();game::AutoCrossbowTick();game::AutoCrystalTick();game::PvpBotFrame();game::CritUpdate();}
 // BuildBlock cancel shared by Schematics (auto place) and Auto Crystal (busy)
 // Attack event subscribers: Hit Select can cancel; Auto Mace records the hit
-static bool CombatAttackCancel(uintptr_t local,uintptr_t target){const bool cancel=game::HitSelectCancel(local,target);if(!cancel)game::AutoMaceAttack(target);return cancel;}
+static bool CombatAttackCancel(uintptr_t local,uintptr_t target){if(game::CritArm(local,target))return true;const bool cancel=game::HitSelectCancel(local,target);if(!cancel)game::AutoMaceAttack(target);return cancel;}
 // GameUpdate and screen-render subscribers of the Combat modules
 static void CombatGameUpdates(){game::CombatGameUpdate();game::AutoEatTick();game::PlayerCGameUpdate();game::BowAimbotTick();game::MoveCGameUpdate();game::MovementDGameUpdate();}
 static void CombatScreens(const char* screen){game::CombatScreen(screen);game::BowAimbotScreen();game::MoveCScreen();}
@@ -1555,6 +1556,25 @@ void DrawHud(ImTextureID logo){
    column(left,false);column(right,true);}}
  d=worldList;   // module work and world visuals: drawn in every game screen
  runtime::ApplyModuleFrame(options);
+ static Module* critHelper=ModuleById("crit_helper");
+ if(!opened&&!hudEditing&&critHelper&&critHelper->enabled&&Flag(*critHelper,"show_combo",true)){
+  auto& state=game::CritHelper();
+  if(state.enabled&&GetTickCount64()<state.showUntil&&game::CombatNoInterface()){
+   using Step=nickel::crit::Step;
+   const auto phase=state.phase.load();
+   const char* label=phase==Step::Cooling?"Waiting for cooldown":phase==Step::Sprint?"Waiting for sprint to stop":
+       phase==Step::Trapped?"Limited space":phase==Step::Critical?"Descent attack":phase==Step::Normal?"Normal attack":
+       phase==Step::JumpWait?"Waiting for your jump":"Waiting for descent";
+   std::string message=lang::Tr(label);
+   if(phase==Step::Cooling)message+="  "+std::to_string(state.remainingMs.load())+" ms";
+   const float width=hudWidth(regular,14,message.c_str());
+   const float x=(io.DisplaySize.x-width)*.5f,y=io.DisplaySize.y*.115f;
+   auto previous=d;d=HudList();
+   d->AddRectFilled({x-8,y-5},{x+width+8,y+19},IM_COL32(10,14,22,185),6);
+   hudText(regular,14,{x,y},message.c_str(),phase==Step::Critical?IM_COL32(86,228,175,255):IM_COL32(206,228,246,255));
+   d=previous;
+  }
+ }
  // ---- Visuals: No Particle, No Render, Optimizations (game_filter.hpp).
  // Particles defaults to Critical Hit + Sharpness.
  {static Module* particle=ModuleById("no_particle");static Module* hidden=ModuleById("no_render");static Module* lighter=ModuleById("optimizations");auto& filter=game::Filter();game::effectHidden=game::EffectHidden;game::actorVerdict=game::ActorVerdict;

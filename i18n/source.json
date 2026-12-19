@@ -1868,7 +1868,13 @@
   "Hide in Third Person",
   "Hide the crosshair in third person",
   "Scale with GUI",
-  "Scale the crosshair with the GUI scale"
+  "Scale the crosshair with the GUI scale",
+  "DPS timing while holding Space",
+  "Extra wait",
+  "Maximum wait after recovery. Sprint pauses automatically for the hit",
+  "Queue manual hits against players only",
+  "Show timing",
+  "Show the queued hit and remaining delay"
  ],
  "menu": [
   "Rotations: rotation manager attached (GameUpdate, LevelTick, screen, camera, PlayerAuthInput)",
@@ -2572,7 +2578,14 @@
   "Items at risk of being dropped",
   "Lower-rated tools, weapons and armor",
   "Check before sharing your screen",
-  "Reset"
+  "Reset",
+  "Waiting for cooldown",
+  "Waiting for sprint to stop",
+  "Limited space",
+  "Descent attack",
+  "Normal attack",
+  "Waiting for your jump",
+  "Waiting for descent"
  ],
  "launcher": [
   "NICKEL_TARGET_PID",

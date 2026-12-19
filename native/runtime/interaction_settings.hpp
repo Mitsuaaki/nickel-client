@@ -253,7 +253,7 @@ static void SyncCriticals() {
     {
         static Module* cr = ModuleById("criticals");
         auto& s = game::Criticals();
-        const bool on = cr && cr->enabled;
+        const bool on = cr && cr->enabled && !game::CritHelper().enabled;
         {
             std::lock_guard<std::mutex> lock(s.guard);
             if (s.enabled != on) {
