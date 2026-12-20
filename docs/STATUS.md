@@ -9,7 +9,9 @@ the optional public GDK build and the Windows account-switch limitations.
 
 Guest servers is off by default and selects native self-signed authentication
 only after fresh permission from the exact selected server. The 1.26.71.1
-adapter preserves native signing and normal server validation. Read
+adapter preserves native signing and normal server validation. It fills an
+empty self-signed player name from the active profile before signing, and
+uses the numeric peer for loopback discovery. Read
 [guest-sessions.md](guest-sessions.md) before changing its discovery or identity
 hooks. Run the account, guest and HTTPS checks. Profile-menu tests can use a
 locally supplied verified UI bundle without including it in the repository.

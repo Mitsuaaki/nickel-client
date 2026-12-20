@@ -24,6 +24,19 @@ int main(){
     }
     std::string valid="server.example.test";std::memcpy(client.data()+0x728,&valid,sizeof(valid));
     {
+        for(std::string peer:{"127.0.0.1","127.0.0.2","::1","0:0:0:0:0:0:0:1"}){
+            std::memcpy(client.data()+0x728,&peer,sizeof(peer));
+            for(std::string label:{"19146","Local server","unrelated.example.test"}){
+                std::memcpy(client.data()+0x788,&label,sizeof(label));
+                CHECK(game::GuestReadEndpoint(at,&selected));
+                CHECK(std::string(selected.host.data())==peer);
+                CHECK(std::string(selected.peer.data())==peer);
+                CHECK(selected.port==port);
+            }
+        }
+        std::memset(client.data()+0x788,0,sizeof(std::string));
+    }
+    {
         std::string peer="192.0.2.10",authority="PLAY.Example.TEST";
         std::memcpy(client.data()+0x728,&peer,sizeof(peer));std::memcpy(client.data()+0x788,&authority,sizeof(authority));
         CHECK(game::GuestReadEndpoint(at,&selected));CHECK(std::string(selected.host.data())=="play.example.test");

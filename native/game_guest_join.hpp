@@ -4,6 +4,7 @@
 #include "../include/nickel/guest_join.hpp"
 #include "guest_server_info.hpp"
 #include "game_guest_identity.hpp"
+#include "game_guest_name.hpp"
 #include "https_client.hpp"
 #include <windows.h>
 #include <MinHook.h>
@@ -183,7 +184,7 @@ inline bool GuestServers(bool on,void(*log)(const char*)) {
             if(log)log("Guest servers: unverified game build; account eligibility unchanged");
             return false;
         }
-        if(on){ObserveGuestFailure(image,size,log);InstallGuestSetup(image,size,log);InstallGuestIdentity(image,size,log);}
+        if(on){ObserveGuestFailure(image,size,log);InstallGuestSetup(image,size,log);InstallGuestIdentity(image,size,log);InstallGuestName(image,size,log);}
         guestIdentityOn=on&&guestIdentityOriginal!=nullptr;
         if(!on)GuestIdentityReset();
         guestSelfSigned=on&&guestSetupOriginal!=nullptr;

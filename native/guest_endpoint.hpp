@@ -27,7 +27,12 @@ inline bool GuestReadEndpoint(uintptr_t client,GuestEndpoint* out){
     GuestEndpoint endpoint;
     if(!client||!out||!Read(client+0x708,&network)||!network||
        !Read(client+0x7ac,&endpoint.port)||!endpoint.port||endpoint.port>65535||
-       !GuestReadHost(client+0x728,&endpoint.peer)||!GuestReadHost(client+0x788,&endpoint.host,true))return false;
+       !GuestReadHost(client+0x728,&endpoint.peer))return false;
+    // A numeric loopback peer is its own authority; a nearby display label must not replace it.
+    const std::string_view peer(endpoint.peer.data());
+    if((peer.substr(0,4)=="127."&&nickel::guest::IsIPv4Host(peer))||peer=="::1"||peer=="0:0:0:0:0:0:0:1")
+        endpoint.host=endpoint.peer;
+    else if(!GuestReadHost(client+0x788,&endpoint.host,true))return false;
     // HTTPS needs the original DNS authority for SNI and certificate matching, not its resolved peer IP.
     if(!endpoint.host[0])endpoint.host=endpoint.peer;
     *out=endpoint;return true;
