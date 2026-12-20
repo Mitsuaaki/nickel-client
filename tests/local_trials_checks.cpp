@@ -212,7 +212,7 @@ int main(int argc, char** argv) {
             auto frame = ReadFrameOptions(0, ui, false, false);
             CHECK(frame.session.joined && bool(frame.session.server) == bool(*host));
             CHECK(frame.pauseLag && frame.pauseDelays && frame.pauseTiming && Input().window == 30);
-            CHECK(Current().active && Current().fields && !Current().platform.empty() && !Current().saved);
+            CHECK(Current().active && !Current().fields && !Current().platform.empty() && !Current().saved);
         }
         ui.gameplay = false;
         pause.enabled = false;

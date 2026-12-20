@@ -6,19 +6,24 @@
 using namespace nickel::guest;
 #define CHECK(expr) do{if(!(expr)){std::fprintf(stderr,"Guest join check failed at %d: %s\n",__LINE__,#expr);return 1;}}while(false)
 int main() {
-    CHECK(CanProbeSelfSigned(true,"127.0.0.1",19146,1,0,0));
-    CHECK(CanProbeSelfSigned(true,"127.0.0.1",19146,0,1,0));
-    CHECK(!CanProbeSelfSigned(false,"127.0.0.1",19146,1,1,0));
-    CHECK(!CanProbeSelfSigned(true,"127.0.0.1",0,1,1,0));
-    CHECK(!CanProbeSelfSigned(true,"127.0.0.1",65536,1,1,0));
-    CHECK(!CanProbeSelfSigned(true,"127.0.0.1",19146,1,1,1));
-    CHECK(!CanProbeSelfSigned(true,"127.0.0.1",19146,2,1,0));
-    CHECK(!CanProbeSelfSigned(true,"127.0.0.1",19146,1,2,0));
+    for(auto account:{AccountState::Unknown,AccountState::SignedIn})
+        for(uint8_t online:{uint8_t(0),uint8_t(1)})for(uint8_t guest:{uint8_t(0),uint8_t(1)})
+            CHECK(!CanProbeSelfSigned(true,"127.0.0.1",19146,online,guest,0,account));
+    CHECK(CanProbeSelfSigned(true,"127.0.0.1",19146,1,0,0,AccountState::SignedOut));
+    CHECK(CanProbeSelfSigned(true,"127.0.0.1",19146,1,1,0,AccountState::SignedOut));
+    CHECK(CanProbeSelfSigned(true,"127.0.0.1",19146,0,1,0,AccountState::SignedOut));
+    CHECK(!CanProbeSelfSigned(false,"127.0.0.1",19146,0,1,0,AccountState::SignedOut));
+    CHECK(!CanProbeSelfSigned(true,"127.0.0.1",0,0,1,0,AccountState::SignedOut));
+    CHECK(!CanProbeSelfSigned(true,"127.0.0.1",65536,0,1,0,AccountState::SignedOut));
+    CHECK(!CanProbeSelfSigned(true,"127.0.0.1",19146,0,1,1,AccountState::SignedOut));
+    CHECK(!CanProbeSelfSigned(true,"127.0.0.1",19146,2,1,0,AccountState::SignedOut));
+    CHECK(!CanProbeSelfSigned(true,"127.0.0.1",19146,0,2,0,AccountState::SignedOut));
     for(const auto host:{"localhost","mine-lan","example.org","mc.example.org","MC.Example.ORG.",
                          "127.0.0.1.example","192.168.0.1","10.204.31.3","1.1.1.1","xn--e1afmkfd.xn--p1ai",
                          "::ffff:192.168.0.1","::1","2001:db8::1","fd00:ab:cd::42","2001:db8:0:1:2:3:4:5"}){
         CHECK(IsServerHost(host));
-        CHECK(CanProbeSelfSigned(true,host,19146,1,1,0));
+        CHECK(CanProbeSelfSigned(true,host,19146,0,1,0,AccountState::SignedOut));
+        CHECK(CanProbeSelfSigned(true,host,19146,1,1,0,AccountState::SignedOut));
     }
     for(const auto host:{"",".","..","example..org","-server.example","server-.example","_minecraft.example",
                          "example.org:19132","example.org/path","example.org?x=1","example.org#fragment","user@example.org",
@@ -30,7 +35,7 @@ int main() {
                          "1:2:3:4:5:6::192.0.2.1","::ffff:192.0.2.1:80","::ffff:192.0.2.999","::ffff:192.0.02.1",
                          "gggg::1","12345::1","example%2eorg","example%00.org","example;cmd","example\".org"}){
         CHECK(!IsServerHost(host));
-        CHECK(!CanProbeSelfSigned(true,host,19146,1,1,0));
+        CHECK(!CanProbeSelfSigned(true,host,19146,0,1,0,AccountState::SignedOut));
     }
     CHECK(!IsServerHost(std::string_view("good.org\0.bad",13)));
     CHECK(!IsServerHost(std::string("bad\x7f.org")));
@@ -46,17 +51,17 @@ int main() {
     const std::string maximum=std::string(63,'a')+"."+std::string(63,'b')+"."+std::string(63,'c')+"."+std::string(61,'d');
     CHECK(maximum.size()==253&&IsServerHost(maximum)&&IsServerHost(maximum+"."));
     CHECK(!IsServerHost(maximum+"e")&&!IsServerHost(maximum+"e."));
-    for(const auto host:{"0.0.0.0","127.0.0.1","192.168.1.25","255.255.255.255"})CHECK(IsIPv4Host(host));
+    for(const auto host:{"0.0.0.0","127.0.0.1","192.168.0.102","255.255.255.255"})CHECK(IsIPv4Host(host));
     for(const auto host:{"127.1","01.2.3.4","1.2.3.256","1.2.3.4.","example.org","::1"})CHECK(!IsIPv4Host(host));
     for(const auto host:{"::","::1","2001:db8::","1:2:3:4:5:6:7:8","1:2:3:4:5:6:192.0.2.1","::ffff:192.0.2.1"})CHECK(IsIPv6Host(host));
     for(const auto host:{":",":::","1:2:3:4:5:6:7::8","::1::","[::1]","127.0.0.1",""})CHECK(!IsIPv6Host(host));
-    CHECK(CanProbeSelfSigned(true,"example.org",1,0,0,0));
-    CHECK(CanProbeSelfSigned(true,"example.org",65535,1,1,0));
+    CHECK(CanProbeSelfSigned(true,"example.org",1,0,0,0,AccountState::SignedOut));
+    CHECK(CanProbeSelfSigned(true,"example.org",65535,0,1,0,AccountState::SignedOut));
     for(unsigned value=2;value<256;++value){
-        CHECK(!CanProbeSelfSigned(true,"example.org",19132,uint8_t(value),1,0));
-        CHECK(!CanProbeSelfSigned(true,"example.org",19132,1,uint8_t(value),0));
+        CHECK(!CanProbeSelfSigned(true,"example.org",19132,uint8_t(value),1,0,AccountState::SignedOut));
+        CHECK(!CanProbeSelfSigned(true,"example.org",19132,0,uint8_t(value),0,AccountState::SignedOut));
     }
-    for(unsigned value=1;value<256;++value)CHECK(!CanProbeSelfSigned(true,"example.org",19132,1,1,uint8_t(value)));
+    for(unsigned value=1;value<256;++value)CHECK(!CanProbeSelfSigned(true,"example.org",19132,0,1,uint8_t(value),AccountState::SignedOut));
     CHECK(ServerOffersOffline(R"({"protocol":2259,"onlineAuth":false,"selfSignedAuth":true})"));
     CHECK(ServerOffersSelfSigned(R"({"protocol":2259,"onlineAuth":true,"selfSignedAuth":true})"));
     CHECK(ServerOffersSelfSigned(R"({"name":"Native server","players":1,"protocol":2259,"onlineAuth":false,"selfSignedAuth":true})"));

@@ -5,6 +5,7 @@
 #include "guest_server_info.hpp"
 #include "game_guest_identity.hpp"
 #include "game_guest_name.hpp"
+#include "guest_account.hpp"
 #include "https_client.hpp"
 #include <windows.h>
 #include <MinHook.h>
@@ -17,6 +18,12 @@ using GuestSetupFn=void*(__fastcall*)(void*,void*,void*);
 inline GuestSetupFn guestSetupOriginal=nullptr;
 inline std::atomic<bool> guestSelfSigned{false};
 inline void(*guestSetupLog)(const char*)=nullptr;
+using ConnectionBeginCallback=void(*)(uintptr_t);
+inline std::atomic<ConnectionBeginCallback> connectionBeginCallback{nullptr};
+// Notify subscribers once before the native setup starts constructing authentication and client data.
+inline void ConnectionBegin(uintptr_t client){
+    if(client)if(auto callback=connectionBeginCallback.load(std::memory_order_acquire))callback(client);
+}
 inline void CALLBACK GuestProbeDeadline(void* context,BOOLEAN) {
     static_cast<nickel::net::CancelToken*>(context)->Cancel();
 }
@@ -60,26 +67,39 @@ inline bool GuestProbeServerWith(const GuestEndpoint& endpoint,Fetch&& fetch){
 }
 inline bool GuestProbeServer(const GuestEndpoint& endpoint){return GuestProbeServerWith(endpoint,GuestDiscoveryRequest);}
 // The setup interface is at ClientInstance + 0xa0 in this verified build.
-inline bool GuestPermittedSetup(uintptr_t self,uintptr_t info,uint16_t* flags,GuestEndpoint* confirmed) {
+template<class Probe,class AccountReader>
+inline bool GuestPermittedSetupWith(uintptr_t self,uintptr_t info,uint16_t* flags,GuestEndpoint* confirmed,Probe&& probe,AccountReader&& accountReader) {
     if(self<0xa0)return false;
     const uintptr_t client=self-0xa0;GuestEndpoint endpoint,current;uint8_t localWorld{};
     if(!GuestReadEndpoint(client,&endpoint)||!Read(info,flags)||!Read(info+0x10,&localWorld))return false;
+    const auto account=accountReader(client);
+    if(guestSetupLog)guestSetupLog(account==nickel::guest::AccountState::SignedIn?
+        "Guest servers: Microsoft profile signed in; native authentication retained":
+        account==nickel::guest::AccountState::SignedOut?"Guest servers: Microsoft profile signed out":
+        "Guest servers: Microsoft profile status unavailable; native authentication retained");
     if(!nickel::guest::CanProbeSelfSigned(guestSelfSigned.load(std::memory_order_relaxed),
                                         endpoint.host.data(),endpoint.port,
-                                        uint8_t(*flags),uint8_t(*flags>>8),localWorld))return false;
-    if(!GuestProbeServer(endpoint)) {
+                                        uint8_t(*flags),uint8_t(*flags>>8),localWorld,account))return false;
+    if(!probe(endpoint)) {
         if(guestSetupLog)guestSetupLog("Guest servers: server did not confirm self-signed capability; original setup retained");
         return false;
     }
-    if(!guestSelfSigned.load()||!GuestReadEndpoint(client,&current)||!(current==endpoint))return false;
+    uint16_t currentFlags{};uint8_t currentWorld{};
+    if(!guestSelfSigned.load()||!GuestReadEndpoint(client,&current)||!(current==endpoint)||
+       !Read(info,&currentFlags)||currentFlags!=*flags||!Read(info+0x10,&currentWorld)||currentWorld!=localWorld||
+       accountReader(client)!=nickel::guest::AccountState::SignedOut)return false;
     *confirmed=endpoint;
     return true;
+}
+inline bool GuestPermittedSetup(uintptr_t self,uintptr_t info,uint16_t* flags,GuestEndpoint* confirmed){
+    return GuestPermittedSetupWith(self,info,flags,confirmed,GuestProbeServer,GuestReadAccount);
 }
 // Forward to the game's token generator, preserving its owned setup object and result.
 inline void* __fastcall GuestSetup(void* self,void* result,void* info) {
     GuestIdentityReset();
     bool changed=false;uint16_t originalFlags{};
     __try {
+        if(reinterpret_cast<uintptr_t>(self)>=0xa0)ConnectionBegin(reinterpret_cast<uintptr_t>(self)-0xa0);
         if(guestSelfSigned.load(std::memory_order_relaxed)) {
             uint8_t flags[2]{};
             if(ReadBytes((uintptr_t)info,flags,2)&&guestSetupLog) {
@@ -114,6 +134,10 @@ inline bool InstallGuestSetup(uintptr_t image,uint32_t size,void(*log)(const cha
         installed=-1;if(log)log("Guest servers: native setup is unverified; self-signed selection unavailable");return false;
     }
     void* at=(void*)(image+kSetup);guestSetupLog=log;
+    if(!GuestAccountImage(image,size)){
+        installed=-1;if(log)log("Guest servers: account state query is unverified; native authentication retained");return false;
+    }
+    guestAccountImage=image;
     if(MH_CreateHook(at,(void*)GuestSetup,(void**)&guestSetupOriginal)!=MH_OK) {
         installed=-1;return false;
     }

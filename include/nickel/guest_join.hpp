@@ -102,10 +102,12 @@ inline bool IsServerHost(std::string_view host){
     }
     return false;
 }
-// Refresh only the exact validated native endpoint; the response still decides self-signed eligibility.
+enum class AccountState {Unknown,SignedOut,SignedIn};
+// Discovery flags describe the request, not whether the local Microsoft profile is signed in.
 inline bool CanProbeSelfSigned(bool enabled,std::string_view host,uint32_t port,
-                              uint8_t online,uint8_t selfSigned,uint8_t localWorld) {
-    return enabled&&port>0&&port<=65535&&online<=1&&selfSigned<=1&&localWorld==0&&IsServerHost(host);
+                              uint8_t online,uint8_t selfSigned,uint8_t localWorld,AccountState account) {
+    return enabled&&account==AccountState::SignedOut&&port>0&&port<=65535&&
+           online<=1&&selfSigned<=1&&localWorld==0&&IsServerHost(host);
 }
 inline constexpr uint32_t kFunction=0xac1f60u, kWindow=0xac2541u;
 inline constexpr size_t kBranch=7;

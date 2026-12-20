@@ -11,6 +11,9 @@ inline std::atomic<uint64_t> guestNameLoggedEpoch{UINT64_MAX};
 inline std::atomic<bool> guestNameEnabled{false};
 using GuestNameStringFn=void*(__fastcall*)(void*,const void*);
 inline GuestNameStringFn guestNameStringOriginal=nullptr;
+inline uintptr_t guestNameImage=0;
+using GuestStringInput=const void*(*)(uintptr_t,const void*);
+inline std::atomic<GuestStringInput> guestStringIdInput{nullptr};
 
 // These are the same two accessors used by the game's ThirdPartyName serialization.
 inline bool GuestProfileName(uintptr_t image,uintptr_t client,std::string* name){
@@ -67,21 +70,24 @@ inline const void* GuestNameInputGuarded(uintptr_t caller,const void* original){
 
 // All string construction continues through the original game implementation.
 __declspec(noinline) inline void* __fastcall GuestNameString(void* self,const void* value){
-    const auto caller=reinterpret_cast<uintptr_t>(_ReturnAddress())-guestIdentityImage;
-    return guestNameStringOriginal(self,GuestNameInputGuarded(caller,value));
+    const auto caller=reinterpret_cast<uintptr_t>(_ReturnAddress())-guestNameImage;
+    value=GuestNameInputGuarded(caller,value);
+    if(auto input=guestStringIdInput.load(std::memory_order_acquire))value=input(caller,value);
+    return guestNameStringOriginal(self,value);
 }
+
+struct GuestNameProbe{uint32_t rva;const char* bytes;size_t length;};
+inline constexpr GuestNameProbe kGuestNameProbes[]{
+        {0x1560u,"\x41\x57\x41\x56\x56\x57\x53\x48\x83\xec\x20\x48\x89\xd3\x48\x89\xce\xc6\x41\x08\x04\xb9\x08\x00\x00\x00\xe8\x11\x35\xbc\x00\x48",32},
+        {0x6348ebdu,"\x49\x8d\x96\xc0\x00\x00\x00\x48\x8d\x4d\x30\xe8\x93\x86\xcb\xf9\x90\x48\x8d\x15\x6b\xac\x5a\x0a",24},
+        {0x2b6fc99u,"\x48\x89\x54\x24\x20\x4c\x8d\x4d\x20\x48\x89\xf1\x48\x89\xfa\xe8\xf3\x90\x7d\x03\x90",21},
+        {0x798ce00u,"\x48\x83\xec\x28\x48\x83\xb9\xa0\x0e\x00\x00\x00\x74\x0f\x48\x81\xc1\xa0\x0e\x00\x00\x48\x89\xc8",24},
+        {0x1860610u,"\x41\x57\x41\x56\x56\x57\x53\x48\x83\xec\x20\x48\x89\xd6\x48\x89\xcf\x0f\x57\xc0\x0f\x11\x42\x10\x0f\x11\x02\x48\x8b\x99\x30\x05\x00\x00\x48\x83\xb9\x38\x05\x00\x00\x10",42}
+    };
 
 inline bool InstallGuestName(uintptr_t image,uint32_t size,void(*log)(const char*)){
     static int installed=0;if(installed)return installed>0;
-    struct Probe{uint32_t rva;const char* bytes;size_t length;};
-    static constexpr Probe probes[]{
-        {0x1560,"\x41\x57\x41\x56\x56\x57\x53\x48\x83\xec\x20\x48\x89\xd3\x48\x89\xce\xc6\x41\x08\x04\xb9\x08\x00\x00\x00\xe8\x11\x35\xbc\x00\x48",32},
-        {0x6348ebd,"\x49\x8d\x96\xc0\x00\x00\x00\x48\x8d\x4d\x30\xe8\x93\x86\xcb\xf9\x90\x48\x8d\x15\x6b\xac\x5a\x0a",24},
-        {0x2b6fc99,"\x48\x89\x54\x24\x20\x4c\x8d\x4d\x20\x48\x89\xf1\x48\x89\xfa\xe8\xf3\x90\x7d\x03\x90",21},
-        {0x798ce00,"\x48\x83\xec\x28\x48\x83\xb9\xa0\x0e\x00\x00\x00\x74\x0f\x48\x81\xc1\xa0\x0e\x00\x00\x48\x89\xc8",24},
-        {0x1860610,"\x41\x57\x41\x56\x56\x57\x53\x48\x83\xec\x20\x48\x89\xd6\x48\x89\xcf\x0f\x57\xc0\x0f\x11\x42\x10\x0f\x11\x02\x48\x8b\x99\x30\x05\x00\x00\x48\x83\xb9\x38\x05\x00\x00\x10",42}
-    };
-    for(const auto& probe:probes)
+    for(const auto& probe:kGuestNameProbes)
         if(probe.rva>size||probe.length>size-probe.rva||
            std::memcmp(reinterpret_cast<const void*>(image+probe.rva),probe.bytes,probe.length)){
             if(log)log("Guest servers: profile name serialization is unverified");
@@ -92,7 +98,7 @@ inline bool InstallGuestName(uintptr_t image,uint32_t size,void(*log)(const char
     if(MH_CreateHook(target,reinterpret_cast<void*>(GuestNameString),reinterpret_cast<void**>(&guestNameStringOriginal))!=MH_OK){
         installed=-1;return false;
     }
-    guestNameLog=log;
+    guestNameLog=log;guestNameImage=image;
     if(MH_EnableHook(target)!=MH_OK){
         MH_RemoveHook(target);guestNameStringOriginal=nullptr;installed=-1;return false;
     }

@@ -95,6 +95,7 @@
 #include "file_dialog.hpp"
 #include "game_network.hpp"
 #include "game_guest_join.hpp"
+#include "game_login_ids.hpp"
 #include "game_transport.hpp"
 #include "player/pearls_fishing_and_regen.hpp"
 #include "game_items.hpp"
@@ -687,13 +688,24 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
   if(status.empty())status=m.enabled?"Waiting for a world":"Off";
   Label(d,regular,12*s,R(24,0),Fit(regular,12,status,245).c_str(),muted);y+=25;
  }
- if(!profile&&(m.id=="spoofer"||m.id=="edition_faker"||m.id=="disabler")){
+ if(!profile&&m.id=="spoofer"){
+  auto hint=[&](const std::string& line){Label(d,regular,12*s,R(24,0),Fit(regular,12,line,245).c_str(),muted);y+=21;};
+  {hint(game::LoginIdsStatus());
+   const auto ids=std::atomic_load_explicit(&game::LoginIds().profile,std::memory_order_acquire);
+   if(ids){
+    if(ids->fields&nickel::login_ids::kDevice)hint("DeviceId: "+ids->device);
+    if(ids->fields&nickel::login_ids::kSelfSigned)hint("SelfSignedId: "+ids->selfSigned);
+    if(ids->fields&nickel::login_ids::kClientRandom)hint("ClientRandomId: "+std::to_string(ids->clientRandom));
+    if(ids->fields&nickel::login_ids::kUuid){hint("UUID: "+ids->uuid);
+     hint((game::LoginIds().applied.load()&nickel::login_ids::kUuid)?"Guest UUID applied":"UUID requires a server permitting guest login");}
+   }}
+  y+=8;}
+ if(!profile&&(m.id=="edition_faker"||m.id=="disabler")){
   const auto& trial=nickel::trials::Current();
   auto hint=[&](const std::string& line){Label(d,regular,12*s,R(24,0),Fit(regular,12,line,245).c_str(),muted);y+=21;};
   if(m.id=="disabler")hint(m.enabled?"Client delays paused":"Off");
   else{hint("Local simulation only. Login unchanged.");
    if(!m.enabled)hint("Off");
-   else if(m.id=="spoofer"&&!trial.fields)hint("Select a field to simulate.");
    else if(!trial.active)hint("Join a world or server to test.");
    else{hint(trial.preview);
     std::istringstream labels(trial.labels);std::string row;while(std::getline(labels,row))hint(row);

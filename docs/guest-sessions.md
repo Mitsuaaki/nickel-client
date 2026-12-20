@@ -5,6 +5,18 @@ with a compatible server that explicitly accepts self-signed authentication.
 The native adapter targets Windows Bedrock 1.26.71.1 and protocol 2259. It
 refuses other versions or changed instruction bytes.
 
+## Current account
+
+Guest selection reads the native Microsoft login predicate used by Minecraft's
+account UI. Signed-in or unavailable state preserves native authentication.
+The cached onlineAuth flag is not an account-state indicator: it may remain 1
+while signed out. A confirmed signed-out profile can use the permitted native
+guest path after fresh server approval. Account state, endpoint and request
+flags are checked again after discovery.
+
+The new account-state guard and per-connection ID rotation have offline
+regression checks; fresh signed-in and signed-out server rejoins are pending.
+
 ## Server permission
 
 Before each setup, Nickel reads the selected DNS, IPv4 or IPv6 endpoint and

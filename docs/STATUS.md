@@ -1,5 +1,22 @@
 # Current state and how to continue
 
+## Spoofer
+
+Utility > Spoofer now supplies native DeviceId, SelfSignedId and full-width
+ClientRandomId inputs before the game signs login data. Every connection setup
+generates a fresh immutable profile; repeated serialization retains that profile.
+The guest UUID changes only for a server-permitted guest session. Microsoft
+account UUID and XUID remain native. No platform or input-mode feature is added.
+
+The existing guest-name string hook is shared with the spoofer, so enabling
+either feature first does not install a second hook or recheck patched bytes as
+original code. Status and current generated IDs are shown in the module menu.
+Run login_ids_checks and the guest checks. A live rejoin is still required to
+verify the server-observed values for this commit.
+
+Release build, all 62 offline checks and the launcher payload self-check pass.
+The existing platform module and packet dispatcher retain their prior behavior.
+
 ## Accounts and guest sessions
 
 The title-screen Xbox account entry and F4 open explicit account actions outside

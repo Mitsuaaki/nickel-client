@@ -43,9 +43,79 @@ static bool Scenario(const game::GuestEndpoint& endpoint,std::vector<Response> r
     return true;
 }
 
+static int AccountStatusChecks(){
+    using nickel::guest::AccountState;
+    using namespace game::guest_account71;
+    std::array<uint8_t,0xf00> client{};
+    std::array<uint8_t,0x500> clientTable{};
+    std::array<uint8_t,0x400> profile{};
+    std::array<uint8_t,0x100> profileTable{};
+    const uintptr_t image=0x10000000;
+    const auto at=reinterpret_cast<uintptr_t>(client.data());
+    const auto owner=reinterpret_cast<uintptr_t>(profile.data());
+    auto store=[](auto& bytes,size_t offset,uintptr_t value){std::memcpy(bytes.data()+offset,&value,sizeof(value));};
+    store(client,0,reinterpret_cast<uintptr_t>(clientTable.data()));
+    store(clientTable,kClientProfileSlot,image+kProfileAccessor);
+    store(client,kClientProfile,owner);
+    store(profile,0,reinterpret_cast<uintptr_t>(profileTable.data()));
+    store(profileTable,kProfileQuerySlot,image+kProfileQuery);
+    store(profile,kProfileProvider,1);
+    uint8_t state=0;unsigned calls=0;bool arguments=true;
+    auto query=[&](uintptr_t subject,uint32_t provider){++calls;arguments&=subject==owner&&provider==kMicrosoftProvider;return state;};
+    CHECK(game::GuestReadAccountWith(at,image,query)==AccountState::SignedOut);
+    state=1;CHECK(game::GuestReadAccountWith(at,image,query)==AccountState::SignedIn);
+    state=2;CHECK(game::GuestReadAccountWith(at,image,query)==AccountState::Unknown);
+    CHECK(calls==3&&arguments);
+    store(profileTable,kProfileQuerySlot,image+kProfileQuery+1);
+    CHECK(game::GuestReadAccountWith(at,image,query)==AccountState::Unknown&&calls==3);
+    store(profileTable,kProfileQuerySlot,image+kProfileQuery);
+    auto changed=[&](uintptr_t,uint32_t){store(client,kClientProfile,0);return uint8_t(0);};
+    CHECK(game::GuestReadAccountWith(at,image,changed)==AccountState::Unknown);
+    CHECK(game::GuestReadAccountWith(at,image,query)==AccountState::Unknown&&calls==3);
+    CHECK(game::GuestReadAccountWith(1,image,query)==AccountState::Unknown);
+    return 0;
+}
 int main(){
+    CHECK(AccountStatusChecks()==0);
+    // Signed-out profiles may use a permitted guest route despite a cached online discovery flag.
+    {
+        std::array<uint8_t,0x800> client{};
+        const uint16_t network=1;const uint32_t port=19132;
+        std::memcpy(client.data()+0x708,&network,sizeof(network));
+        std::memcpy(client.data()+0x7ac,&port,sizeof(port));
+        const std::string peer="127.0.0.1";
+        std::memcpy(client.data()+0x728,&peer,sizeof(peer));
+        const auto self=reinterpret_cast<uintptr_t>(client.data())+0xa0;
+        std::array<uint8_t,0x20> info{};
+        unsigned calls=0;
+        auto offersGuests=[&](const game::GuestEndpoint& endpoint){++calls;return endpoint.port==port;};
+        auto account=nickel::guest::AccountState::SignedIn;
+        auto readAccount=[&](uintptr_t){return account;};
+        game::guestSelfSigned=true;
+        for(auto status:{nickel::guest::AccountState::Unknown,nickel::guest::AccountState::SignedIn})
+        for(uint8_t online:{uint8_t(0),uint8_t(1)})for(uint8_t guest:{uint8_t(0),uint8_t(1)}){
+            account=status;info[0]=online;info[1]=guest;
+            const auto before=info;
+            uint16_t flags{};game::GuestEndpoint confirmed;
+            CHECK(!game::GuestPermittedSetupWith(self,reinterpret_cast<uintptr_t>(info.data()),&flags,&confirmed,offersGuests,readAccount));
+            CHECK(calls==0&&info==before&&uint8_t(flags)==online);
+        }
+        account=nickel::guest::AccountState::SignedOut;info[0]=1;info[1]=0;
+        uint16_t flags{};game::GuestEndpoint confirmed;
+        CHECK(game::GuestPermittedSetupWith(self,reinterpret_cast<uintptr_t>(info.data()),&flags,&confirmed,offersGuests,readAccount));
+        CHECK(calls==1&&flags==1&&confirmed.port==port);
+        CHECK(std::string(confirmed.host.data())==peer);
+        auto signsIn=[&](const game::GuestEndpoint&){account=nickel::guest::AccountState::SignedIn;return true;};
+        CHECK(!game::GuestPermittedSetupWith(self,reinterpret_cast<uintptr_t>(info.data()),&flags,&confirmed,signsIn,readAccount));
+        account=nickel::guest::AccountState::SignedOut;
+        auto changesFlags=[&](const game::GuestEndpoint&){info[1]=1;return true;};
+        CHECK(!game::GuestPermittedSetupWith(self,reinterpret_cast<uintptr_t>(info.data()),&flags,&confirmed,changesFlags,readAccount));
+        auto rejectsGuests=[](const game::GuestEndpoint&){return false;};
+        CHECK(!game::GuestPermittedSetupWith(self,reinterpret_cast<uintptr_t>(info.data()),&flags,&confirmed,rejectsGuests,readAccount));
+        game::guestSelfSigned=false;
+    }
     // HTTPS approval returns immediately; even an available HTTP reply must remain unused.
-    for(const auto endpoint:{Endpoint("selected.example.org",19132),Endpoint("192.168.1.25",19146),
+    for(const auto endpoint:{Endpoint("selected.example.org",19132),Endpoint("192.168.0.102",19146),
                              Endpoint("2001:db8::42",65535),Endpoint("localhost",1)}){
         CHECK(Scenario(endpoint,{Reply(Error::None,200,kOffline),Reply()},true,1));
         CHECK(Scenario(endpoint,{Reply(Error::None,200,kBoth),Reply()},true,1));
