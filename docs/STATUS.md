@@ -87,6 +87,23 @@ latency, bounded by the configured minimum and 250 ms.
 server bench has no Inventory Tweaks scenario. Check focus changes with a
 pinned chest slot and a concurrent edit in a shared chest in game before
 release. No live item transfer or drop was verified in this local build.
+## Background FPS
+
+Utility > Background FPS defaults to 10 FPS and accepts 1–60. Present and Present1
+apply the same cap when the root window is minimized or another window has
+focus. Refocusing the restored window ends the wait. Test presents, nonblocking
+requests and secondary chains are excluded. Waiting happens outside the render mutex.
+
+## Command binds and module keys
+
+Settings > Keybinds uses the same prefixes as chat. Server commands start with
+`/` and local Nickel commands start with `.`. Each row has a key and an optional
+paired command. Only the mode dropdown beside a key
+opens the Toggle, Hold or Hold Off choices. Toggle alternates paired commands. Hold runs
+the first on press and the second on release. Hold Off reverses those edges.
+Commands stay in command-bindings.json outside shared profiles. The level tick
+discards requests from an older screen or after focus loss. Module holds restore
+their previous state without saving the transient value.
 
 ## Open Discord reports · 2.8.0-beta
 

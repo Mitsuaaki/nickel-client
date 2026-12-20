@@ -1907,7 +1907,10 @@
   "Hotbar 8",
   "Hotbar 9",
   "Inventory Hints",
-  "Show counts and progress below the hotbar"
+  "Show counts and progress below the hotbar",
+  "Limit FPS when minimized or out of focus",
+  "FPS Limit",
+  "Maximum frame rate in the background"
  ],
  "menu": [
   "Rotations: rotation manager attached (GameUpdate, LevelTick, screen, camera, PlayerAuthInput)",
@@ -2636,7 +2639,18 @@
   "Drop unavailable",
   "Move rejected",
   "Slot changed. Action stopped",
-  "stacks"
+  "stacks",
+  "Command binds",
+  "Server /home or Nickel .help.",
+  "Use / for server commands or . for Nickel commands",
+  "On press",
+  "On release",
+  "Command",
+  "On press (optional)",
+  "On release (optional)",
+  "Next press (optional)",
+  "Could not save command bindings",
+  "Could not read command bindings"
  ],
  "launcher": [
   "NICKEL_TARGET_PID",

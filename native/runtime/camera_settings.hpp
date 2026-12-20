@@ -25,6 +25,9 @@ static void BeginCameraSettings(const FrameOptions& frame) {
         {
             static Module* vsync = ModuleById("vsync_disabler");
             vsyncDisabled = vsync && vsync->enabled;
+            static Module* minimized = ModuleById("minimized_fps");
+            minimizedFps = minimized && minimized->enabled
+                ? std::clamp(int(SettingNumber(*minimized, "limit", 10)), 1, 60) : 0;
         }
         {
             static Module* hide = ModuleById("stream_hide");

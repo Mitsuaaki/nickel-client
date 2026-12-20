@@ -1236,7 +1236,21 @@
   "Drop unavailable": "Выброс недоступен",
   "Move rejected": "Перенос отклонён",
   "Slot changed. Action stopped": "Слот изменился, остановлено",
-  "stacks": "ст."
+  "stacks": "ст.",
+  "Limit FPS when minimized or out of focus": "Лимит FPS при сворачивании и потере фокуса",
+  "FPS Limit": "Лимит FPS",
+  "Maximum frame rate in the background": "Максимальная частота кадров в фоне",
+  "Command binds": "Бинды команд",
+  "Server /home or Nickel .help.": "Сервер /home или Nickel .help.",
+  "Use / for server commands or . for Nickel commands": "Команды сервера начинаются с /, команды Nickel — с точки",
+  "On press": "При нажатии",
+  "On release": "При отпускании",
+  "Command": "Команда",
+  "On press (optional)": "Нажатие (необяз.)",
+  "On release (optional)": "Отпускание (необяз.)",
+  "Next press (optional)": "Второе нажатие (необяз.)",
+  "Could not save command bindings": "Не удалось сохранить бинды команд",
+  "Could not read command bindings": "Не удалось прочитать бинды команд"
  },
  "tr": {
   "theme": "tema",

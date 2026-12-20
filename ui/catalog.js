@@ -15495,6 +15495,30 @@ window.NICKEL_CATALOG = {
    "settings": []
   },
   {
+   "id": "minimized_fps",
+   "name": "Background FPS",
+   "description": "Limit FPS when minimized or out of focus",
+   "category": "Utility",
+   "settings": [
+    {
+     "id": "limit",
+     "name": "FPS Limit",
+     "description": "Maximum frame rate in the background",
+     "kind": "number",
+     "minimum": 1,
+     "maximum": 60,
+     "step": 1,
+     "number": 10,
+     "text": "",
+     "options": [],
+     "unit": " FPS",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    }
+   ]
+  },
+  {
    "id": "optimizations",
    "name": "Optimizations",
    "description": "Limits distant entity rendering",

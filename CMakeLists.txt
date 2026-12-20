@@ -115,6 +115,13 @@ if(WIN32 AND EXISTS "${CMAKE_SOURCE_DIR}/vendor/imgui/imgui.cpp")
   add_executable(nickel_inventory_tweaks_checks tests/inventory_tweaks_checks.cpp)
   target_include_directories(nickel_inventory_tweaks_checks PRIVATE native)
   add_test(NAME inventory_tweaks_checks COMMAND nickel_inventory_tweaks_checks)
+  add_executable(nickel_minimized_fps_checks tests/minimized_fps_checks.cpp)
+  target_include_directories(nickel_minimized_fps_checks PRIVATE native)
+  add_test(NAME minimized_fps_checks COMMAND nickel_minimized_fps_checks)
+
+  add_executable(nickel_command_bindings_checks tests/command_bindings_checks.cpp)
+  target_include_directories(nickel_command_bindings_checks PRIVATE native)
+  add_test(NAME command_bindings_checks COMMAND nickel_command_bindings_checks)
 
   add_executable(nickel_menu_catalog_checks tests/menu_catalog_checks.cpp)
   add_executable(nickel_local_trials_checks tests/local_trials_checks.cpp)
