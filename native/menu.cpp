@@ -8,6 +8,8 @@
 // In-game menu (toggled with Right Shift): module list, settings panel, Home/Settings/Configs screens and the HUD.
 // Layout sizes below are in menu units (1012 x 578 at scale 1). Setting definitions come from generated_catalog.hpp.
 #include "menu.hpp"
+#include "xbox_accounts.hpp"
+#include "../include/nickel/account_input.hpp"
 #include "local_trials.hpp"
 #include "local_presence.hpp"
 #include "pack_selection.hpp"
@@ -144,6 +146,13 @@ static bool BuildCancels(){return game::SchematicCancelBuild()||game::AutoCrysta
 namespace overlay {
 namespace {
 std::atomic<bool> opened{false};
+namespace accountpanel {
+std::atomic<bool> showing{false};
+static bool eligible();
+static void open(bool direct);
+static bool key(unsigned vk,long long param);
+static void leave();
+}
 float progress=0;int category=0,tab=0,selected=-1,listening=-1;char search[160]{};
 std::string typing;std::atomic<bool> typingValue{false};int typingSeen=0;   // slider value being typed ("module.setting"); read by RecordingKey on the window thread
 ImFont *regular{},*bold{},*semibold{},*icons{},*tiny{};
@@ -473,7 +482,7 @@ void ReleaseKey(unsigned vk,unsigned long long generation){
  binds::restore(int(vk));
  if(!opened)binds::edge(int(vk),false,generation);
 }
-bool RecordingKey(){return opened&&(binds::recording>=0||typingValue||hudEditing||listeningSetting||listening>=0||listening<=-100);}
+bool RecordingKey(){return opened&&(accountpanel::showing.load()||binds::recording>=0||typingValue||hudEditing||listeningSetting||listening>=0||listening<=-100);}
 // Called on the render thread for each initial key press (overlay.cpp drains its queue before every frame).
 // Menu open with a "Keybind" pill listening: the key is recorded (Escape, Backspace, Delete clear it).
 // Menu closed: the key toggles every module bound to it.
@@ -484,6 +493,7 @@ void KeystrokeBind(int index,int code){Module* keys=nullptr;for(auto& m:modules)
  for(auto& st:keys->settings)if(st.id=="custom_keys"){std::string text;for(int i=0;i<7;++i){if(i)text+=",";text+=std::to_string(custom[i]);}st.text=text;Save(*keys,&st);}}
 void CloseSeedWindow();   // menu_seed.hpp
 void HandleKey(unsigned vk,long long lparam,unsigned long long generation){
+ if(accountpanel::key(vk,lparam))return;
  // Menu key being recorded (Settings > Keybinds): modifiers count with their side; Escape cancels, Backspace / Delete
  // go back to Right Shift.
  if(opened&&listening==-101){auto& key=menuKeys[1];listening=-1;if(vk==VK_ESCAPE)return;unsigned code=SidedKey(vk,lparam);std::wstring name;
@@ -552,13 +562,13 @@ ULONGLONG menuOpenedAt=0;uint64_t menuOpenScreens[game::kScreenSlots]{};bool men
 std::atomic<ULONGLONG> gameLockAt{0},gameUnlockAt{0};
 void NoteGameCursor(bool lock){(lock?gameLockAt:gameUnlockAt).store(GetTickCount64());}
 void ToggleMenu(HWND hwnd){
- if(!opened&&!KeysAllowed()){mapOpen=false;return;}
+ if(!opened&&!KeysAllowed()&&!(accountpanel::showing&&accountpanel::eligible())){mapOpen=false;return;}
  CancelBindInput();binds::restore(0);binds::recording=-1;
  if(binds::saveAt)binds::save();
  opened=!opened;game::menuPause=opened.load();
  if(opened){menuOpenedAt=GetTickCount64();for(int i=0;i<game::kScreenSlots;++i){const ULONGLONG at=game::otherScreenAt[i].load();menuOpenScreens[i]=at&&menuOpenedAt-at<250?game::otherScreenHash[i].load():0;}game::Context c{};menuOpenedInWorld=game::Local(&c);menuOpenedPlaying=Playing();}
  if(opened){GetClipCursor(&previousClip);ClipCursor(nullptr);cursorBalance=0;for(int i=0;i<16;++i){++cursorBalance;if(ShowCursor(TRUE)>=0)break;}SetCursor(LoadCursor(nullptr,IDC_ARROW));}
- else{while(cursorBalance>0){ShowCursor(FALSE);--cursorBalance;}if(!menuClosingForScreen&&GetForegroundWindow()==GetAncestor(hwnd,GA_ROOT))ClipCursor(&previousClip);listening=-1;typing.clear();typingValue=false;hudEditing=false;mapOpen=false;waypointsOpen=false;packsOpen=false;seedOpen=false;seedOwnsMenu=false;dragMode=0;if(!interfaceOptions[2].value){search[0]=0;if(!OwnProbe())selected=-1;}}   // "Remember menu state": keep the search text and the open module
+ else{accountpanel::leave();while(cursorBalance>0){ShowCursor(FALSE);--cursorBalance;}if(!menuClosingForScreen&&GetForegroundWindow()==GetAncestor(hwnd,GA_ROOT))ClipCursor(&previousClip);listening=-1;typing.clear();typingValue=false;hudEditing=false;mapOpen=false;waypointsOpen=false;packsOpen=false;seedOpen=false;seedOwnsMenu=false;dragMode=0;if(!interfaceOptions[2].value){search[0]=0;if(!OwnProbe())selected=-1;}}   // "Remember menu state": keep the search text and the open module
 }
 void CloseMenu(HWND hwnd){if(opened)ToggleMenu(hwnd);}
 // The menu closes itself when the game opens another screen while it is up (chat, pause, inventory, disconnect, death
@@ -567,6 +577,7 @@ void CloseMenu(HWND hwnd){if(opened)ToggleMenu(hwnd);}
 // screen hook). hud_crosshair_screen is part of the in-game HUD, not another screen.
 static void CloseForScreen(HWND hwnd,const char* why){if(WriteLog){char line[96];wsprintfA(line,"Menu: closed, %s",why);WriteLog(line);}menuClosingForScreen=true;CloseMenu(hwnd);menuClosingForScreen=false;}
 void MenuFollowScreens(HWND hwnd){if(!opened||OwnProbe())return;const ULONGLONG now=GetTickCount64();if(now-menuOpenedAt<300)return;
+ if(accountpanel::showing&&accountpanel::eligible())return;
  game::Context c{};if(menuOpenedInWorld&&!game::Local(&c)){CloseForScreen(hwnd,"the player left the world");return;}
  // Ore UI screens (death, pause, disconnect...) are not drawn through the screen hook. While playing, the game keeps
  // locking the cursor (ignored while the menu is up); a release, or the requests stopping, means it opened a screen.
@@ -1171,6 +1182,7 @@ static void Port70Sweep(){
  if(current){current->enabled=false;current=nullptr;}
  while(index<(int)modules.size()){Module& m=modules[index++];if(m.enabled||m.id=="auto_disconnect")continue;m.enabled=true;current=&m;if(WriteLog)WriteLog(("Sweep: "+m.id).c_str());return;}
  index=-1;if(WriteLog)WriteLog("Sweep: done");}
+#include "menu_accounts.hpp"
 #include "menu_frame_ui.hpp"
 #include "runtime/module_frame.hpp"
 
@@ -2731,6 +2743,9 @@ void DrawMenuSettings(ImVec2 origin,float s,float opacity){
   // the minus sign (U+2212) is drawn as a line: it is not in the loaded glyph range
   const bool lower=button(id+"-minus","",right-122*U,28*U,0,canLower,a);d->AddLine(at(right-150*U+9.5f*U,26*U),at(right-150*U+18.5f*U,26*U),Rgba(230,230,235,a*(canLower?1.f:.4f)),1.6f*s);
   if(lower)return -1;return button(id+"-plus","+",right,28*U,0,canRaise,a)?1:0;};
+ header("ACCOUNT","\xee\x80\x89");
+ {const float a=row("xbox-profile","Xbox account","F4 on the title screen. Sign out or switch profiles.");
+  if(button("open-xbox-profile","Manage",areaW-12*U,126*U,1,opened.load(),a))accountpanel::open(false);}
  header("INTERFACE","\xee\x80\x89");for(auto& option:interfaceOptions)toggle(option);
  header("CONNECTION","\xee\x80\x89");for(auto& option:connectionOptions)toggle(option);toggle(PublicOption());
  // Theme: one swatch per theme (glow -> background gradient), selection ringed in white; saved in [interface] theme
@@ -2842,11 +2857,16 @@ bool DevCommand(const std::string& word){
 int DevGameKeys(void* states,int written,int capacity){   // GameInputKeyState: scanCode, codePoint, virtualKey, isDeadKey (12 bytes)
  struct Key{uint32_t scanCode,codePoint;uint8_t virtualKey;bool isDeadKey;uint8_t pad[2];};static_assert(sizeof(Key)==12,"GameInputKeyState");
  Key* keys=(Key*)states;int n=written;
- if(keys&&game::InvTweaks().enabled&&written>=0&&written<=capacity){
+ const bool accountKeys=nickel::accounts::foreground(gameWindowForKeys)&&
+    nickel::accounts::surface().current()!=nickel::accounts::Route::None;
+ const bool inventoryKeys=game::InvTweaks().enabled;
+ if(keys&&(accountKeys||inventoryKeys)&&written>=0&&written<=capacity){
   n=0;
   for(int i=0;i<written;++i){
    const auto vk=keys[i].virtualKey?keys[i].virtualKey:MapVirtualKeyW(keys[i].scanCode,MAPVK_VSC_TO_VK);
-   if(nickel::tweaks::capture().claim(vk))continue;
+   if(accountKeys&&(vk==VK_F4||keys[i].scanCode==0x3e)&&
+      nickel::accounts::shortcuts().key(GetTickCount64(),true,nickel::accounts::modified()))continue;
+   if(inventoryKeys&&nickel::tweaks::capture().claim(vk))continue;
    if(i!=n)keys[n]=keys[i];
    ++n;
   }
@@ -2917,6 +2937,16 @@ void DrawMenu(float opacity,ImTextureID logo){
   }
  }
  DrawHud(logo);
+ if(opened&&OwnProbe()&&!accountpanel::showing){
+  char sample[8]{};
+  if(GetEnvironmentVariableA("NICKEL_REVIEW_ACCOUNTS",sample,sizeof(sample))){
+   accountpanel::open(false);
+   if(sample[0]=='2')accountpanel::dialog.ask({nickel::accounts::State::Ready,{"Alex",1,false}},true,false);
+  }
+ }
+ accountpanel::draw();
+ if(OwnProbe()&&GetEnvironmentVariableW(L"NICKEL_REVIEW_XBOX_ENTRY",nullptr,0))return;
+ if(accountpanel::showing)return;
  if(waypointsOpen){DrawWaypointManager(opacity);return;}
  if(packsOpen){DrawPackManager(opacity);return;}
  if(seedOpen){DrawSeedWindow(opacity);return;}

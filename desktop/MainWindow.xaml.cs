@@ -475,6 +475,21 @@ public partial class MainWindow : Window
   return new Border { Child = holder };
  }
 
+ // User-initiated Xbox profile management is also available before starting Minecraft.
+ private void OpenXboxProfile()
+ {
+  if (review) return;
+  try
+  {
+   var shell = new ProcessStartInfo(@"shell:AppsFolder\Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App")
+    { UseShellExecute = true };
+   Process.Start(shell)?.Dispose();
+  }
+  catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+  {
+   ShowSettingsError(Lang.T("The Xbox app could not be opened."));
+  }
+ }
  private FrameworkElement BuildSettings()
  {
   var page = new Grid();
@@ -485,6 +500,9 @@ public partial class MainWindow : Window
   list.Children.Add(Row("Automatic load", "Load Nickel as soon as Minecraft opens.", Switch(preferences.AutomaticLoad, value => { preferences.AutomaticLoad = value; Save(); return value; })));
   list.Children.Add(Row("Close after loading", "Close the launcher once Nickel is loaded.", Switch(preferences.CloseAfterLoading, value => { preferences.CloseAfterLoading = value; Save(); return value; })));
   list.Children.Add(Row("Start with Windows", "Open the launcher when you sign in to Windows.", Switch(Startup.Enabled, value => { if (review) return value; var ok = Startup.Set(value); if (!ok) ShowSettingsError("Windows refused to change the startup entry."); return Startup.Enabled; }), true));
+  list.Children.Add(Section("ACCOUNT"));
+  list.Children.Add(Row("Xbox account", "View Xbox in the app or choose your profile with F4.",
+    ActionButton("Open Xbox", "settings", OpenXboxProfile)));
   list.Children.Add(Section("Look"));
   list.Children.Add(Row("Theme", "Colors and animated background of the launcher.", ThemePicker(), true));
   list.Children.Add(Section("Privacy"));

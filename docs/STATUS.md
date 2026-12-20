@@ -1,5 +1,10 @@
 # Current state and how to continue
 
+## Xbox account controls
+
+The title-screen Xbox account entry and F4 open explicit account actions outside
+worlds. The launcher can also open Xbox. Account actions leave the installed game and server authentication unchanged. See [accounts.md](accounts.md).
+
 Read this file before changing anything. It says what works, what is broken, what was tried, and how a change is
 checked. Update it in the same commit as the change it describes (a short line, no history or dates in the code).
 

@@ -27,6 +27,8 @@
 #include "menu.hpp"
 #include "inventory_input.hpp"
 #include "minimized_fps.hpp"
+#include "xbox_accounts.hpp"
+#include "../include/nickel/account_input.hpp"
 #include "probe_api.hpp"
 #include "game_materials.hpp"
 using Microsoft::WRL::ComPtr;
@@ -109,8 +111,38 @@ void DecodeLogo(){
 // so most clicks would be dropped.
 struct InputMessage{HWND hwnd;UINT message;WPARAM wparam;LPARAM lparam;uint64_t bindGeneration=0;};std::mutex inputQueueMutex;std::vector<InputMessage> inputQueue;
 bool InputForMenu(UINT message){return (message>=WM_MOUSEFIRST&&message<=WM_MOUSELAST)||(message>=WM_KEYFIRST&&message<=WM_KEYLAST)||message==WM_MOUSELEAVE||message==WM_SETFOCUS||message==WM_KILLFOCUS||message==WM_INPUTLANGCHANGE;}
+static bool AccountInput(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
+ using namespace nickel::accounts;
+ auto& entry=shortcuts();
+ const auto now=GetTickCount64();
+ const auto route=entry.route(now);
+ if(route==Route::None||surface().current()==Route::None||(route!=Route::Panel&&overlay::MenuIsOpen()))return false;
+ if(msg==WM_KEYDOWN||msg==WM_KEYUP||msg==WM_SYSKEYDOWN||msg==WM_SYSKEYUP){
+  if(wp!=VK_F4||!nickel::accounts::foreground(hwnd))return false;
+  const bool sys=msg==WM_SYSKEYDOWN||msg==WM_SYSKEYUP;
+  if(sys||(lp&(1LL<<29)))return false; // Alt+F4 belongs to Windows.
+  return entry.key(now,msg==WM_KEYDOWN,modified(),(lp&(1LL<<30))!=0);
+ }
+ if(msg==WM_INPUT&&GET_RAWINPUT_CODE_WPARAM(wp)==RIM_INPUT&&nickel::accounts::foreground(hwnd)){
+  RAWINPUT raw{};UINT length=sizeof(raw);
+  if(GetRawInputData(reinterpret_cast<HRAWINPUT>(lp),RID_INPUT,&raw,&length,sizeof(RAWINPUTHEADER))==UINT(-1)||
+     raw.header.dwType!=RIM_TYPEKEYBOARD||raw.data.keyboard.VKey!=VK_F4)return false;
+  const auto& key=raw.data.keyboard;
+  if(key.Message==WM_SYSKEYDOWN||key.Message==WM_SYSKEYUP)return false;
+  return entry.key(now,!(key.Flags&RI_KEY_BREAK),modified());
+ }
+ if(route==Route::Title&&(msg==WM_LBUTTONDOWN||msg==WM_LBUTTONDBLCLK||msg==WM_LBUTTONUP)){
+  RECT box{};
+  if(!nickel::accounts::foreground(hwnd)||!GetClientRect(hwnd,&box))return false;
+  const auto bounds=entryRect(float(box.right),float(box.bottom));
+  return entry.mouse(now,msg!=WM_LBUTTONUP,bounds.hits(float(short(LOWORD(lp))),float(short(HIWORD(lp)))));
+ }
+ return false;
+}
 LRESULT CALLBACK WindowProc(HWND hwnd,UINT message,WPARAM wparam,LPARAM lparam){
  if(!overlay::MenuIsOpen()&&nickel::tweaks::capture().message(hwnd,message,wparam,lparam))return 0;
+ if(message==WM_KILLFOCUS||message==WM_DESTROY||(message==WM_ACTIVATEAPP&&!wparam))nickel::accounts::shortcuts().cancel();
+ if(AccountInput(hwnd,message,wparam,lparam))return message==WM_INPUT?DefWindowProcW(hwnd,message,wparam,lparam):0;
  auto& input=nickel::practice::Input();
  if(input.window){
   if(message==WM_KILLFOCUS||message==WM_DESTROY)input.Reset();
@@ -304,6 +336,7 @@ void RecordUploads(){
 // After the list that carried the recorded copies was submitted: the slots are up to date and their upload buffers are busy until `fence`.
 void StampUploads(UINT64 fence){for(int i=0;i<7;++i){auto& image=dynamicImages[i];if(image.recorded){image.recorded=false;image.pending=false;image.uploadFence=fence;}}}
 void CleanupRenderer(){
+ nickel::accounts::shortcuts().cancel();nickel::accounts::surface().clear();
  ReleaseBlur();ReleaseMotion();for(int i=0;i<7;++i)dynamicImages[i]=DynamicImage{};currentFrame=nullptr;backendFrames=0;
  rendererReady=false;if(readyEvent)ResetEvent(readyEvent);if(context){ImGui::SetCurrentContext(context);overlay::CloseMenu(gameWindow);if(ImGui::GetIO().BackendRendererUserData){if(backend==Backend::DX11)ImGui_ImplDX11_Shutdown();if(backend==Backend::DX12)ImGui_ImplDX12_Shutdown();}ImGui_ImplWin32_Shutdown();ImGui::DestroyContext(context);context=nullptr;}
  if(gameWindow&&previousProc&&IsWindow(gameWindow))SetWindowLongPtrW(gameWindow,GWLP_WNDPROC,(LONG_PTR)previousProc);previousProc=nullptr;gameWindow=nullptr;
@@ -526,7 +559,8 @@ void FilterMouse(void* self,GameInputMouse* state){
   if(input.window&&overlay::Playing()&&GetForegroundWindow()==GetAncestor(gameWindow,GA_ROOT))
    state->buttons=input.Sample(state->buttons,GetTickCount64());
   // dev buttons first, so a forced release (Auto Clicker, Right Clicker) also applies to a button the test holds
-  state->buttons=overlay::SyntheticButtons(state->buttons|overlay::DevButtons());overlay::DevLook(&raw[0],&raw[1]);
+  if(nickel::accounts::shortcuts().capturesLeft(GetTickCount64()))state->buttons&=~1u;
+ state->buttons=overlay::SyntheticButtons(state->buttons|overlay::DevButtons());overlay::DevLook(&raw[0],&raw[1]);
   // Sticky Aim: the part (1 - scale) of each new movement goes into the offset, so the game sees the rest only
   const float scale=overlay::LookScale();
   for(int i=0;i<2;++i){if(stream.seen&&scale<1.0f){stream.carry[i]+=(double)(raw[i]-stream.last[i])*(1.0-scale);const int64_t whole=(int64_t)stream.carry[i];stream.offset[i]+=whole;stream.carry[i]-=(double)whole;}else stream.carry[i]=0;stream.last[i]=raw[i];}

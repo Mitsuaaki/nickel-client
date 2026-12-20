@@ -1,0 +1,27 @@
+# Xbox profiles in Nickel
+
+Click **Xbox account** at the bottom center of the Minecraft title screen or press **F4**. You can also use **Settings → Xbox account → Manage** in Nickel. The button remains visible on the title screen. Nickel reserves plain F4 on supported account screens to avoid opening the People panel. Alt+F4 still goes to Windows. The shortcut is independent of the general menu shortcut. The account dialog does not allow profile operations in a world. Escape dismisses the confirmation first.
+
+The dialog requests the default Xbox profile from Gaming Runtime only when opened or refreshed. **Switch account** invokes the Microsoft account picker with XUserAddAsync and XUserAddOptions::None. Nickel compares the returned profile with the system default before displaying a result. The game owns its own player, so check the gamertag in Minecraft. If it is unchanged, switch profiles in the Xbox app and reopen the game.
+
+## System account actions
+
+**Sign out** requires confirmation. Windows Gaming Services handles sign-out in the Xbox app. The user opens their avatar menu and selects **Sign out** there. On a runtime reporting native sign-out support, Nickel first checks that the current signed-in profile still matches the confirmation. It never removes Windows accounts, Microsoft Store licenses or saved credentials. Closing a temporary user handle does not count as signing out.
+
+The launcher also has **Settings → Xbox account → Open Xbox**. Use it before launching Minecraft to change profiles in Xbox. The system UI handles authentication. The overlay contains no login form and stores no account list. The [Minecraft 1.21.130 release notes](https://www.minecraft.net/en-us/article/minecraft-1-21-130-bedrock-changelog) explain the Windows menu change.
+
+## Build and verification
+
+The Windows build uses the public Microsoft GDK package. For the native picker use the following configuration in an x64 MSVC developer prompt.
+
+~~~powershell
+cmake -S . -B build -DNICKEL_FETCH_GDK=ON -DNICKEL_ENABLE_RENDERER_TESTS=ON
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+~~~
+
+The download is pinned by version and SHA-256. For an offline build with an installed public GDK, pass NICKEL_GDK_ROOT pointing at the folder containing include/XUser.h and lib/x64/xgameruntime.lib. Builds without either option delegate to the Xbox app.
+
+The account tests use synthetic profiles, including cancelled selection, stale identity and loss of focus. The renderer probe options --xbox-entry-preview, --account-preview and --signout-preview render only synthetic data in a hidden window. They make no Xbox calls. Interactive validation must be done by the account owner. Keep worlds closed during account changes.
+
+Microsoft documents [the account picker](https://learn.microsoft.com/en-us/xbox/gdk/docs/reference/system/xuser/functions/xuseraddasync?view=gdk-2604) and [the Windows sign-out limitation](https://learn.microsoft.com/en-us/gaming/gdk/docs/features/common/user/xuser-crossplatform?view=gdk-2610).
