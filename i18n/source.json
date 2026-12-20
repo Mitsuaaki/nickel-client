@@ -1910,7 +1910,13 @@
   "Show counts and progress below the hotbar",
   "Limit FPS when minimized or out of focus",
   "FPS Limit",
-  "Maximum frame rate in the background"
+  "Maximum frame rate in the background",
+  "DPS timing while holding Space",
+  "Extra wait",
+  "Maximum wait after recovery. Sprint pauses automatically for the hit",
+  "Queue manual hits against players only",
+  "Show timing",
+  "Show the queued hit and remaining delay"
  ],
  "menu": [
   "Rotations: rotation manager attached (GameUpdate, LevelTick, screen, camera, PlayerAuthInput)",
@@ -2650,7 +2656,14 @@
   "On release (optional)",
   "Next press (optional)",
   "Could not save command bindings",
-  "Could not read command bindings"
+  "Could not read command bindings",
+  "Waiting for cooldown",
+  "Waiting for sprint to stop",
+  "Limited space",
+  "Descent attack",
+  "Normal attack",
+  "Waiting for your jump",
+  "Waiting for descent"
  ],
  "launcher": [
   "NICKEL_TARGET_PID",

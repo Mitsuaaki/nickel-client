@@ -1250,7 +1250,20 @@
   "On release (optional)": "Отпускание (необяз.)",
   "Next press (optional)": "Второе нажатие (необяз.)",
   "Could not save command bindings": "Не удалось сохранить бинды команд",
-  "Could not read command bindings": "Не удалось прочитать бинды команд"
+  "Could not read command bindings": "Не удалось прочитать бинды команд",
+  "DPS timing while holding Space": "DPS · с пробелом ждёт спуска",
+  "Extra wait": "Ожидание крита",
+  "Maximum wait after recovery. Sprint pauses automatically for the hit": "Сколько ждать крит после восстановления цели. Спринт прерывается автоматически на время удара",
+  "Queue manual hits against players only": "Ожидать крит только при ударе по игроку",
+  "Show timing": "Показать тайминг",
+  "Show the queued hit and remaining delay": "Показывать состояние удара и остаток задержки",
+  "Waiting for cooldown": "Пауза между сериями",
+  "Waiting for sprint to stop": "Жду остановки спринта",
+  "Limited space": "Мало места",
+  "Descent attack": "Удар на спуске",
+  "Normal attack": "Обычная атака",
+  "Waiting for your jump": "Жду твой прыжок",
+  "Waiting for descent": "Ожидание спуска"
  },
  "tr": {
   "theme": "tema",

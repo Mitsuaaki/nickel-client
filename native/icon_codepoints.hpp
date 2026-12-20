@@ -33,6 +33,7 @@ inline constexpr ModuleIcon kModuleIcons[] = {
   {"reach", 0xE14B},   // ruler
   {"trigger_bot", 0xE180},   // target
   {"hitbox", 0xE257},   // scan
+  {"crit_helper", 0xE236},   // timer-reset
   {"criticals", 0xE1B4},   // zap
   {"fast_bow", 0xE65E},   // bow-arrow
   {"bow_aimbot", 0xE65E},   // bow-arrow

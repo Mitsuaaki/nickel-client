@@ -3,6 +3,19 @@
 Read this file before changing anything. It says what works, what is broken, what was tried, and how a change is
 checked. Update it in the same commit as the change it describes (a short line, no history or dates in the code).
 
+## Crit Helper
+
+Combat > Crit Helper times a requested attack on the current target. Hold
+Space to align the opening hit with a manual jump. Extra wait limits how
+long to wait for descent after recovery (200 ms by default). Players Only
+filters targets and Show timing displays the current decision.
+
+A repeat attack waits at least 550 ms and respects the live hurt timer.
+A new click refreshes the pending input without extending the wait for
+descent. Losing the target, switching items or leaving gameplay cancels
+the pending click. Sprint can pause briefly around the hit and resume if
+forward is still held. Criticals yields while Crit Helper is active.
+
 ## Rules that keep the client working
 
 1. **Change only what the task needs.** Do not rewrite, reformat, rename or "clean up" a module that is not part of
@@ -22,7 +35,7 @@ checked. Update it in the same commit as the change it describes (a short line, 
 
 ```powershell
 cmake --build build --config Release                     # or the build script used for dist/
-ctest --test-dir build -C Release --output-on-failure    # 55 with renderer tests enabled
+ctest --test-dir build -C Release --output-on-failure    # 56 with renderer tests enabled
 python tools/sync_catalog.py --check                     # catalogue (native/generated_catalog.hpp <-> ui/catalog.js)
 python tools/i18n_build.py --check                       # translations
 ```
