@@ -3,6 +3,7 @@
 #include <iostream>
 #include "schematic_rules.hpp"
 #include "movement/air_jump_press.hpp"
+#include "movement/inventory_handoff.hpp"
 #include "player/temporary_slot.hpp"
 
 namespace {
@@ -129,5 +130,18 @@ void CheckOrientation(){
  }
  std::cout<<"PASS 16 rotation and mirror combinations, 480 local/world round trips, stairs and hinges\n";
 }
+void CheckHandoff(){
+ InventoryHandoff h;
+ h.capture(42,5);
+ REQUIRE(h.resume(42,true,true,5,0)==5);
+ REQUIRE(h.resume(42,true,true,9,0)==1);
+ REQUIRE(!h.resume(42,true,true,0,0));
+ REQUIRE(!h.resume(42,true,true,5,0));
+ h.capture(42,1);REQUIRE(!h.resume(42,true,false,1,0));
+ h.capture(42,1);REQUIRE(!h.resume(42,false,true,1,0));
+ h.capture(42,1);REQUIRE(!h.resume(43,true,true,1,0));
+ h.capture(42,1);REQUIRE(!h.resume(42,true,true,1,1));
+ REQUIRE(!h.resume(42,true,true,1,0));
 }
-int main(){CheckSlot();CheckJump();CheckFiles();CheckOffsets();CheckOrientation();}
+}
+int main(){CheckSlot();CheckJump();CheckFiles();CheckOffsets();CheckOrientation();CheckHandoff();}

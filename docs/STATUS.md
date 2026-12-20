@@ -123,6 +123,11 @@ Commands stay in command-bindings.json outside shared profiles. The level tick
 discards requests from an older screen or after focus loss. Module holds restore
 their previous state without saving the transient value.
 
+## Inventory Move
+
+- Inventory Move keeps held directions across the return to gameplay. Releasing
+  the key, changing screens, losing focus or receiving native movement ends the handoff.
+
 ## Open Discord reports · 2.8.0-beta
 
 - The own-process menu probes reproduce a launcher key change and a focus loss followed by a newer hotkey before

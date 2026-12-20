@@ -30,6 +30,7 @@
 #pragma once
 #include "game_movement.hpp"
 #include "movement/step_flight_velocity.hpp"
+#include "movement/inventory_handoff.hpp"
 #include "movement/air_jump_and_parkour.hpp"
 #include "game_sticky_aim.hpp"
 #include <MinHook.h>
@@ -113,9 +114,9 @@ inline void MoveAAutoSprintRestore(uint64_t vector,uint64_t old){static volatile
 
 // ---- Inventory Move ----
 struct InventoryMoveState{float x=0,z=0;bool w=false,s=false,a=false,d=false,jump=false,sprint=false,valid=false,front=false,previous=false;};
-struct InventoryMoveShared{std::mutex guard;InventoryMoveState state;};
+struct InventoryMoveShared{std::mutex guard;InventoryMoveState state;InventoryHandoff handoff;};
 inline InventoryMoveShared& InventoryMove(){static auto* s=new InventoryMoveShared;return *s;}
-inline void MoveASetInventory(bool on){auto& s=MoveA();if(s.inventory.exchange(on)!=on){auto& m=InventoryMove();std::lock_guard<std::mutex> l(m.guard);m.state=InventoryMoveState{};}}
+inline void MoveASetInventory(bool on){auto& s=MoveA();if(s.inventory.exchange(on)!=on){auto& m=InventoryMove();std::lock_guard<std::mutex> l(m.guard);m.state={};m.handoff={};}}
 // The keys are only read while the game window has the focus (the game receives them from window messages).
 // Keys are read by physical position (scan code), so W A S D on QWERTY and Z Q S D on AZERTY both work, like the
 // game's default bindings.
@@ -131,14 +132,38 @@ inline bool InventoryScreenIs(const Context& c,const char* wanted){
  uint64_t capacity{};memcpy(&capacity,text+0x18,8);if(capacity>15){uint64_t heap{};memcpy(&heap,text,8);if(heap)MoveBFree(heap,capacity+1);}   // the game's heap, not ours
  return ok&&strcmp(name,wanted)==0;}
 inline bool InventoryClientPredicate(const Context& c){return reinterpret_cast<uint8_t(*)(uint64_t)>(c.base+Rva(0x65b0a70))(c.client)!=0;}
-inline void InventoryReset(){auto& m=InventoryMove();std::lock_guard<std::mutex> l(m.guard);m.state=InventoryMoveState{};}
+inline void InventoryReset(){auto& m=InventoryMove();std::lock_guard<std::mutex> l(m.guard);m.state={};m.handoff={};}
 inline void InventorySprintWork(uint64_t input,uint64_t state,uint64_t vector){
  if(!MoveA().inventory)return;Context c{};uint64_t mine{};if(!Local(&c)||!Read(c.actor+F_ACTOR(0x240),&mine)||mine!=state||!input||!vector)return;
- if(StickyHasInput(c)||InventoryClientPredicate(c)||!InventoryScreenIs(c,"inventory_screen")||!InventoryFocused()){InventoryReset();return;}
+ if(menuPause||!InventoryFocused()){InventoryReset();return;}
+ const bool inventory=InventoryScreenIs(c,"inventory_screen");
+ if(inventory&&(StickyHasInput(c)||InventoryClientPredicate(c))){InventoryReset();return;}
+ auto& m=InventoryMove();
+ if(!inventory){
+  std::lock_guard<std::mutex> l(m.guard);m.state={};
+  if(!m.handoff.directions)return;
+ }
  const bool w=InventoryScan(0x11),s=InventoryScan(0x1f),a=InventoryScan(0x1e),d=InventoryScan(0x20),jump=InventoryKey(0x20),sprint=InventoryKey(0xA2);
+ const unsigned held=unsigned(w)|(unsigned(s)<<1)|(unsigned(a)<<2)|(unsigned(d)<<3);
+ if(!inventory){
+  // The game can miss key-down while its UI owns the keyboard. Leave jump and sprint to the game.
+  const bool hud=InventoryScreenIs(c,"hud_screen");
+  uint32_t bits{};float motion[2]{};
+  if(!Read(input,&bits)||!Floats(vector,motion,2)){InventoryReset();return;}
+  const unsigned native=((bits>>13)&15u)||(motion[0]!=0||motion[1]!=0);
+  std::lock_guard<std::mutex> l(m.guard);
+  const auto keys=m.handoff.resume(c.actor,hud,InventoryFocused(),held,native);
+  if(!keys)return;
+  const float dx=float(bool(keys&4))-float(bool(keys&8)),dz=float(bool(keys&1))-float(bool(keys&2));
+  const float scale=dx&&dz?.70710678f:1.f;
+  *reinterpret_cast<uint32_t*>(input)=bits|(keys<<13);
+  *reinterpret_cast<float*>(input+0x24)=*reinterpret_cast<float*>(vector)=dx*scale;
+  *reinterpret_cast<float*>(input+0x28)=*reinterpret_cast<float*>(vector+4)=dz*scale;
+  return;
+ }
  const float sx=(float)a-(float)d,sz=(float)w-(float)s;float x=0,z=0;
  if(sx!=0.f||sz!=0.f){const float scale=1.0f/std::sqrt(sx*sx+sz*sz);z=sz*scale;x=sx*scale;}
- auto& m=InventoryMove();std::lock_guard<std::mutex> l(m.guard);auto& st=m.state;const bool front=jump&&!st.previous;
+ std::lock_guard<std::mutex> l(m.guard);m.handoff.capture(c.actor,held);auto& st=m.state;const bool front=jump&&!st.previous;
  uint32_t bits{};if(!Read(input,&bits))return;
  bits=(bits&0xf9fe1e7fu)|((uint32_t)w<<13)|((uint32_t)s<<14)|((uint32_t)a<<15)|((uint32_t)d<<16)|((uint32_t)jump<<7)|((uint32_t)sprint<<8)|((uint32_t)jump<<26)|((uint32_t)front<<25);
  *reinterpret_cast<uint32_t*>(input)=bits;*reinterpret_cast<float*>(input+0x24)=x;*reinterpret_cast<float*>(input+0x28)=z;
