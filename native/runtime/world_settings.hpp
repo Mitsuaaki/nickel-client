@@ -14,11 +14,18 @@ static void SyncSchematics(const FrameOptions& frame) {
             sc.info = schematicOptions[2].value;
             sc.autoPlace = schematicOptions[3].value;
             sc.ghost = schematicOptions[4].value;
+            sc.restock = sc.autoPlace && !sc.ghost && schematicOptions[5].value;
             sc.range = schematicRange;
             sc.delay = schematicDelay;
             sc.perTick = schematicPerTick;
         }
         sc.rightHeld = frame.ui.UseHeld();
+        if (sc.restock && (game::InstallScreenHook(WriteLog)!=1 || game::InstallEvents(WriteLog)!=1 ||
+            game::InstallReceiveHooks(WriteLog)!=1 || game::InstallSendHook(WriteLog)!=1)) sc.restock=false;
+        if (sc.restock) {
+            game::inventoryScreen=game::InventoryFrame;
+            game::receiveUtility=game::UtilityReceive;
+        }
         {
             game::Context k{};
             if (game::Local(&k)) {

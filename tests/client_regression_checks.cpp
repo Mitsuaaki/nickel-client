@@ -143,5 +143,38 @@ void CheckHandoff(){
  h.capture(42,1);REQUIRE(!h.resume(42,true,true,1,1));
  REQUIRE(!h.resume(42,true,true,1,0));
 }
+void CheckWood(){
+ nbt::BlockEntry log{"minecraft:oak_log",nbt::MakeCompound()};
+ log.states.add("axis",nbt::MakeString("z"));
+ auto states=nbt::MakeCompound();
+ states.add("pillar_axis",nbt::MakeString("z"));states.add("extra",nbt::MakeInt(1));
+ REQUIRE(ScWoodVariant(log,states));
+ log.states=ScTurnStates(log.states,1,false,false);
+ REQUIRE(!ScWoodVariant(log,states));
+ nbt::BlockEntry slab{"minecraft:dark_oak_slab",nbt::MakeCompound()};
+ slab.states.add("type",nbt::MakeString("top"));
+ auto half=nbt::MakeCompound();half.add("minecraft:vertical_half",nbt::MakeString("top"));
+ REQUIRE(ScWoodVariant(slab,half));
+ auto bottom=nbt::MakeCompound();bottom.add("top_slot_bit",nbt::MakeInt(0));
+ REQUIRE(!ScWoodVariant(slab,bottom));
+ REQUIRE(!ScWoodVariant({"mod:oak_log",nbt::MakeCompound()},states));
+ nbt::BlockEntry door{"minecraft:spruce_door",nbt::MakeCompound()};
+ door.states.add("open",nbt::MakeString("true"));
+ door.states.add("powered",nbt::MakeString("false"));
+ auto live=nbt::MakeCompound();live.add("open_bit",nbt::MakeInt(1));
+ REQUIRE(ScWoodVariant(door,live));
+ live.add("powered_bit",nbt::MakeInt(1));
+ REQUIRE(!ScWoodVariant(door,live));
+ std::array<uint64_t,36> bag{};
+ auto wanted=[](size_t j){return j+1;};
+ REQUIRE(ScRestockSlot(bag,3,wanted)==-1);
+ bag[35]=2;bag[9]=3;
+ REQUIRE(ScRestockSlot(bag,3,wanted)==35);
+ bag[0]=2;
+ REQUIRE(ScRestockSlot(bag,3,wanted)==9);
+ bag[8]=3;
+ REQUIRE(ScRestockSlot(bag,3,wanted)==-1);
+ std::puts("PASS wood states and restock priority, missing items and hotbar duplicates");
 }
-int main(){CheckSlot();CheckJump();CheckFiles();CheckOffsets();CheckOrientation();CheckHandoff();}
+}
+int main(){CheckSlot();CheckJump();CheckFiles();CheckOffsets();CheckOrientation();CheckHandoff();CheckWood();}

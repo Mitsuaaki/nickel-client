@@ -45,6 +45,12 @@ namespace game {
 struct ScGhost{int8_t x,y,z;uint8_t style;uint64_t block;};   // style 0 ghost, 1 error
 struct ScSchem{int id=0;std::string name,file;nbt::Data data;int px=0,py=0,pz=0;int rot=0;bool mx=false,mz=false;bool show=true;int layerMode=0,layer=0;
  std::vector<uint64_t> resolved;std::vector<uint8_t> isAir;int unresolvedTypes=0;uint64_t resolvedLevel=0;bool warn=false;
+ std::vector<std::vector<uint64_t>> equivalents;
+ bool matches(size_t i,uint64_t have)const{
+  if(!have||i>=resolved.size())return false;
+  if(have==resolved[i])return true;
+  return i<equivalents.size()&&std::binary_search(equivalents[i].begin(),equivalents[i].end(),have);
+ }
  std::map<uint64_t,std::vector<std::pair<uint16_t,int32_t>>> buckets;bool bucketsReady=false;   // World sub-chunk -> (12-bit local position, palette index)
  uint64_t transformVersion=1;};
 struct ScFile{std::string name;std::wstring path;uint64_t size=0;std::string ext;};
@@ -52,6 +58,7 @@ struct ScCapture{bool active=false;std::string name;int lo[3]{},hi[3]{};std::vec
  nbt::Data data;std::unordered_map<uint64_t,int32_t> palette;int64_t version=-1;};
 struct ScRenderSub{int x,y,z;uint64_t version;std::vector<BeBlock> blocks;};
 struct ScShared{std::recursive_mutex guard;std::vector<std::unique_ptr<ScSchem>> list;int selected=0,nextId=1;std::deque<std::function<void(const Context&)>> queue;std::deque<std::string> messages;
+ std::atomic<bool> restock{false};uint64_t restockAt=0;
  ScCapture cap;float capProgress=0;bool hidePlaced=true,outline=true,info=true,autoPlace=false,ghost=false;float range=4.5f;int delay=75,perTick=1;std::atomic<bool> rightHeld{false};
  bool held=false;int64_t lastPlace=0;bool hasPlace=false;std::atomic<bool> cancelBuild{false};
  std::shared_ptr<std::vector<ScRenderSub>> render;std::vector<std::array<int,3>> red,frames;std::vector<std::array<int,6>> boxes;std::string infoName,infoWrong;int infoPos[3]{};bool infoValid=false;
@@ -87,10 +94,15 @@ inline void ScResolve(const Context& c,ScSchem& sc){std::unordered_map<std::stri
  if(registry&&Read(registry+0x98,&head)&&head&&Read(head,&node))for(int v=0;node&&node!=head&&v<16384;++v){uint64_t holder{},item{},block{};char name[96]{};
   if(Read(node+V70(0x40,0x48),&holder)&&holder&&Read(holder,&item)&&item&&Read(item+F_ITEM(0x178),&block)&&block&&Text(block+F_BLOCKLEGACY(0xe8),name,sizeof(name))&&name[0])families.emplace(name,block);if(!Read(node,&node))break;}
  sc.resolved.assign(sc.data.palette.size(),0);sc.isAir.assign(sc.data.palette.size(),0);sc.unresolvedTypes=0;
+ sc.equivalents.assign(sc.data.palette.size(),{});
  for(size_t i=0;i<sc.data.palette.size();++i){const auto& want=sc.data.palette[i];if(want.name=="minecraft:air"||want.name=="minecraft:structure_void"){sc.isAir[i]=1;continue;}
   auto f=families.find(want.name);uint64_t b{},e{};if(f==families.end()||!ScPermutations(f->second,&b,&e)){++sc.unresolvedTypes;continue;}int best=-1;uint64_t pick=0;
   for(uint64_t at=b;at<e&&at<b+8*4096;at+=8){uint64_t block{};if(!Read(at,&block)||!block)continue;nbt::Tag all;ScGameCompound(c,block+F_BLOCK(0xf0),all);const nbt::Tag* st=all.get("states");int score=0;
+   if(st&&ScWoodVariant(want,*st))sc.equivalents[i].push_back(block);
    for(auto& [k,v]:want.states.comp){if(!st)break;if(ScPropertyMatches(*st,k,v))++score;}if(score>best){best=score;pick=block;}}
+  auto& variants=sc.equivalents[i];
+  if(!variants.empty()&&std::find(variants.begin(),variants.end(),pick)==variants.end())pick=variants.front();
+  std::sort(variants.begin(),variants.end());
   if(pick)sc.resolved[i]=pick;else ++sc.unresolvedTypes;}}
 // Effective palette: rotated states, resolved again (rotated variant)
 inline void ScApplyTransform(const Context& c,ScSchem& sc,const nbt::Data& original){sc.data.palette=original.palette;for(auto& p:sc.data.palette)p.states=ScTurnStates(p.states,sc.rot,sc.mx,sc.mz);ScResolve(c,sc);sc.bucketsReady=false;++sc.transformVersion;}
@@ -196,7 +208,7 @@ inline void ScClassify(const Context& c){auto& s=Schematics();const uint64_t reg
   if(dx*dx+dy*dy+dz*dz<=128.f*128.f)for(auto& sc:s.list){if(!sc->show)continue;auto f=sc->buckets.find(key);if(f==sc->buckets.end())continue;
    for(auto& [local,packed]:f->second){const int idx=packed&0xffff,y=packed>>16;if(!ScLayerOk(*sc,y))continue;const int32_t pos[3]={base[0]+(local>>8),base[1]+(local&15),base[2]+((local>>4)&15)};
     const uint64_t want=idx<(int)sc->resolved.size()?sc->resolved[idx]:0;const uint64_t have=RegionBlock(c,region,pos);uint8_t style=0;
-    if(!want)style=2;else if(have==want){if(s.hidePlaced)continue;}else if(!BlockReplaceable(have))style=1;
+    if(!want)style=2;else if(sc->matches(idx,have)){if(s.hidePlaced)continue;}else if(!BlockReplaceable(have))style=1;
     out.blocks.push_back({(int8_t)(local>>8),(int8_t)(local&15),(int8_t)((local>>4)&15),style,want});}}
   auto& prev=s.classified[key];bool same=prev.blocks.size()==out.blocks.size();for(size_t i=0;same&&i<out.blocks.size();++i)same=prev.blocks[i].block==out.blocks[i].block&&prev.blocks[i].style==out.blocks[i].style&&prev.blocks[i].x==out.blocks[i].x&&prev.blocks[i].y==out.blocks[i].y&&prev.blocks[i].z==out.blocks[i].z;
   out.version=same?prev.version:++s.serial;prev=std::move(out);};
@@ -212,22 +224,62 @@ inline void ScInfo(const Context& c){auto& s=Schematics();s.infoValid=false;if(!
  float eye[3]{},p{},y{};if(!ActionPosition(c.actor,eye)||!RotRead(c.actor,&p,&y))return;const float r=.017453292f;const float dir[3]={-std::sin(y*r)*std::cos(p*r),-std::sin(p*r),std::cos(y*r)*std::cos(p*r)};const uint64_t region=ActorRegion(c);
  for(float t=0;t<64;t+=.1f){const int w[3]={(int)std::floor(eye[0]+dir[0]*t),(int)std::floor(eye[1]+dir[1]*t),(int)std::floor(eye[2]+dir[2]*t)};int l[3];if(!ScToLocal(*sel,w,l))continue;
   const int32_t idx=sel->data.l0[nbt::Index(sel->data,l[0],l[1],l[2])];if(idx<0||idx>=(int32_t)sel->isAir.size()||sel->isAir[idx]||!ScLayerOk(*sel,l[1]))continue;
-  s.infoName=sel->data.palette[idx].name;memcpy(s.infoPos,w,12);s.infoWrong.clear();const uint64_t want=sel->resolved[idx],have=region?RegionBlock(c,region,w):0;
-  if(have&&have!=want&&!BlockReplaceable(have)){char name[96]{};uint64_t legacy{};if(Read(have+0x68,&legacy)&&legacy&&Text(legacy+F_BLOCKLEGACY(0xe8),name,sizeof(name)))s.infoWrong=name;}s.infoValid=true;return;}}
+  s.infoName=sel->data.palette[idx].name;memcpy(s.infoPos,w,12);s.infoWrong.clear();const uint64_t have=region?RegionBlock(c,region,w):0;
+  if(have&&!sel->matches(idx,have)&&!BlockReplaceable(have)){char name[96]{};uint64_t legacy{};if(Read(have+0x68,&legacy)&&legacy&&Text(legacy+F_BLOCKLEGACY(0xe8),name,sizeof(name)))s.infoWrong=name;}s.infoValid=true;return;}}
 // ---- Auto place
-inline bool ScStackHolds(uint64_t stack,uint64_t want){uint64_t block{},a{},b{};return stack&&ActionItem(stack)&&Read(stack+0x18,&block)&&block&&Read(block+0x68,&a)&&Read(want+0x68,&b)&&a&&a==b;}
+inline uint64_t ScFamily(uint64_t block){uint64_t family{};return block&&Read(block+0x68,&family)?family:0;}
+inline uint64_t ScStackFamily(uint64_t stack){
+ uint64_t block{};
+ return stack&&ActionItem(stack)&&Read(stack+0x18,&block)?ScFamily(block):0;
+}
+inline bool ScStackHolds(uint64_t stack,uint64_t want){
+ const auto family=ScStackFamily(stack);
+ return family&&family==ScFamily(want);
+}
+struct ScCandidate{int32_t p[3];uint64_t block;float d;};
+// Use an empty hotbar slot only. The scheduled job rechecks the owner, stack and placement input.
+inline bool ScRequestMaterial(const Context& c,uint64_t box,const std::vector<ScCandidate>& candidates){
+ auto& s=Schematics();const auto now=GetTickCount64();
+ if(!s.restock||now<s.restockAt||ActionSize(c,box)!=36||ActionCursorBusy(c,c.actor))return false;
+ s.restockAt=now+250;
+ uint64_t level{};
+ if(!Read(c.actor+F_ACTOR(0x200),&level)||!level||menuPause)return false;
+ int dest=-1;
+ std::array<uint64_t,36> families{};
+ for(int i=0;i<36;++i){
+  const auto stack=ActionStackAt(c,box,i);
+  if(i<9&&stack&&!StackItem(stack))dest=i;
+  else families[i]=ScStackFamily(stack);
+ }
+ if(dest<0)return false;
+ const int source=ScRestockSlot(families,candidates.size(),[&](size_t j){return ScFamily(candidates[j].block);});
+ if(source<0)return false;
+ s.restockAt=now+1000;
+ InvSubmit(26,[owner=c.actor,level,box,family=families[source],source,dest,now](uintptr_t actor){
+  auto& sc=Schematics();Context next{};uint64_t current{};
+  if(!sc.restock||!sc.rightHeld||!sc.cancelBuild||menuPause||GetTickCount64()-now>1000||
+     actor!=owner||!Local(&next)||next.actor!=owner||!Read(actor+F_ACTOR(0x200),&current)||current!=level||
+     ActionContainer(actor)!=box||ActionSize(next,box)!=36||ActionCursorBusy(next,actor))return;
+  const auto src=ActionStackAt(next,box,source),dst=ActionStackAt(next,box,dest);
+  uint8_t amount{};
+  if(dst&&!StackItem(dst)&&ScStackFamily(src)==family&&Read(src+0x22,&amount)&&amount)
+   InvMoveStack(next,actor,0xc,source,0xc,dest,amount);
+ });
+ return true;
+}
 inline void ScAutoPlace(const Context& c){auto& s=Schematics();if(!s.autoPlace||!s.rightHeld.load()){s.held=false;s.cancelBuild=false;return;}s.held=true;s.cancelBuild=true;
  if(s.hasPlace&&ActionMs(s.lastPlace)<=(double)s.delay)return;const float reach=AbrReach(c,c.actor);const float range=reach>0?std::min(reach,s.range):s.range;float eye[3]{};if(!ActionPosition(c.actor,eye))return;
- const uint64_t region=ActorRegion(c);if(!region)return;struct Cand{int32_t p[3];uint64_t block;float d;};std::vector<Cand> cands;const int R=(int)std::ceil(range)+1;
+ const uint64_t region=ActorRegion(c);if(!region)return;using Cand=ScCandidate;std::vector<Cand> cands;const int R=(int)std::ceil(range)+1;
  for(auto& sc:s.list){if(!sc->show)continue;for(int dx=-R;dx<=R;++dx)for(int dy=-R;dy<=R;++dy)for(int dz=-R;dz<=R;++dz){const int w[3]={(int)std::floor(eye[0])+dx,(int)std::floor(eye[1])+dy,(int)std::floor(eye[2])+dz};
    const float cx=w[0]+.5f-eye[0],cy=w[1]+.5f-eye[1],cz=w[2]+.5f-eye[2];const float d2=cx*cx+cy*cy+cz*cz;if(d2>(range+.5f)*(range+.5f))continue;int l[3];if(!ScToLocal(*sc,w,l)||!ScLayerOk(*sc,l[1]))continue;
    const int32_t idx=sc->data.l0[nbt::Index(sc->data,l[0],l[1],l[2])];if(idx<0||idx>=(int32_t)sc->resolved.size()||sc->isAir[idx]||!sc->resolved[idx])continue;const uint64_t have=RegionBlock(c,region,w);
-   if(have==sc->resolved[idx]||!BlockReplaceable(have))continue;cands.push_back({{w[0],w[1],w[2]},sc->resolved[idx],d2});}}
+   if(sc->matches(idx,have)||!BlockReplaceable(have))continue;cands.push_back({{w[0],w[1],w[2]},sc->resolved[idx],d2});}}
  std::sort(cands.begin(),cands.end(),[](const Cand& a,const Cand& b){return a.d<b.d;});const uint64_t box=ActionContainer(c.actor);const int n=std::min(9,ActionSize(c,box));int32_t* sel=ActionSelected(c.actor);if(!sel)return;
- int placed=0;
+ int placed=0;bool missing=false;
  if(!s.ghost){for(size_t i=0;i<cands.size()&&placed<s.perTick;++i){int slot=-1;if(ScStackHolds(ActionStackAt(c,box,*sel),cands[i].block))slot=*sel;else for(int k=0;k<n;++k)if(ScStackHolds(ActionStackAt(c,box,k),cands[i].block)){slot=k;break;}
-   if(slot<0)continue;if(slot!=*sel){if(placed==0){*sel=slot;s.lastPlace=ActionNs();s.hasPlace=true;}return;}AbrPlace place{};if(!AbrFind(c,c.actor,cands[i].p,range,&place))continue;
-   if(AbrPlaceBlock(c,c.actor,place,range)){ActionSwing(c,c.actor,1);++placed;s.lastPlace=ActionNs();s.hasPlace=true;}}}
+   if(slot<0){missing=true;continue;}if(slot!=*sel){if(placed==0){*sel=slot;s.lastPlace=ActionNs();s.hasPlace=true;}return;}AbrPlace place{};if(!AbrFind(c,c.actor,cands[i].p,range,&place))continue;
+   if(AbrPlaceBlock(c,c.actor,place,range)){ActionSwing(c,c.actor,1);++placed;s.lastPlace=ActionNs();s.hasPlace=true;}}
+  if(!placed&&s.restock&&missing)ScRequestMaterial(c,box,cands);}
  else{ActionSequence q;q.module=11;q.silent=1;q.conditions.push_back([](uintptr_t,int64_t start){return ActionMs(start)<=1000.0;});
   for(size_t i=0;i<cands.size()&&placed<s.perTick;++i){AbrPlace place{};if(!AbrFind(c,c.actor,cands[i].p,range,&place))continue;const uint64_t want=cands[i].block;
    q.steps.push_back([want](ActionCtx& x){const uint64_t b=ActionContainer(x.actor);const int m=std::min(9,ActionSize(*x.c,b));for(int k=0;k<m;++k)if(ScStackHolds(ActionStackAt(*x.c,b,k),want)){ActionSwitch(x,k);return 1;}return 2;});
@@ -237,7 +289,7 @@ inline void ScAutoPlace(const Context& c){auto& s=Schematics();if(!s.autoPlace||
 inline void ScMaterialsCount(const Context& c){auto& s=Schematics();if(!s.wantMaterials)return;static int every=0;if(++every<10)return;every=0;ScSchem* sc=nullptr;for(auto& x:s.list)if(x->id==s.materialsFor)sc=x.get();if(!sc)return;
  std::map<std::string,int> needed,have;size_t left=0;const uint64_t region=ActorRegion(c);const auto& dt=sc->data;
  for(int x=0;x<dt.sx;++x)for(int y=0;y<dt.sy;++y)for(int z=0;z<dt.sz;++z){const int32_t idx=dt.l0[nbt::Index(dt,x,y,z)];if(idx<0||idx>=(int32_t)sc->isAir.size()||sc->isAir[idx])continue;
-  if(region&&sc->resolved[idx]){int w[3];ScToWorld(*sc,x,y,z,w);if(RegionBlock(c,region,w)==sc->resolved[idx])continue;}++needed[dt.palette[idx].name];++left;}
+  if(region&&sc->resolved[idx]){int w[3];ScToWorld(*sc,x,y,z,w);if(sc->matches(idx,RegionBlock(c,region,w)))continue;}++needed[dt.palette[idx].name];++left;}
  const uint64_t box=ActionContainer(c.actor);const int n=ActionSize(c,box);for(int i=0;i<n;++i){const uint64_t st=ActionStackAt(c,box,i);uint64_t blk{},legacy{};uint8_t cnt{};char nm[96]{};
   if(st&&ActionItem(st)&&Read(st+0x18,&blk)&&blk&&Read(blk+0x68,&legacy)&&legacy&&Text(legacy+F_BLOCKLEGACY(0xe8),nm,sizeof(nm))&&Read(st+0x22,&cnt))have[nm]+=cnt;}
  s.materialNeeded.swap(needed);s.materialHave.swap(have);s.materialLeft=left;}

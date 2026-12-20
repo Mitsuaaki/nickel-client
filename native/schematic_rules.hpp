@@ -2,6 +2,7 @@
 #pragma once
 #include "game_nbt.hpp"
 #include <cctype>
+#include <array>
 #include <limits>
 #include <map>
 #include <cstdlib>
@@ -67,14 +68,32 @@ inline nbt::Tag ScTurnStates(const nbt::Tag& in,int rot,bool mx,bool mz){if(!rot
   else if(k=="weirdo_direction"&&v.type==nbt::Int){static const char* n[4]={"east","west","south","north"};if(v.i>=0&&v.i<4){const std::string t=ScTurnDir(n[v.i],rot,mx,mz);for(int i=0;i<4;++i)if(t==n[i])v.i=i;}}
   else if(k=="direction"&&v.type==nbt::Int){static const char* n[4]={"south","west","north","east"};if(v.i>=0&&v.i<4){const std::string t=ScTurnDir(n[v.i],rot,mx,mz);for(int i=0;i<4;++i)if(t==n[i])v.i=i;}}}
  return out;}
-inline bool ScSameValue(const nbt::Tag& a,const nbt::Tag& b){if(a.type==nbt::String||b.type==nbt::String)return a.s==b.s||(a.type!=nbt::String&&std::to_string(a.i)==b.s)||(b.type!=nbt::String&&std::to_string(b.i)==a.s);return a.i==b.i;}
+inline bool ScSameValue(const nbt::Tag& a,const nbt::Tag& b){
+ if(a.type!=nbt::String&&b.type!=nbt::String)return a.i==b.i;
+ if(a.type==nbt::String&&b.type==nbt::String)return a.s==b.s;
+ const auto& text=a.type==nbt::String?a.s:b.s;
+ const auto& number=a.type==nbt::String?b:a;
+ if(text=="true"||text=="false")return number.i==(text=="true"?1:0);
+ return text==std::to_string(number.i);
+}
 
 // Compare Java property names only when the corresponding Bedrock state exists.
 inline bool ScPropertyMatches(const nbt::Tag& actual,const std::string& key,const nbt::Tag& value) {
  if(const auto* native=actual.get(key))return ScSameValue(*native,value);
  if(value.type!=nbt::String)return false;
  auto equals=[&](const char* alias){const auto* tag=actual.get(alias);return tag&&ScSameValue(*tag,value);};
+ if(key=="open")return equals("open_bit");
+ if(key=="powered"&&actual.get("powered_bit"))return equals("powered_bit");
  if(key=="axis")return equals("pillar_axis")||equals("portal_axis");
+ if(key=="type"&&(value.s=="top"||value.s=="bottom")){
+  if(equals("minecraft:vertical_half")||equals("vertical_half"))return true;
+  const auto* bit=actual.get("top_slot_bit");
+  return bit&&bit->i==(value.s=="top"?1:0);
+ }
+ if(key=="half"&&(value.s=="upper"||value.s=="lower")){
+  const auto* bit=actual.get("upper_block_bit");
+  return bit&&bit->i==(value.s=="upper"?1:0);
+ }
  if(key=="half"&&(value.s=="top"||value.s=="bottom")){
   const auto* bit=actual.get("upside_down_bit");
   return bit&&bit->i==(value.s=="top"?1:0);
@@ -93,5 +112,33 @@ inline bool ScPropertyMatches(const nbt::Tag& actual,const std::string& key,cons
   return n&&n->type==nbt::Int&&n->i>=0&&uint64_t(n->i)<sizeof(names)/sizeof(names[0])&&value.s==names[n->i];
  };
  return direction("weirdo_direction",stairs)||direction("facing_direction",faces)||direction("direction",sides);
+}
+// A Java palette can omit Bedrock-only states. Never equate different species or orientations.
+inline bool ScWoodVariant(const nbt::BlockEntry& want,const nbt::Tag& actual){
+ if(want.name.compare(0,10,"minecraft:")!=0)return false;
+ const auto name=want.name.substr(10);
+ bool wood=false;
+ for(const char* type:{"oak","dark_oak","pale_oak","spruce","birch","acacia","jungle","mangrove","cherry","bamboo","crimson","warped"}){
+  if(name.rfind(std::string(type)+"_",0)==0||name.rfind(std::string("stripped_")+type+"_",0)==0){wood=true;break;}
+ }
+ if(!wood)return false;
+ for(const auto& [key,value]:want.states.comp){
+  if(!actual.get(key)&&(key=="waterlogged"||key=="shape"||(key=="powered"&&!actual.get("powered_bit"))))continue;
+  if(!ScPropertyMatches(actual,key,value))return false;
+ }
+ return true;
+}
+// Prefer the nearest missing material available in the backpack. Skip duplicates in the hotbar.
+template<class Requested>
+inline int ScRestockSlot(const std::array<uint64_t,36>& families,size_t count,Requested requested){
+ for(size_t j=0;j<count;++j){
+  const auto family=requested(j);
+  if(!family)continue;
+  for(int i=0;i<36;++i)if(families[i]==family){
+   if(i>=9)return i;
+   break;
+  }
+ }
+ return -1;
 }
 } // namespace game

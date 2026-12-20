@@ -133,6 +133,12 @@ their previous state without saving the transient value.
 - The renderer skips hidden, minimized and small auxiliary windows during initial
   selection. Reproduction with RTSS and Afterburner is still needed.
 
+## Schematic placement
+
+- Schematics compares wood states within each block family, including axis and
+  slab aliases. The material count and overlay use the same test. Optional restock
+  uses existing inventory stacks and empty hotbar slots during regular Auto place.
+
 ## Open Discord reports · 2.8.0-beta
 
 - The own-process menu probes reproduce a launcher key change and a focus loss followed by a newer hotkey before

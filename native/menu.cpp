@@ -268,7 +268,7 @@ MenuOption connectionOptions[]={{"raknet-fallback","RakNet fallback","Joins serv
 MenuOption publicCommunityOption={"public-community","Online community (PUBLIC)","Lists the scripts and configs players share on nickelclient.com. While off, Nickel sends nothing to the site.",true,true};   // on by default
 MenuOption socialOptions[]={{"render-nametag-logo","Render nametag logo","Shows the Nickel logo next to Nickel players in the same world.",true,true},{"render-cosmetics","Render cosmetics","Shows the cosmetics other Nickel players are wearing.",true,true},{"first-person-cosmetics","First person cosmetics","Shows your own cosmetics while in first person.",false,false}};
 void JumpPreAll(uint64_t a7,uint64_t a8);void JumpPostAll(uint64_t a8);
-MenuOption schematicOptions[]={{"schematic-hide-placed","Hide placed blocks","Hides ghost blocks that already match the world.",true,true},{"schematic-block-outline","Block outline","Outlines every ghost block that still needs placing.",true,true},{"schematic-block-info","Block info","Shows the schematic block you're looking at and what it is.",true,true},{"schematic-auto-place","Auto place","Places schematic blocks from your hotbar while you hold right click.",false,false},{"schematic-ghost-place","Ghost place","Places without visibly switching your hotbar slot or swinging.",false,false}};
+MenuOption schematicOptions[]={{"schematic-hide-placed","Hide placed blocks","Hides ghost blocks that already match the world.",true,true},{"schematic-block-outline","Block outline","Outlines every ghost block that still needs placing.",true,true},{"schematic-block-info","Block info","Shows the schematic block you're looking at and what it is.",true,true},{"schematic-auto-place","Auto place","Places schematic blocks from your hotbar while you hold right click.",false,false},{"schematic-ghost-place","Ghost place","Places without visibly switching your hotbar slot or swinging.",false,false},{"schematic-restock","Restock from inventory","Move missing materials into empty hotbar slots during Auto place.",false,false}};
 float schematicRange=4.5f;int schematicDelay=75,schematicPerTick=1;
 // Item profiles: name, items, Weapon flag, optional custom mining speed (1..50, step 0.5, default 8) and the blocks
 // it is limited to. "Open" edits a profile in the side panel; Speed and Limit to blocks only show with Custom mining speed.
@@ -2097,7 +2097,7 @@ void DrawHud(ImTextureID logo){
      for(auto& r:red){const float lo[3]={r[0]-.03f,r[1]-.03f,r[2]-.03f},hi[3]={r[0]+1.03f,r[1]+1.03f,r[2]+1.03f};cube(lo,hi,{1.f,.35f,.35f,1.f},1.f);}
      for(auto& g:ghosts){const float lo[3]={g[0]-.03f,g[1]-.03f,g[2]-.03f},hi[3]={g[0]+1.03f,g[1]+1.03f,g[2]+1.03f};cube(lo,hi,{.55f,.75f,1.f,1.f},1.f);}}
     if(live&&info){char t[160];snprintf(t,sizeof(t),"%s at %d, %d, %d",iname.c_str(),ipos[0],ipos[1],ipos[2]);const float size=14;const float w=TextWidth(regular,size,t);Label(d,regular,size,ImVec2(std::round(W/2-w/2),std::round(H/2+24)),t,IM_COL32(255,255,255,230));
-     if(!iwrong.empty()){const std::string wr="Wrong block: "+iwrong;const float w2=TextWidth(regular,size,wr.c_str());Label(d,regular,size,ImVec2(std::round(W/2-w2/2),std::round(H/2+42)),wr.c_str(),IM_COL32(246,160,171,230));}}}
+     if(!iwrong.empty()){const std::string wr=iwrong==iname?std::string(lang::Tr("Check orientation or block state")):std::string(lang::Tr("Wrong block"))+": "+iwrong;const float w2=TextWidth(regular,size,wr.c_str());Label(d,regular,size,ImVec2(std::round(W/2-w2/2),std::round(H/2+42)),wr.c_str(),IM_COL32(246,160,171,230));}}}
    // Bed Breaker outline: target in red while searching, the block being broken grows, purple contour.
    {static Module* bbm=ModuleById("bed_breaker");game::BbSnapshot sn{};bool show=false;{auto& s=game::BedBreaker();std::lock_guard<std::mutex> lock(s.guard);show=s.cfg.enabled&&s.cfg.outline;sn=s.snap;}
     if(show&&live&&bbm&&sn.state!=0){static const int edges[12][2]={{0,1},{1,3},{3,2},{2,0},{4,5},{5,7},{7,6},{6,4},{0,4},{1,5},{2,6},{3,7}};
@@ -2803,6 +2803,7 @@ const bool waiting=listening==-100-i;const char* value=waiting?"Press a key...":
     LoadMenuSettings();SetPublicCommunity(false);profileOpen=-1;resetArmed=-1;}}}
  ImGui::SetCursorPosY(y*s);ImGui::Dummy(ImVec2(1,1));FadeEdges(s,opacity);ImGui::EndChild();
 }
+ toggle(schematicOptions[5]);
 }
 namespace{std::mutex syntheticGuard;unsigned synthPressLatch=0,synthReleaseLatch=0,synthPrevPress=0;long long synthPressUntil[2]{},synthReleaseUntil[2]{};std::atomic<int> syntheticClicks[2]{};
  long long SynthNow(){LARGE_INTEGER f{},c{};QueryPerformanceFrequency(&f);QueryPerformanceCounter(&c);return (c.QuadPart/f.QuadPart)*1000000000LL+(c.QuadPart%f.QuadPart)*1000000000LL/f.QuadPart;}}
