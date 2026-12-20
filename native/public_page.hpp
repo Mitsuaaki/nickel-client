@@ -43,7 +43,7 @@ namespace nickel::pub {
 
 // The Nickel version items must support (ListQuery::compat and the Install check). Kept equal to the launcher's
 // <Version> in desktop/Nickel.Desktop.csproj by tests/public_page_checks.cpp.
-constexpr const char* kRunningNickel = "2.8.0-beta";
+constexpr const char* kRunningNickel = "3.0.0";
 
 // The requests the page makes: PublicClient in the game (ClientRequests), a recorder in tests.
 class PageRequests {

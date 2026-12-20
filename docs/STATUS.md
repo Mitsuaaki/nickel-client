@@ -123,7 +123,10 @@ Commands stay in command-bindings.json outside shared profiles. The level tick
 discards requests from an older screen or after focus loss. Module holds restore
 their previous state without saving the transient value.
 
-## Local integration checks
+## Local integration checks (3.0.0)
+
+The local launcher and in-game menu both use version 3.0.0. Keep this build
+separate from the 2.8.0-beta test folder and its saved configuration.
 
 The [French test guide](TEST_LOCAL_FR.md) covers the four pull requests and the
 additional client changes. Verify these in a disposable world before publishing.
