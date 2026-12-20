@@ -358,6 +358,16 @@ ComPtr<ID3D12CommandQueue> QueueInside(IDXGISwapChain* swap){
 bool Why(unsigned bit,const std::string& text){if(!(reportedReasons.fetch_or(1u<<bit)&(1u<<bit)))Log(("Renderer not started: "+text).c_str());return false;}
 bool Initialize(IDXGISwapChain* swap){
  DXGI_SWAP_CHAIN_DESC desc{};if(FAILED(swap->GetDesc(&desc)))return Why(0,"swap chain description unavailable");if(!desc.OutputWindow)return Why(1,"swap chain has no output window ("+std::to_string(desc.BufferDesc.Width)+"x"+std::to_string(desc.BufferDesc.Height)+")");DWORD pid{};GetWindowThreadProcessId(desc.OutputWindow,&pid);RECT client{};GetClientRect(desc.OutputWindow,&client);if(pid!=GetCurrentProcessId())return Why(2,"swap chain window belongs to another process");if(client.right<400||client.bottom<300)return Why(3,"swap chain window too small ("+std::to_string(client.right)+"x"+std::to_string(client.bottom)+")");
+ // Ignore hidden helper windows and tiny auxiliary swap chains before committing to a renderer.
+ if(!OwnProbeProcess()){
+  if(!IsWindowVisible(desc.OutputWindow)||IsIconic(desc.OutputWindow))return false;
+  if((desc.BufferDesc.Width&&desc.BufferDesc.Width<128)||(desc.BufferDesc.Height&&desc.BufferDesc.Height<96))
+   return Why(13,"ignoring an auxiliary swap chain");
+  static bool reported=false;
+  if(!reported&&GetModuleHandleW(L"RTSSHooks64.dll")){
+   reported=true;Log("Renderer: RTSS is present, checking the main window and swap chain");
+  }
+ }
  if(SUCCEEDED(swap->GetDevice(IID_PPV_ARGS(&device11)))){
   backend=Backend::DX11;device11->GetImmediateContext(&context11);if(!InitPlatform(desc.OutputWindow)||!ImGui_ImplDX11_Init(device11.Get(),context11.Get())){CleanupRenderer();return Why(4,"DX11 backend initialization failed");}
   if(!pixels.empty()){D3D11_TEXTURE2D_DESC image{};image.Width=imageWidth;image.Height=imageHeight;image.MipLevels=1;image.ArraySize=1;image.Format=DXGI_FORMAT_R8G8B8A8_UNORM;image.SampleDesc.Count=1;image.Usage=D3D11_USAGE_IMMUTABLE;image.BindFlags=D3D11_BIND_SHADER_RESOURCE;D3D11_SUBRESOURCE_DATA data{};data.pSysMem=pixels.data();data.SysMemPitch=imageWidth*4;ComPtr<ID3D11Texture2D> texture;if(SUCCEEDED(device11->CreateTexture2D(&image,&data,&texture))&&SUCCEEDED(device11->CreateShaderResourceView(texture.Get(),nullptr,&image11)))logo=(ImTextureID)(uintptr_t)image11.Get();}

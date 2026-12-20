@@ -128,6 +128,11 @@ their previous state without saving the transient value.
 - Inventory Move keeps held directions across the return to gameplay. Releasing
   the key, changing screens, losing focus or receiving native movement ends the handoff.
 
+## Renderer selection
+
+- The renderer skips hidden, minimized and small auxiliary windows during initial
+  selection. Reproduction with RTSS and Afterburner is still needed.
+
 ## Open Discord reports · 2.8.0-beta
 
 - The own-process menu probes reproduce a launcher key change and a focus loss followed by a newer hotkey before
