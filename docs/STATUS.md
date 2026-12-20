@@ -1,5 +1,38 @@
 # Current state and how to continue
 
+## Spoofer
+
+Utility > Spoofer now supplies native DeviceId, SelfSignedId and full-width
+ClientRandomId inputs before the game signs login data. Every connection setup
+generates a fresh immutable profile; repeated serialization retains that profile.
+The guest UUID changes only for a server-permitted guest session. Microsoft
+account UUID and XUID remain native. No platform or input-mode feature is added.
+
+The existing guest-name string hook is shared with the spoofer, so enabling
+either feature first does not install a second hook or recheck patched bytes as
+original code. Status and current generated IDs are shown in the module menu.
+Run login_ids_checks and the guest checks. A live rejoin is still required to
+verify the server-observed values for this commit.
+
+Release build, all 62 offline checks and the launcher payload self-check pass.
+The existing platform module and packet dispatcher retain their prior behavior.
+
+## Accounts and guest sessions
+
+The title-screen Xbox account entry and F4 open explicit account actions outside
+worlds. The launcher can restore the supported 1.26.71.1 Minecraft sign-out
+control with a verified backup and rollback. See [accounts.md](accounts.md) for
+the optional public GDK build and the Windows account-switch limitations.
+
+Guest servers is off by default and selects native self-signed authentication
+only after fresh permission from the exact selected server. The 1.26.71.1
+adapter preserves native signing and normal server validation. It fills an
+empty self-signed player name from the active profile before signing, and
+uses the numeric peer for loopback discovery. Read
+[guest-sessions.md](guest-sessions.md) before changing its discovery or identity
+hooks. Run the account, guest and HTTPS checks. Profile-menu tests can use a
+locally supplied verified UI bundle without including it in the repository.
+
 Read this file before changing anything. It says what works, what is broken, what was tried, and how a change is
 checked. Update it in the same commit as the change it describes (a short line, no history or dates in the code).
 

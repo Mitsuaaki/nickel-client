@@ -11493,13 +11493,13 @@ window.NICKEL_CATALOG = {
   {
    "id": "spoofer",
    "name": "Spoofer",
-   "description": "Preview simulated IDs on this PC without changing login data",
+   "description": "Generate fresh client-declared IDs for every connection before native signing",
    "category": "Utility",
    "settings": [
     {
      "id": "device_id",
      "name": "Device ID",
-     "description": "Simulate a device ID in the local profile",
+     "description": "Generate a new DeviceId for the next login",
      "kind": "bool",
      "minimum": 0,
      "maximum": 1,
@@ -11515,7 +11515,7 @@ window.NICKEL_CATALOG = {
     {
      "id": "self_signed_id",
      "name": "Self Signed ID",
-     "description": "Simulate a self-signed ID in the local profile",
+     "description": "Generate a new SelfSignedId for the next login",
      "kind": "bool",
      "minimum": 0,
      "maximum": 1,
@@ -11531,7 +11531,7 @@ window.NICKEL_CATALOG = {
     {
      "id": "client_random_id",
      "name": "Client Random ID",
-     "description": "Simulate a client random ID in the local profile",
+     "description": "Generate a full 64-bit ClientRandomId for the next login",
      "kind": "bool",
      "minimum": 0,
      "maximum": 1,
@@ -11547,7 +11547,23 @@ window.NICKEL_CATALOG = {
     {
      "id": "device_model",
      "name": "Device Model",
-     "description": "Generate a model for the local profile",
+     "description": "Generate a device model for the next login",
+     "kind": "bool",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 1,
+     "number": 1,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    },
+    {
+     "id": "uuid",
+     "name": "UUID",
+     "description": "Change UUID only for native guest login permitted by the server; Microsoft account UUID stays unchanged",
      "kind": "bool",
      "minimum": 0,
      "maximum": 1,
