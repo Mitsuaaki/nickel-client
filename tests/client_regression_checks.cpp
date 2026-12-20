@@ -4,6 +4,8 @@
 #include "schematic_rules.hpp"
 #include "movement/air_jump_press.hpp"
 #include "movement/inventory_handoff.hpp"
+#include "player/use_rules.hpp"
+#include "block_aim_rules.hpp"
 #include "player/temporary_slot.hpp"
 
 namespace {
@@ -130,18 +132,6 @@ void CheckOrientation(){
  }
  std::cout<<"PASS 16 rotation and mirror combinations, 480 local/world round trips, stairs and hinges\n";
 }
-void CheckHandoff(){
- InventoryHandoff h;
- h.capture(42,5);
- REQUIRE(h.resume(42,true,true,5,0)==5);
- REQUIRE(h.resume(42,true,true,9,0)==1);
- REQUIRE(!h.resume(42,true,true,0,0));
- REQUIRE(!h.resume(42,true,true,5,0));
- h.capture(42,1);REQUIRE(!h.resume(42,true,false,1,0));
- h.capture(42,1);REQUIRE(!h.resume(42,false,true,1,0));
- h.capture(42,1);REQUIRE(!h.resume(43,true,true,1,0));
- h.capture(42,1);REQUIRE(!h.resume(42,true,true,1,1));
- REQUIRE(!h.resume(42,true,true,1,0));
 }
 void CheckWood(){
  nbt::BlockEntry log{"minecraft:oak_log",nbt::MakeCompound()};
@@ -176,5 +166,44 @@ void CheckWood(){
  REQUIRE(ScRestockSlot(bag,3,wanted)==-1);
  std::puts("PASS wood states and restock priority, missing items and hotbar duplicates");
 }
+void CheckHandoff(){
+ InventoryHandoff h;
+ h.capture(42,5);
+ REQUIRE(h.resume(42,true,true,5,0)==5);
+ REQUIRE(h.resume(42,true,true,9,0)==1);
+ REQUIRE(!h.resume(42,true,true,0,0));
+ REQUIRE(!h.resume(42,true,true,5,0));
+ h.capture(42,1);REQUIRE(!h.resume(42,true,false,1,0));
+ h.capture(42,1);REQUIRE(!h.resume(42,false,true,1,0));
+ h.capture(42,1);REQUIRE(!h.resume(43,true,true,1,0));
+ h.capture(42,1);REQUIRE(!h.resume(42,true,true,1,1));
+ REQUIRE(!h.resume(42,true,true,1,0));
 }
-int main(){CheckSlot();CheckJump();CheckFiles();CheckOffsets();CheckOrientation();CheckHandoff();CheckWood();}
+void CheckItems(){
+ REQUIRE(placement::angleDelta(-179,179)==2);
+ REQUIRE(placement::score(5,0,4,0,0,false)<0);
+ REQUIRE(placement::score(2,0,4,1,0,false)<placement::score(-2,0,4,1,0,false));
+ REQUIRE(placement::score(2,0,4,0,0,true)<placement::score(1.9f,0,4,0,0,false));
+ REQUIRE(placement::gain(0,40,16)==0);
+ REQUIRE(placement::gain(.5f,40,16)<.5f);
+ UseTimer timer;
+ REQUIRE(!timer.ready(1,100,10,75));
+ REQUIRE(!timer.ready(1,100,84,75));
+ REQUIRE(timer.ready(1,100,85,75));
+ REQUIRE(!timer.ready(1,101,86,75));
+ REQUIRE(!timer.ready(2,101,400,75));
+ REQUIRE(timer.ready(2,101,401,0));
+ REQUIRE(PreserveUse("minecraft:bow",false,false,true));
+ REQUIRE(PreserveUse("crossbow",false,false,true));
+ REQUIRE(PreserveUse("custom:golden_head",true,true,false));
+ REQUIRE(PreserveUse("minecraft:golden_apple",false,true,false));
+ REQUIRE(!PreserveUse("fishing_rod",false,true,true));
+ REQUIRE(PreferSword(9,3,false,7,5));
+ REQUIRE(PreferSword(7,3,true,7,3));
+ REQUIRE(!PreferSword(6,5,true,7,3));
+ REQUIRE(UsableFlight(1.3f,.03f,.99f,5,1));
+ REQUIRE(!UsableFlight(1.3f,.03f,.99f,5,0));
+ REQUIRE(!UsableFlight(1.3f,.03f,1.3f,5,2));
+ REQUIRE(!UsableFlight(NAN,.03f,.99f,5,2));
+}
+int main(){CheckSlot();CheckJump();CheckFiles();CheckOffsets();CheckOrientation();CheckHandoff();CheckWood();CheckItems();std::puts("PASS movement handoff, item timers and selection, learned flight and placement angles");}

@@ -2,7 +2,7 @@
 # then the category and interface icons.
 M={
 # Combat
-'aim_assist':'crosshair','raw_input_buffer':'mouse-pointer-click','auto_clicker':'mouse-pointer-click','kill_aura':'swords','reach':'ruler','trigger_bot':'target','hitbox':'scan',
+'block_aim_assist':'square-dashed-mouse-pointer','aim_assist':'crosshair','raw_input_buffer':'mouse-pointer-click','auto_clicker':'mouse-pointer-click','kill_aura':'swords','reach':'ruler','trigger_bot':'target','hitbox':'scan',
 'crit_helper':'timer-reset','criticals':'zap','fast_bow':'bow-arrow','bow_aimbot':'bow-arrow','throw_aimbot':'bow-arrow','anti_bot':'bot-off','teams':'users','right_clicker':'mouse-right','click_assist':'pointer',
 'sticky_aim':'magnet','hit_select':'timer-reset','backtrack':'history','auto_anchor':'anchor','anchor_optimizer':'anchor','auto_lava':'flame','auto_web':'grid-3x3','crystal_optimizer':'gem','anti_crystal':'shield-x',
 'auto_mace':'hammer','auto_crossbow':'arrow-right-to-line','misplace':'move','auto_360':'rotate-3d','piercing':'drill','pvp_bot':'bot','auto_crystal':'diamond',
@@ -13,7 +13,7 @@ M={
 'jetpack':'rocket','parkour':'person-standing','path_finder':'route','knockback_desync':'unplug','anti_immobile':'lock-open','null_movement':'ban',
 'boat_fly':'sailboat','elytra_fly':'bird','long_jump':'move-horizontal','pearl_chaser':'circle-dot','reverse_step':'arrow-down-to-line','strafe':'move',
 # Player
-'quick_totem':'heart-pulse','auto_totem':'heart-pulse','auto_armor':'shield','chest_stealer':'package-open','inventory_manager':'archive','auto_tool':'wrench','fast_eat':'utensils',
+'quick_totem':'heart-pulse','auto_totem':'heart-pulse','auto_armor':'shield','chest_stealer':'package-open','inventory_manager':'archive','auto_sword':'swords','auto_tool':'wrench','fast_eat':'utensils',
 'fast_use':'hand-metal','auto_refill':'refresh-cw','auto_respawn':'heart','pearl_aimbot':'locate-fixed','regen':'heart-plus','no_server_rotation':'compass',
 'anti_debuff':'flask-conical-off','faster_inventory':'timer','item_use_delay_fix':'clock','anti_afk':'coffee','auto_fish':'fish','chest_filler':'package-plus',
 # Visuals

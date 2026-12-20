@@ -17,7 +17,14 @@ static void SyncPlayerTick(const FrameOptions& frame, HookRequests& hooks) {
         bool tick = false;
         {
             std::lock_guard<std::mutex> lock(s.guard);
-            s.fastUse = ModuleEnabled(fu);
+            auto& use=game::fastUseOptions;
+            if(ModuleEnabled(fu)){
+                use.delay=std::clamp(int(SettingNumber(*fu,"use_interval",0)),0,500);
+                use.rod=std::clamp(int(SettingNumber(*fu,"rod_interval",0)),0,500);
+                use.food=Flag(*fu,"keep_food",false);
+                use.draw=Flag(*fu,"keep_draw",false);
+            }
+            use.enabled=ModuleEnabled(fu);
             s.respawn = ModuleEnabled(ar);
             if (s.respawn) {
                 if (auto v = Find(*ar, "delay")) {

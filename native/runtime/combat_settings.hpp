@@ -18,6 +18,7 @@ static void SyncAutoClicker(const FrameOptions& frame, HookRequests& hooks) {
                     return st ? st->text : std::string();
                 };
                 s.hold = Flag(*ac, "hold", true);
+                s.pauseUse = Flag(*ac, "pause_use", false);
                 s.breakBlocks = Flag(*ac, "break_blocks", true);
                 s.weaponsOnly = Flag(*ac, "weapons_only", false);
                 s.inventory = Flag(*ac, "inventory", false);
@@ -88,6 +89,7 @@ static void SyncRightClicker() {
                 s.randomization = rz == "Extra+" ? 2 : rz == "Extra" ? 1 : 0;
                 s.onlyHolding = Flag(*rc, "only_when_holding", true);
                 s.blocksOnly = Flag(*rc, "blocks_only", true);
+                s.preserve = Flag(*rc, "keep_held", false);
                 s.useWhite = Flag(*rc, "item_whitelist", false);
                 s.useBlack = Flag(*rc, "item_blacklist", false);
                 s.white = SplitList(pick("whitelist"));
@@ -296,6 +298,10 @@ static void SyncCritHelper() {
 }
 
 static void SyncCombat(const FrameOptions& frame, HookRequests& hooks) {
+    static Module* sword=ModuleById("auto_sword");
+    const bool chooseSword=ModuleEnabled(sword)&&!ModuleEnabled(ModuleById("auto_mace"))&&
+                           !ModuleEnabled(ModuleById("pvp_bot"))&&game::InstallEvents(WriteLog)==1;
+    game::selectSword.store(chooseSword?game::SelectHotbarSword:nullptr);
     SyncCritHelper();
     SyncAutoClicker(frame, hooks);
     SyncRightClicker();

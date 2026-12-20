@@ -100,6 +100,7 @@ inline constexpr ModuleIcon kModuleIcons[] = {
   {"chest_stealer", 0xE2CC},   // package-open
   {"inventory_tweaks", 0xE2CC},   // package-open
   {"inventory_manager", 0xE041},   // archive
+  {"auto_sword", 0xE2B4},   // swords
   {"auto_tool", 0xE1B1},   // wrench
   {"fast_eat", 0xE2F6},   // utensils
   {"auto_eat", 0xE2F6},   // utensils
@@ -194,6 +195,7 @@ inline constexpr ModuleIcon kModuleIcons[] = {
   {"packet_logger", 0xE45F},   // scroll-text
   {"vsync_disabler", 0xE11D},   // monitor
   {"minimized_fps", 0xE1DC},   // monitor-off
+  {"block_aim_assist", 0xE509},   // square-dashed-mouse-pointer
   {"air_place", 0xE509},   // square-dashed-mouse-pointer
   {"auto_block", 0xE581},   // brick-wall
   {"bed_breaker", 0xE2C1},   // bed

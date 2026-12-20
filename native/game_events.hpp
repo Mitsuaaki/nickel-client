@@ -73,6 +73,7 @@ inline bool(*volatile combatCancel)(uintptr_t local,uintptr_t target)=nullptr;  
 inline bool(*cancelAttack)(uintptr_t local,uintptr_t target)=nullptr;inline bool(*volatile scriptAttack)(uintptr_t local,uintptr_t target)=nullptr;   // Luau scripts: attack event
 // Predicted health (Target HUD): listeners installed by InstallPrediction()
 inline void(*predictAttack)(uintptr_t local,uintptr_t target)=nullptr;inline void(*predictActorEvent)(uint64_t id,uint8_t type)=nullptr;inline void(*predictLevelEvent)(uint64_t packet)=nullptr;
+inline std::atomic<void(*)(uintptr_t,uintptr_t)> selectSword{nullptr};
 inline bool AttackDetour(void* mode,void* target,bool flag,void* extra){
  uint64_t player{},id{};Context context{};
  if(Read((uintptr_t)mode+8,&player)&&player&&Local(&context)&&player==context.actor){
@@ -80,6 +81,8 @@ inline bool AttackDetour(void* mode,void* target,bool flag,void* extra){
   if(GuardBool("Attack: cancel",&stopped[0],cancelAttack,local,hit))return false;
   if(GuardBool("Attack: scripts",&stopped[1],scriptAttack,local,hit))return false;
   if(GuardBool("Attack: Hit Select",&stopped[2],combatCancel,local,hit))return false;
+  static volatile long swordFault=0;
+  if(auto choose=selectSword.load())GuardVoid("Auto Sword",&swordFault,choose,local,hit);
   GuardVoid("Attack: health prediction",&stopped[3],predictAttack,local,hit);
   GuardVoid("Attack: Reach",&stopped[4],combatAttack);
   if(RuntimeId((uintptr_t)target,&id)){float reach=-1;if(!Reach(context.actor,(uintptr_t)target,&reach))reach=-1;auto& events=Shared();std::lock_guard<std::mutex> lock(events.guard);events.attackTarget=id;events.attackTick=GetTickCount64();events.critHistory.note(id,0,events.attackTick);events.reach=reach;++events.attackSerial;}}

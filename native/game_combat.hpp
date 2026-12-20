@@ -114,7 +114,7 @@ inline bool IsWeapon(const Context& c){std::string name;if(!ActionName(ActionHel
 
 // ---- Auto Clicker (ScreenViewRenderEvent, priority 2)
 inline bool(*volatile critClick)(uintptr_t local,uintptr_t target)=nullptr;
-struct AutoClickerShared{std::mutex guard;bool enabled=false,hold=true,breakBlocks=true,weaponsOnly=false,inventory=false,jitter=false;
+struct AutoClickerShared{std::mutex guard;bool enabled=false,hold=true,breakBlocks=true,weaponsOnly=false,inventory=false,jitter=false,pauseUse=false;
  float low=15,high=18,jitterStrength=0.5f;int mode=0,randomization=0;
  bool init=false,active=false;double delay=0,interval=0,holdMs=0;int64_t last=0;ClickModel model;};
 inline AutoClickerShared& AutoClicker(){static auto* s=new AutoClickerShared;return *s;}
@@ -132,6 +132,7 @@ inline void AutoClickerWork(const char* screen){auto& s=AutoClicker();std::lock_
  const bool playing=hud&&!uiOpen;
  if(hud&&(uiOpen||strcmp(screen,"hud_screen")))return;
  if(!hud&&!(s.inventory&&strcmp(screen,"inventory_screen")==0)){AutoClickerReset(s);return;}
+ if(s.pauseUse&&(overlay::AsyncKey(VK_RBUTTON)&0x8000)){AutoClickerReset(s);return;}
  if(s.hold&&(!(overlay::AsyncKey(VK_LBUTTON)&0x8000)||!overlay::GameplayInputAllowed())){AutoClickerReset(s);return;}
  if(s.weaponsOnly&&!IsWeapon(c)){AutoClickerReset(s);return;}
  if(s.breakBlocks){uint64_t hit{};int32_t kind=-1;if(CrosshairHit(c,&hit,&kind)&&kind==0){AutoClickerReset(s);return;}}
@@ -151,7 +152,7 @@ inline void AutoClickerWork(const char* screen){auto& s=AutoClicker();std::lock_
 // whitelist / blacklist. "Valid player" guard: no UI open (last non-HUD screen render more than 150 ms ago).
 inline std::atomic<uint64_t> combatUiTick{0};
 inline bool CombatNoInterface(){return overlay::GameplayInputAllowed()&&!menuPause&&GetTickCount64()-combatUiTick.load()>150;}
-struct RightClickerShared{std::mutex guard;bool enabled=false,onlyHolding=true,blocksOnly=true,useWhite=false,useBlack=false;int delayMs=100,startDelay=0,randomization=0;
+struct RightClickerShared{std::mutex guard;bool enabled=false,onlyHolding=true,blocksOnly=true,preserve=false,useWhite=false,useBlack=false;int delayMs=100,startDelay=0,randomization=0;
  std::vector<std::string> white,black;bool clicked=false,init=false;int64_t last=0,start=0,clickedAt=0,grantedAt=0;double delay=0,interval=0,holdMs=0;ClickModel model;};
 inline RightClickerShared& RightClicker(){static auto* s=new RightClickerShared;return *s;}
 inline void RightClickerReset(RightClickerShared& s){s.init=false;s.model=ClickModel{};s.delay=s.interval=s.holdMs=0;s.last=0;s.start=0;s.clickedAt=s.grantedAt=0;}
@@ -160,6 +161,7 @@ inline void RightClickerSchedule(RightClickerShared& s,double overshoot){double 
  ClickNext(s.model,s.randomization,cps,cps,&interval,&hold);double comp=0;if(overshoot<s.delay){comp=0.5*interval<overshoot?0.5*interval:std::max(0.0,overshoot);}
  s.delay=interval-comp;s.interval=interval;s.holdMs=hold;}
 inline bool InList(const std::vector<std::string>& list,const std::string& name){const std::string n=BareItemName(name);for(auto& e:list)if(BareItemName(e)==n)return true;return false;}
+inline bool UseProtected(const Context&,uint64_t,std::string_view,bool,bool);
 inline void RightClickerWork(){auto& s=RightClicker();std::lock_guard<std::mutex> lock(s.guard);s.clicked=false;if(!s.enabled)return;Context c{};
  if(!Local(&c)||!CombatNoInterface()){RightClickerReset(s);return;}
  if(s.onlyHolding&&(!(overlay::AsyncKey(VK_RBUTTON)&0x8000)||!overlay::GameplayInputAllowed())){RightClickerReset(s);return;}   // Start Delay restarts on each press
@@ -167,6 +169,7 @@ inline void RightClickerWork(){auto& s=RightClicker();std::lock_guard<std::mutex
  if((double)(now-s.start)/1e6<(double)s.startDelay)return;
  const double elapsed=(double)(now-s.last)/1e6,cur=RightClickerDelay(s);if(elapsed<=cur)return;
  s.last=now;const uint64_t stack=ActionHeld(c,c.actor);std::string name;const bool item=stack&&ActionItem(stack)&&ActionName(stack,&name);bool allowed=true;
+ if(s.preserve&&(!item||UseProtected(c,stack,name,true,true))){RightClickerReset(s);return;}
  if(s.blocksOnly){if(!item)return;if(!BlockStack(stack))allowed=false;}
  if(allowed&&s.useWhite){if(!item)return;allowed=InList(s.white,name);}
  if(allowed&&s.useBlack&&item)allowed=!InList(s.black,name);

@@ -40,7 +40,7 @@ forward is still held. Criticals yields while Crit Helper is active.
 
 ```powershell
 cmake --build build --config Release                     # or the build script used for dist/
-ctest --test-dir build -C Release --output-on-failure    # 56 with renderer tests enabled
+ctest --test-dir build -C Release --output-on-failure    # 60 with renderer tests enabled
 python tools/sync_catalog.py --check                     # catalogue (native/generated_catalog.hpp <-> ui/catalog.js)
 python tools/i18n_build.py --check                       # translations
 ```
@@ -123,21 +123,27 @@ Commands stay in command-bindings.json outside shared profiles. The level tick
 discards requests from an older screen or after focus loss. Module holds restore
 their previous state without saving the transient value.
 
-## Inventory Move
+## Local integration checks
+
+The [French test guide](TEST_LOCAL_FR.md) covers the four pull requests and the
+additional client changes. Verify these in a disposable world before publishing.
 
 - Inventory Move keeps held directions across the return to gameplay. Releasing
   the key, changing screens, losing focus or receiving native movement ends the handoff.
-
-## Renderer selection
-
-- The renderer skips hidden, minimized and small auxiliary windows during initial
-  selection. Reproduction with RTSS and Afterburner is still needed.
-
-## Schematic placement
-
 - Schematics compares wood states within each block family, including axis and
   slab aliases. The material count and overlay use the same test. Optional restock
   uses existing inventory stacks and empty hotbar slots during regular Auto place.
+- Fast Use has separate item and rod delays. Consumables and drawn weapons can
+  keep normal timing. Both clickers have opt-in controls for held actions.
+- Auto Sword selects a hotbar sword on player attacks. Throw Aimbot can use saved
+  Trajectories profiles. Block Aim Assist guides manual placement near an exposed
+  edge. Base Finder can draw only the ground outlines of matching chunks.
+- The renderer skips hidden, minimized and small auxiliary windows during initial
+  selection. Reproduction with RTSS and Afterburner is still needed.
+- Account previews use synthetic data. This build excludes guest sign-in and
+  edits to installed game assets. Test account changes only at the title screen.
+- Live server behavior, the original wood schematic, distant players' platforms
+  and compatibility with other launchers remain unverified.
 
 ## Open Discord reports · 2.8.0-beta
 

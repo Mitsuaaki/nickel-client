@@ -416,6 +416,13 @@ window.NICKEL_CATALOG = {
    ]
   },
   {
+   "id": "auto_sword",
+   "name": "Auto Sword",
+   "description": "Choose the strongest hotbar sword when attacking a player",
+   "category": "Combat",
+   "settings": []
+  },
+  {
    "id": "auto_clicker",
    "name": "Auto Clicker",
    "description": "Clicks automatically at a randomized rate",
@@ -571,6 +578,22 @@ window.NICKEL_CATALOG = {
      "dependsOn": 7,
      "dependsEqual": true,
      "dependsValue": 1
+    },
+    {
+     "id": "pause_use",
+     "name": "Pause while using items",
+     "description": "Pause clicks and jitter while holding the use button",
+     "kind": "bool",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 1,
+     "number": 0,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
     }
    ]
   },
@@ -1458,6 +1481,22 @@ window.NICKEL_CATALOG = {
      "dependsOn": -1,
      "dependsEqual": true,
      "dependsValue": 0
+    },
+    {
+     "id": "learned_items",
+     "name": "Learned items",
+     "description": "Use custom flights saved by Trajectories",
+     "kind": "bool",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 1,
+     "number": 0,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
     }
    ]
   },
@@ -1933,6 +1972,22 @@ window.NICKEL_CATALOG = {
      "dependsOn": 7,
      "dependsEqual": true,
      "dependsValue": 1
+    },
+    {
+     "id": "keep_held",
+     "name": "Preserve held actions",
+     "description": "Allow eating, drinking, drawing a bow and blocking",
+     "kind": "bool",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 1,
+     "number": 0,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
     }
    ]
   },
@@ -5871,9 +5926,74 @@ window.NICKEL_CATALOG = {
   {
    "id": "fast_use",
    "name": "Fast Use",
-   "description": "Removes the delay between using items",
+   "description": "Shortens item cooldowns with a separate fishing rod delay",
    "category": "Player",
-   "settings": []
+   "settings": [
+    {
+     "id": "use_interval",
+     "name": "Use delay",
+     "description": "Wait before shortening the normal item cooldown",
+     "kind": "number",
+     "minimum": 0,
+     "maximum": 500,
+     "step": 10,
+     "number": 0,
+     "text": "",
+     "options": [],
+     "unit": " ms",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    },
+    {
+     "id": "rod_interval",
+     "name": "Rod delay",
+     "description": "Separate delay for the fishing rod",
+     "kind": "number",
+     "minimum": 0,
+     "maximum": 500,
+     "step": 10,
+     "number": 0,
+     "text": "",
+     "options": [],
+     "unit": " ms",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    },
+    {
+     "id": "keep_food",
+     "name": "Keep consumable timing",
+     "description": "Use the normal delay for food and drinks",
+     "kind": "bool",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 1,
+     "number": 0,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    },
+    {
+     "id": "keep_draw",
+     "name": "Keep bow timing",
+     "description": "Leave bows, crossbows, tridents and shields unchanged",
+     "kind": "bool",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 1,
+     "number": 0,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    }
+   ]
   },
   {
    "id": "auto_refill",
@@ -16827,6 +16947,22 @@ window.NICKEL_CATALOG = {
      "dependsOn": 18,
      "dependsEqual": true,
      "dependsValue": 1
+    },
+    {
+     "id": "flat_chunks",
+     "name": "Ground outlines",
+     "description": "Show only colored chunk outlines at your feet",
+     "kind": "bool",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 1,
+     "number": 0,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
     }
    ]
   },
@@ -17781,6 +17917,94 @@ window.NICKEL_CATALOG = {
      "maximum": 1000,
      "step": 25,
      "number": 350,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    }
+   ]
+  },
+  {
+   "id": "block_aim_assist",
+   "name": "Block Aim Assist",
+   "description": "Guide the crosshair to a nearby block face for manual placement",
+   "category": "Utility",
+   "settings": [
+    {
+     "id": "fov",
+     "name": "FOV",
+     "description": "Maximum angle to a nearby face",
+     "kind": "number",
+     "minimum": 1,
+     "maximum": 8,
+     "step": 0.5,
+     "number": 4,
+     "text": "",
+     "options": [],
+     "unit": "°",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    },
+    {
+     "id": "strength",
+     "name": "Strength",
+     "description": "How strongly the cursor moves toward the edge",
+     "kind": "number",
+     "minimum": 5,
+     "maximum": 100,
+     "step": 5,
+     "number": 45,
+     "text": "",
+     "options": [],
+     "unit": "%",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    },
+    {
+     "id": "smoothing",
+     "name": "Smoothing",
+     "description": "How gently the view turns",
+     "kind": "number",
+     "minimum": 10,
+     "maximum": 250,
+     "step": 10,
+     "number": 60,
+     "text": "",
+     "options": [],
+     "unit": " ms",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    },
+    {
+     "id": "use_only",
+     "name": "Hold right click",
+     "description": "Only help while holding the use button",
+     "kind": "bool",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 1,
+     "number": 1,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    },
+    {
+     "id": "blocks_only",
+     "name": "Blocks only",
+     "description": "Only help while holding a placeable block",
+     "kind": "bool",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 1,
+     "number": 1,
      "text": "",
      "options": [],
      "unit": "",

@@ -420,6 +420,7 @@ static void SyncProjectileAim(HookRequests& hooks) {
                 k.snowballs = Flag(*ta, "snowballs", true);
                 k.eggs = Flag(*ta, "eggs", true);
                 k.pearls = Flag(*ta, "ender_pearls", false);
+                k.learned = Flag(*ta, "learned_items", false);
             }
         }
         if (s.enabled != on || s.throwEnabled != thrown) {
@@ -614,6 +615,19 @@ static void SyncStickyAim() {
 
 static void SyncTargeting(const FrameOptions& frame, HookRequests& hooks) {
     SyncAimAssist(hooks);
+    static Module* blockAim=ModuleById("block_aim_assist");
+    const bool assist=ModuleEnabled(blockAim)&&game::InstallFreeLookHooks(WriteLog)==1;
+    if(assist){
+        auto& options=game::blockAim;
+        options.fov=float(SettingNumber(*blockAim,"fov",4));
+        options.strength=float(SettingNumber(*blockAim,"strength",45))*.01f;
+        options.smooth=float(SettingNumber(*blockAim,"smoothing",60));
+        options.useOnly=Flag(*blockAim,"use_only",true);
+        options.blocksOnly=Flag(*blockAim,"blocks_only",true);
+        game::combatGameUpdate=CombatGameUpdates;
+        hooks.wantRotations=true;
+    }
+    if(game::Rotations().enabled[game::kRotBlockAim].exchange(assist)&&!assist)game::RotRelease(game::kRotBlockAim);
     SyncAutoAnchor();
     SyncCrouchReset();
     SyncPlacementActions(frame);

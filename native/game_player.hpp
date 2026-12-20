@@ -1,6 +1,6 @@
 // Player modules without a hook of their own.
 // - Fast Use: hook on MC 0x65c0c40 (reader of the "no use before" field ClientInstance+0x328; 1.26.70: +0x338, the
-// getter is ClientInstance vtable +0xa78 instead of +0xba8), result forced to 0.
+// getter is ClientInstance vtable +0xa78 instead of +0xba8), with optional per-item cooldowns.
 // - Item Use Delay Fix: 6 "nop"s at MC 0x6586c08 (the "now + 200 ms" write after an attack); game bytes
 // ff 15 92 93 41 09 restored on disable. Not ported to 1.26.70: the function was rebuilt (three such writes instead of
 // four) and the one after an attack is not identified.
@@ -27,6 +27,8 @@
 #include "game_inventory.hpp"
 #include "afk_input.hpp"
 #include "suggestion_rules.hpp"
+#include "player/use_rules.hpp"
+#include "menu.hpp"
 #include <Xinput.h>   // types only: XInputGetState is loaded at run time (no xinput link)
 #include <cctype>
 #include <mutex>
@@ -37,7 +39,7 @@
 namespace game {
 enum{kRotAntiAfk=10};
 struct PlayerProfile{std::string name;std::vector<std::string> items,blocks;float speed=8;};
-struct PlayerShared{int bowSpeed=0;bool bowRapid=false;float bowRelease=200;int64_t bowStart=0;std::mutex guard;bool fastUse=false,respawn=false,fastEat=false,afk=false,noRotation=false,debuff=false,tool=false;
+struct PlayerShared{int bowSpeed=0;bool bowRapid=false;float bowRelease=200;int64_t bowStart=0;std::mutex guard;bool respawn=false,fastEat=false,afk=false,noRotation=false,debuff=false,tool=false;
  float respawnDelay=.5f;int eatSpeed=4;float afkDelay=20;bool afkJump=true,afkSwing=true,afkRotate=false;std::set<int> effects;float toolMin=0;bool toolBack=true;std::vector<PlayerProfile> profiles;
  bool deathSeen=false,sent=false;int64_t deathAt=0,sentAt=0;int64_t afkAt=0;bool afkSense=false;int toolPrevious=-1;bool toolChosen=false;bool wasTool=false,wasAfk=false,wasRespawn=false;};
 inline PlayerShared& Players(){static auto* s=new PlayerShared;return *s;}
@@ -66,7 +68,36 @@ inline bool AfkIdle(double delayMs){
 // ---- Fast Use
 using UseDelayFunction=uint64_t*(*)(void*,uint64_t*);inline UseDelayFunction useDelayOriginal=nullptr;
 inline void(*volatile useDelayHook)(uint64_t*)=nullptr;   // Right Clicker (BlockBreakDelayEvent)
-inline uint64_t* UseDelayDetour(void* self,uint64_t* out){uint64_t* r=useDelayOriginal(self,out);if(Players().fastUse&&out)*out=0;if(out)if(auto h=useDelayHook)h(out);return r;}
+inline bool PbFood(const Context& c,uint64_t item);
+struct UseSettings {
+ std::atomic<bool> enabled{false},food{false},draw{false};
+ std::atomic<unsigned> delay{0},rod{0};
+};
+inline UseSettings fastUseOptions;
+inline bool UseProtected(const Context& c,uint64_t stack,std::string_view name,bool food,bool draw){
+ const auto item=ActionItem(stack);
+ return !item||PreserveUse(name,food&&PbFood(c,item),food,draw);
+}
+inline void FastUseWork(uint64_t* out){
+ auto& options=fastUseOptions;
+ if(!options.enabled||menuPause||!overlay::GameplayInputAllowed())return;
+ Context c{};if(!Local(&c))return;
+ const auto stack=ActionHeld(c,c.actor);std::string name;
+ if(!ActionName(stack,&name)||UseProtected(c,stack,name,options.food,options.draw))return;
+ const bool rod=name=="fishing_rod"||name=="minecraft:fishing_rod";
+ const unsigned delay=rod?options.rod.load():options.delay.load();
+ static thread_local UseTimer timer;
+ if(timer.ready(c.actor,*out,GetTickCount64(),delay))*out=0;
+}
+inline uint64_t* UseDelayDetour(void* self,uint64_t* out){
+ uint64_t* r=useDelayOriginal(self,out);
+ if(out){
+  static volatile long stopped=0;
+  if(fastUseOptions.enabled)GuardVoid("Fast Use",&stopped,FastUseWork,out);
+  if(auto h=useDelayHook)h(out);
+ }
+ return r;
+}
 inline int InstallFastUseHook(void(*log)(const char*)){static int state=0;if(state)return state;const uint8_t bytes[10]={0x48,0x89,0xd0,0x48,0x8b,0x89,0x28,0x03,0x00,0x00};
  state=InstallOne(0x65c0c40,bytes,10,(void*)UseDelayDetour,(void**)&useDelayOriginal,"Fast Use",log);return state;}
 // ---- Item Use Delay Fix

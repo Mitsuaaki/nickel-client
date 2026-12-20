@@ -33,6 +33,7 @@
 #include "game_rotation.hpp"
 #include "game_sticky_aim.hpp"
 #include "game_trajectory.hpp"
+#include "player/use_rules.hpp"
 #include "game_utility_packets.hpp"
 #include <algorithm>
 #include <array>
@@ -44,7 +45,7 @@
 
 namespace game {
 constexpr int kRotBowAimbot=15;
-struct BowAimbotConfig{int targetMode=0;float fov=40,distance=64;bool playersOnly=true,silent=false,indicator=true;float predict=1.0f;bool snowballs=true,eggs=true,pearls=false;};   // snowballs / eggs / pearls: Throw Aimbot only
+struct BowAimbotConfig{int targetMode=0;float fov=40,distance=64;bool playersOnly=true,silent=false,indicator=true;float predict=1.0f;bool snowballs=true,eggs=true,pearls=false,learned=false;};   // snowballs / eggs / pearls: Throw Aimbot only
 // Aim state kept between updates: angles, runtime id (hasId = the id component was present), valid flag, enable time.
 struct BowAimbotState{float yaw=0,pitch=0;uint64_t id=0;bool hasId=false,valid=false;int64_t startNs=0;};
 // Indicator data for the overlay: target render point, seconds since the enable time, GUI scale, tick of publication.
@@ -95,8 +96,19 @@ inline int BowWanted(const Context& c,uint64_t actor,TrajectoryParams* out,BowAi
  if(!Read(actor+F_ACTOR(0x5e0),&supplies)||!supplies||!Read(supplies+0x10,&selected)||selected<0||selected>40||!Read(supplies+0xb8,&inventory)||!inventory)return -1;
  const uint64_t get=Virtual(c,inventory,0x38);if(!get)return -1;
  const uint64_t stack=reinterpret_cast<uint64_t(*)(uint64_t,int)>(get)(inventory,selected);if(!ValidStack(stack))return -1;
- const uint64_t item=ItemOf(stack);char full[64]{};int kind{};if(!item||!Text(item+0xd8,full,sizeof(full))||!TrajectoryKind(full,&kind)||kind<1||kind>3)return -1;
+ const uint64_t item=ItemOf(stack);char full[64]{};int kind{};if(!item||!Text(item+0xd8,full,sizeof(full)))return -1;
  BowAimbotConfig k;{std::lock_guard<std::mutex> lock(s.guard);k=s.throwCfg;}
+ if(!TrajectoryKind(full,&kind)){
+  if(!k.learned)return -1;
+  auto& cache=TrajectoryLearn();std::lock_guard<std::mutex> lock(cache.guard);TrajectoryLearnLoad(cache);
+  auto it=cache.items.find(TrajectoryLower(full));if(it==cache.items.end())return -1;
+  const auto& t=it->second;
+  if(!UsableFlight(t.speed,t.gravity,t.drag,t.pitch,t.throws))return -1;
+  *out={t.speed,t.gravity,t.drag,.6f,t.order!=0,0,0,false,t.pitch};
+  if(cfg)*cfg=k;
+  return 1;
+ }
+ if(kind<1||kind>3)return -1;
  if((kind==1&&!k.snowballs)||(kind==2&&!k.eggs)||(kind==3&&!k.pearls))return -1;
  *out=TrajectoryBds(kind);if(cfg)*cfg=k;return 1;}
 
@@ -212,6 +224,7 @@ inline void BowAimbotWork(){
   else if(BowSimulate(c,region,p,start,velocity,bodies)!=candidate.actor)continue;
   const float planar=(float)std::sqrt((double)velocity[0]*(double)velocity[0]+(double)velocity[2]*(double)velocity[2]);
   yaw=(float)std::atan2((double)-velocity[0],(double)velocity[2])*57.295780181884766f;pitch=(float)std::atan2((double)velocity[1],(double)planar)*-57.295780181884766f;
+  pitch-=p.pitch;if(!std::isfinite(pitch)||pitch < -90.f||pitch > 90.f)continue;
   hasId=RuntimeId(candidate.actor,&id);found=true;break;}
  {std::lock_guard<std::mutex> lock(s.guard);if(found){s.st.yaw=yaw;s.st.pitch=pitch;s.st.id=id;s.st.hasId=hasId;}s.st.valid=found;}
  if(diag)BowDiag(found?"Bow Aimbot: drawn (speed %.0f), aiming at a target":"Bow Aimbot: drawn (speed %.1f), a target is in view but no shot reaches it (too far for this draw, or something in the way)",(double)p.speed);

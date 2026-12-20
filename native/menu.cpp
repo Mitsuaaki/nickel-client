@@ -62,6 +62,7 @@
 #include "game_combat.hpp"
 #include "dev_drive.hpp"
 #include "game_aim_assist.hpp"
+#include "game_block_aim.hpp"
 #include "game_criticals.hpp"
 #include "game_hitbox.hpp"
 #include "game_reach.hpp"
@@ -101,6 +102,7 @@
 #include "game_sound.hpp"
 #include "player/inventory_transfers.hpp"
 #include "player/inventory_tweaks.hpp"
+#include "player/auto_sword.hpp"
 #include "command_bindings.hpp"
 #include "public_page.hpp"      // PUBLIC: what the pages do (public_ui.hpp draws them); no sign-in, an install key
 #include "generated_arrow_shape.hpp"
@@ -127,7 +129,7 @@ static void CombatActionFrames(){game::AutoAnchorTick();game::AutoWebTick();game
 // Attack event subscribers: Hit Select can cancel; Auto Mace records the hit
 static bool CombatAttackCancel(uintptr_t local,uintptr_t target){if(game::CritArm(local,target))return true;const bool cancel=game::HitSelectCancel(local,target);if(!cancel)game::AutoMaceAttack(target);return cancel;}
 // GameUpdate and screen-render subscribers of the Combat modules
-static void CombatGameUpdates(){game::CombatGameUpdate();game::AutoEatTick();game::PlayerCGameUpdate();game::BowAimbotTick();game::MoveCGameUpdate();game::MovementDGameUpdate();}
+static void CombatGameUpdates(){game::CombatGameUpdate();game::BlockAimTick();game::AutoEatTick();game::PlayerCGameUpdate();game::BowAimbotTick();game::MoveCGameUpdate();game::MovementDGameUpdate();}
 static void CombatScreens(const char* screen){game::CombatScreen(screen);game::BowAimbotScreen();game::MoveCScreen();}
 // Player inventory modules on the screen render (before the inventory scheduler runs its queue) and their receive subscribers.
 static void PlayerInventoryFrames(){
@@ -678,7 +680,7 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
   y+=33;}
  if(!profile){
   const char* help=panel::Help(m.id);
-  if(m.id=="throw_aimbot"&&!Flag(m,"snowballs",false)&&!Flag(m,"eggs",false)&&!Flag(m,"ender_pearls",false))
+  if(m.id=="throw_aimbot"&&!Flag(m,"snowballs",false)&&!Flag(m,"eggs",false)&&!Flag(m,"ender_pearls",false)&&!Flag(m,"learned_items",false))
    help="Select at least one projectile.";
   if(m.id=="chest_filler"&&ModuleEnabled(ModuleById("chest_stealer")))
    help="Paused while Chest Stealer is active.";
@@ -2050,14 +2052,26 @@ void DrawHud(ImTextureID logo){
    {static Module* bfm=ModuleById("base_finder");if(bfm&&bfm->enabled&&live){std::vector<game::BfFindView> finds;std::vector<game::BfTrailView> trails;std::vector<std::pair<uint64_t,uint8_t>> ages;float feet[3]{};
      {auto& s=game::BaseFinder();std::lock_guard<std::mutex> lock(s.guard);finds=s.finds;trails=s.trails;ages=s.ages;memcpy(feet,s.feet,12);}
      const float sc=std::min(W/1280.f,H/720.f);const ImVec4 baseC=colorOf(bfm,"base_color",ImVec4(.35f,.85f,1,1)),stashC=colorOf(bfm,"stash_color",ImVec4(1,.82f,.25f,1)),hiC=colorOf(bfm,"highlight_color",ImVec4(1,1,1,.8f)),trailC=colorOf(bfm,"trail_color",ImVec4(1,.541f,.239f,1));
+     const bool flat=Flag(*bfm,"flat_chunks",false);
      const bool labels=Flag(*bfm,"labels",true),highlight=Flag(*bfm,"highlight_blocks",true),tracer=Flag(*bfm,"tracer",false);const float hiRange=num(*bfm,"highlight_range",48);
      static const int edges[12][2]={{0,1},{1,3},{3,2},{2,0},{4,5},{5,7},{7,6},{6,4},{0,4},{1,5},{2,6},{3,7}};
      auto P=[&](const float* lo,const float* hi,int k,float* out){out[0]=k&1?hi[0]:lo[0];out[1]=k&4?hi[1]:lo[1];out[2]=k&2?hi[2]:lo[2];};
+     if(flat){trails.clear();ages.clear();}
      int aimed=-1;float aimedD=1e30f;int hiLeft=600;   // highlighted blocks per frame: a built-up area holds tens of thousands
      for(size_t i=0;i<finds.size();++i){const auto& f=finds[i];const float lo[3]={(float)f.cx*16,(float)f.ymin,(float)f.cz*16},hi[3]={lo[0]+16,(float)f.ymax+1,lo[2]+16};float mnx=1e9f,mny=1e9f,mxx=-1e9f,mxy=-1e9f;bool ok=true;
       for(int k=0;k<8;++k){float q[3];P(lo,hi,k,q);const Clip c=clip(q[0],q[1],q[2]);if(c.w<=0){ok=false;break;}const ImVec2 v=toScreen(c);mnx=std::min(mnx,v.x);mny=std::min(mny,v.y);mxx=std::max(mxx,v.x);mxy=std::max(mxy,v.y);}
       if(!ok||W/2<mnx||W/2>mxx||H/2<mny||H/2>mxy)continue;const float dx=(lo[0]+hi[0])/2-origin[0],dy=(lo[1]+hi[1])/2-origin[1],dz=(lo[2]+hi[2])/2-origin[2],dd=dx*dx+dy*dy+dz*dz;if(dd<aimedD){aimedD=dd;aimed=(int)i;}}
      for(size_t i=0;i<finds.size();++i){const auto& f=finds[i];const ImVec4 col=f.type==1?stashC:baseC;const float lo[3]={(float)f.cx*16,(float)f.ymin,(float)f.cz*16},hi[3]={lo[0]+16,(float)f.ymax+1,lo[2]+16};const bool isAimed=(int)i==aimed;
+      if(flat){
+       const float y=std::floor(feet[1])+.06f;
+       const auto tint=std::array<float,4>{col.x,col.y,col.z,.95f};
+       for(int side=0;side<2;++side){
+        const float x=side?hi[0]:lo[0],z=side?hi[2]:lo[2];
+        line(x,y,lo[2],x,y,hi[2],tint,2*sc,false);
+        line(lo[0],y,z,hi[0],y,z,tint,2*sc,false);
+       }
+       continue;
+      }
       for(auto& e:edges){float a[3],b[3];P(lo,hi,e[0],a);P(lo,hi,e[1],b);line(a[0],a[1],a[2],b[0],b[1],b[2],std::array<float,4>{col.x,col.y,col.z,64/255.f},sc,false);
        const float t=.16f;const float a2[3]={a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t},b2[3]={b[0]+(a[0]-b[0])*t,b[1]+(a[1]-b[1])*t,b[2]+(a[2]-b[2])*t};const float th=(isAimed?3.f:2.f)*sc;
        line(a[0],a[1],a[2],a2[0],a2[1],a2[2],std::array<float,4>{col.x,col.y,col.z,1},th,false);line(b[0],b[1],b[2],b2[0],b2[1],b2[2],std::array<float,4>{col.x,col.y,col.z,1},th,false);}
@@ -2789,6 +2803,7 @@ const bool waiting=listening==-100-i;const char* value=waiting?"Press a key...":
  {char text[32];snprintf(text,sizeof(text),"%d",schematicPerTick);const float a=row("schematic-placements-per-tick","Placements per tick","How many blocks auto place puts down at once.");
   if(int step=stepper("schematic-placements-per-tick",text,schematicPerTick>1,schematicPerTick<8,a)){schematicPerTick=std::clamp(schematicPerTick+step,1,8);WriteSetting(L"menu",L"schematic-placements-per-tick",std::to_wstring(schematicPerTick).c_str(),configPath.c_str());}}
  toggle(schematicOptions[4]);
+ toggle(schematicOptions[5]);
  // ---- ABOUT: red button, 92 u ("Reset all") or 150 u ("Click again to reset"), disabled when everything is default ----
  header("ABOUT","\xee\x80\xa1");
  {const float a=row("reset-all","Reset all settings","Resets every setting on this page to its default.");const bool armed=resetArmed>=0&&ImGui::GetTime()-resetArmed<3;
@@ -2803,7 +2818,6 @@ const bool waiting=listening==-100-i;const char* value=waiting?"Press a key...":
     LoadMenuSettings();SetPublicCommunity(false);profileOpen=-1;resetArmed=-1;}}}
  ImGui::SetCursorPosY(y*s);ImGui::Dummy(ImVec2(1,1));FadeEdges(s,opacity);ImGui::EndChild();
 }
- toggle(schematicOptions[5]);
 }
 namespace{std::mutex syntheticGuard;unsigned synthPressLatch=0,synthReleaseLatch=0,synthPrevPress=0;long long synthPressUntil[2]{},synthReleaseUntil[2]{};std::atomic<int> syntheticClicks[2]{};
  long long SynthNow(){LARGE_INTEGER f{},c{};QueryPerformanceFrequency(&f);QueryPerformanceCounter(&c);return (c.QuadPart/f.QuadPart)*1000000000LL+(c.QuadPart%f.QuadPart)*1000000000LL/f.QuadPart;}}
