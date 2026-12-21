@@ -1,10 +1,12 @@
-# Nickel 3.0.0 · essai local
+# Nickel 3.0.0 · essai local des PR
 
-Cette version locale reprend les 201 modules de la copie de test précédente. Le lanceur et le menu en jeu doivent tous deux afficher **v3.0.0**.
+Cette version locale reprend les 201 modules de la copie de test précédente. Le lanceur et le menu en jeu doivent tous deux afficher **v3.0.0**. Pour distinguer cette copie de la précédente, vérifie la présence de la ligne « Menu du profil Minecraft » dans les paramètres du lanceur.
+
+Merci à [@marep4539](https://github.com/marep4539) pour les PR #44 à #47. Les trois dernières sont intégrées avec les corrections locales. La #44 est partielle. Les fonctionnalités de compte et les limites sont décrites ci-dessous.
 
 ## Pour commencer
 
-1. Copie le dossier `release-3.0.0` sur le disque local de la VM ou extrais le ZIP dans un dossier séparé. Si Nickel est déjà chargé dans Minecraft, sauvegarde ton monde et quitte le jeu normalement avant le prochain essai.
+1. Copie le dossier `release-3.0.0-PR` sur le disque local de la VM ou extrais le ZIP dans un dossier séparé. Si Nickel est déjà chargé dans Minecraft, sauvegarde ton monde et quitte le jeu normalement avant le prochain essai.
 2. Lance le `Nickel.exe` de ce dossier. Utilise un monde local jetable et un profil de configuration de test. Garde tes objets importants à l’écart. Les versions de Minecraft de référence sont 1.26.70.3 et 1.26.71.1.
 3. Vérifie que le menu affiche **Auto Sword** et **Block Aim Assist**. Teste un module à la fois, puis les combinaisons que tu utilises. Les noms anglais ci-dessous servent à retrouver les modules.
 
