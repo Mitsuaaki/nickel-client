@@ -4,6 +4,20 @@ Click **Xbox account** at the bottom center of the Minecraft title screen or pre
 
 The dialog requests the default Xbox profile from Gaming Runtime only when opened or refreshed. **Switch account** invokes the Microsoft account picker with XUserAddAsync and XUserAddOptions::None. Nickel compares the returned profile with the system default before displaying a result. The game owns its own player, so check the gamertag in Minecraft. If it is unchanged, switch profiles in the Xbox app and reopen the game.
 
+## Optional sign-out row in Minecraft
+
+On Windows 1.26.71.1 the launcher offers an optional sign-out row in the installed
+Minecraft profile menu. It is off by default. Using the launcher button requires
+an exact package, version and file digest, explicit confirmation and a closed game.
+The change persists when Nickel is closed. Restore the menu in the same settings
+page before updating the game. A verified backup and an outstanding transaction
+marker allow an interrupted update to be restored after confirmation. Other
+unrecognized menu versions remain untouched.
+
+The command line only accepts `--profile-menu status` and `--profile-menu test-copy`.
+The latter exercises install, repeat, restore, interruption and unknown-file
+rejection on a disposable copy. Neither command changes installed game files.
+
 ## System account actions
 
 **Sign out** requires confirmation. Windows Gaming Services handles sign-out in the Xbox app. The user opens their avatar menu and selects **Sign out** there. On a runtime reporting native sign-out support, Nickel first checks that the current signed-in profile still matches the confirmation. It never removes Windows accounts, Microsoft Store licenses or saved credentials. Closing a temporary user handle does not count as signing out.

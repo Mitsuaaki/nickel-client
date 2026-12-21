@@ -13,6 +13,7 @@
     <Resource Include="Assets/Nickel/*.ttf"/>
     <Resource Include="Assets/Nickel/nickel.ico"/>
     <EmbeddedResource Include="../ui/catalog.js" LogicalName="Nickel.Catalog"/>
+    <EmbeddedResource Include="../ui/profile-signout.js" LogicalName="Nickel.ProfileSignOut"/>
     <EmbeddedResource Include="../i18n/out/*.bin" LogicalName="Nickel.Lang.%(Filename)"/>
     <Resource Include="../branding/nickel/flags/*.png" Link="Assets/Flags/%(Filename)%(Extension)"/>
     <EmbeddedResource Include="$(NickelOverlayPath)" LogicalName="Nickel.Overlay"/>

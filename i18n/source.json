@@ -2903,6 +2903,20 @@
   "This range includes builds with a known profile. Other compatible builds require a separate check when loading.",
   "Game modules are on. This build passed compatibility checks without an exact profile.",
   "The menu loaded. The game modules have not reported their status.",
-  "View Xbox in the app or choose your profile with F4."
+  "View Xbox in the app or choose your profile with F4.",
+  "This version of the Minecraft profile menu is unsupported.",
+  "Sign out is available under Settings > Account.",
+  "Add a sign-out button under your gamertag.",
+  "Restore menu",
+  "Update button",
+  "Add button",
+  "Close Minecraft before changing its profile menu.",
+  "Minecraft profile menu",
+  "Restore the original Minecraft profile menu?",
+  "This changes the installed Minecraft menu until you restore it or update the game. Nickel will back up the original. Continue?",
+  "Minecraft profile menu updated.",
+  "Repair Minecraft in the Xbox app before playing.",
+  "Could not verify or update the Minecraft menu.",
+  "The last menu update was interrupted. Restore the original before playing."
  ]
 }

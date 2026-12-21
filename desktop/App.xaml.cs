@@ -6,6 +6,7 @@ public partial class App : Application
  {
   base.OnStartup(e);
   if(e.Args.Contains("--self-test")){Shutdown(SelfCheck.Run());return;}
+  if(e.Args.Length==2&&e.Args[0]=="--profile-menu"){Shutdown(ProfileMenu.Command(e.Args[1]));return;}
   if(e.Args.Length==2&&e.Args[0]=="--check-game")
   {
    // Support check of a game file without running it: a tested build ("validated"), a supported version the overlay

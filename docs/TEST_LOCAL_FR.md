@@ -16,7 +16,13 @@ Cette version locale reprend les 201 modules de la copie de test précédente. L
 | #46 · Utility → Background FPS | Choisis 10 FPS, passe sur une autre fenêtre, puis reviens au jeu. | La limite s’applique en arrière-plan et se retire au retour. |
 | #46 · Settings → Keybinds | Associe une touche libre à une commande locale inoffensive telle que `.path stats`. Essaie Toggle, Hold et Hold Off. Relâche la touche après Alt + Tab. | Une action par transition. Aucun déclenchement différé au retour. Le maintien d’un module restaure son état initial. |
 | #47 · Combat → Crit Helper | Active Show timing. Sur une cible autorisée dans un monde de test, attaque en sautant avec Espace, puis réessaie en changeant d’objet avant la descente. | L’indicateur explique le délai et le changement d’objet annule le coup en attente. L’option Players Only exige un second joueur. |
-| #44 · Compte Xbox | Au menu titre, appuie sur F4, ouvre la confirmation de déconnexion et annule avec Échap. | Aucun changement de compte après annulation. Les actions de compte restent indisponibles en monde. Le mode invité et la modification des fichiers de Minecraft sont exclus. |
+| #44 · Compte Xbox | Au menu titre, appuie sur F4, ouvre la confirmation de déconnexion et annule avec Échap. | Aucun changement de compte après annulation. Les actions de compte restent indisponibles en monde. Les contrôles Xbox restent séparés de la connexion aux serveurs. |
+
+## Vérifications complémentaires
+
+- **#44** — dans les paramètres du lanceur, le bouton de déconnexion sous le gamertag est facultatif. Il demande confirmation et modifie le menu installé de Minecraft 1.26.71.1, jeu fermé. Pour un essai sans changement, annule la confirmation. Si tu choisis de l’activer, le bouton Restaurer remet le menu d’origine.
+- **#46** — affecte deux commandes locales à une touche en mode Toggle. Exécute la première, change de fenêtre puis reviens. La seconde doit être la prochaine. Essaie ensuite d’affecter cette touche à un module, puis l’inverse. Les deux conflits doivent être refusés.
+- **#47** — active Auto Sword et Crit Helper ensemble. Vérifie que le coup en attente tient compte de l’épée choisie. Sélectionne ensuite une autre case à la main et vérifie l’annulation du coup.
 
 ## Les signalements à vérifier en premier
 

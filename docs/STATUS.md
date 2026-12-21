@@ -3,7 +3,9 @@
 ## Xbox account controls
 
 The title-screen Xbox account entry and F4 open explicit account actions outside
-worlds. The launcher can also open Xbox. Account actions leave the installed game and server authentication unchanged. See [accounts.md](accounts.md).
+worlds. The launcher can also open Xbox. The optional sign-out row in the launcher requires confirmation with Minecraft closed.
+Only the verified 1.26.71.1 menu is supported. Server authentication is unchanged.
+See [accounts.md](accounts.md).
 
 Read this file before changing anything. It says what works, what is broken, what was tried, and how a change is
 checked. Update it in the same commit as the change it describes (a short line, no history or dates in the code).
@@ -150,8 +152,9 @@ additional client changes. Verify these in a disposable world before publishing.
   edge. Base Finder can draw only the ground outlines of matching chunks.
 - The renderer skips hidden, minimized and small auxiliary windows during initial
   selection. Reproduction with RTSS and Afterburner is still needed.
-- Account previews use synthetic data. This build excludes guest sign-in and
-  edits to installed game assets. Test account changes only at the title screen.
+- Account previews use synthetic data. The optional profile button supports a
+  verified backup and manual recovery of interrupted writes. Run the menu tests
+  on a disposable copy. No account change or installed game edit is needed.
 - Live server behavior, the original wood schematic, distant players' platforms
   and compatibility with other launchers remain unverified.
 

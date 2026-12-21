@@ -490,6 +490,54 @@ public partial class MainWindow : Window
    ShowSettingsError(Lang.T("The Xbox app could not be opened."));
   }
  }
+ // Changes are initiated by the player. A stale toggle never writes to a different menu version.
+ private FrameworkElement ProfileMenuRow()
+ {
+  var row = new Grid();
+  void Refresh()
+  {
+   row.Children.Clear();
+   var state = review ? ProfileMenu.State.Original : ProfileMenu.Inspect().State;
+   var recover = state == ProfileMenu.State.RecoveryRequired;
+   var on = state == ProfileMenu.State.Enabled || recover;
+   var supported = on || state is ProfileMenu.State.Original or ProfileMenu.State.Legacy;
+   var description = recover ? "The last menu update was interrupted. Restore the original before playing." :
+                     !supported ? "This version of the Minecraft profile menu is unsupported." :
+                     on ? "Sign out is available under Settings > Account." :
+                          "Add a sign-out button under your gamertag.";
+   var action = ActionButton(on ? "Restore menu" : state == ProfileMenu.State.Legacy ? "Update button" : "Add button", "settings", () =>
+   {
+    if(review || !supported) return;
+    if(minecraftRunning)
+    {
+     MessageBox.Show(this, Lang.T("Close Minecraft before changing its profile menu."),
+                     Lang.T("Minecraft profile menu"), MessageBoxButton.OK, MessageBoxImage.Information);
+     return;
+    }
+    var question = on ? "Restore the original Minecraft profile menu?" :
+        "This changes the installed Minecraft menu until you restore it or update the game. Nickel will back up the original. Continue?";
+    if(MessageBox.Show(this, Lang.T(question), Lang.T("Minecraft profile menu"), MessageBoxButton.YesNo,
+                       MessageBoxImage.Question, MessageBoxResult.No)!=MessageBoxResult.Yes) return;
+    var result = ProfileMenu.Apply(!on, state);
+    var message = result.State switch
+    {
+     ProfileMenu.State.Original or ProfileMenu.State.Enabled => "Minecraft profile menu updated.",
+     ProfileMenu.State.Running => "Close Minecraft before changing its profile menu.",
+     ProfileMenu.State.Unsupported => "This version of the Minecraft profile menu is unsupported.",
+     ProfileMenu.State.RecoveryRequired => "Repair Minecraft in the Xbox app before playing.",
+     _ => "Could not verify or update the Minecraft menu."
+    };
+    Refresh();
+    MessageBox.Show(this, Lang.T(message), Lang.T("Minecraft profile menu"), MessageBoxButton.OK,
+                    result.Changed ? MessageBoxImage.Information : MessageBoxImage.Warning);
+   });
+   action.IsEnabled = supported;
+   action.Opacity = supported ? 1 : .45;
+   row.Children.Add(Row("Minecraft profile menu", description, action, true));
+  }
+  Refresh();
+  return row;
+ }
  private FrameworkElement BuildSettings()
  {
   var page = new Grid();
@@ -503,6 +551,7 @@ public partial class MainWindow : Window
   list.Children.Add(Section("ACCOUNT"));
   list.Children.Add(Row("Xbox account", "View Xbox in the app or choose your profile with F4.",
     ActionButton("Open Xbox", "settings", OpenXboxProfile)));
+  list.Children.Add(ProfileMenuRow());
   list.Children.Add(Section("Look"));
   list.Children.Add(Row("Theme", "Colors and animated background of the launcher.", ThemePicker(), true));
   list.Children.Add(Section("Privacy"));

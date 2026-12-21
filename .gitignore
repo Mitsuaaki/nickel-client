@@ -43,6 +43,7 @@ tools/release-signer/bin/
 tools/release-signer/obj/
 ui/*
 !ui/catalog.js
+!ui/profile-signout.js
 !ui/assets/
 ui/assets/*
 !ui/assets/nickel-icons.ttf
