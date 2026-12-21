@@ -107,8 +107,11 @@ inline bool CritAllowed(const Context& c){
 inline bool CritArmWork(uintptr_t local,uintptr_t actor){
     auto& s=CritHelper();
     Context c{};crit::Target key{};
-    if(!Local(&c)||c.actor!=local||!CritTarget(c,actor,key)||!CritAllowed(c)||
+    if(!Local(&c)||c.actor!=local||!actor||actor==local||!CritAllowed(c)||
        !CombatTargetValid(c,actor,s.playersOnly))return false;
+    // Capture the selected sword for this click. A later manual slot change still cancels it.
+    ChooseAttackSword(local,actor);
+    if(!CritTarget(c,actor,key))return false;
     std::lock_guard<std::mutex> lock(s.guard);
     if(!s.enabled)return false;
     if(s.world!=faultWorld||s.local!=local){

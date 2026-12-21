@@ -9,7 +9,7 @@
 namespace nickel::crit {
 constexpr uint64_t motionAge=130;
 constexpr float apexStep=.08f, minStep=.001f;
-constexpr unsigned recoveryMs=550, clickLifetime=650;
+constexpr unsigned recoveryMs=550, maxExtraWaitMs=250;
 // Vertical displacement between two actual movement updates, not the next tick's predicted velocity.
 struct Motion {
     uint64_t at=0;
@@ -86,7 +86,7 @@ struct Policy {
     unsigned extraMs=defaultWaitMs;
     bool risk=false,jumpHeld=false,pauseSprint=false;
     // At most half a regular interval can pay for a bonus of one half hit.
-    unsigned budget()const{return std::min(extraMs,250u);}
+    unsigned budget()const{return std::min(extraMs,maxExtraWaitMs);}
     // One voluntary takeoff can precede the very first recovery interval.
     // Short custom limits and a zero wait must still shorten this allowance.
     unsigned opener()const{return std::min(firstDropMs,budget()+std::min(budget(),3*tickMs));}
@@ -289,6 +289,9 @@ struct Window {
     }
 };
 
+// Leave a full recovery, the largest configured wait and one movement tick for sampling.
+// Window::decide still enforces the selected shorter budget as soon as recovery ends.
+constexpr unsigned clickLifetime=recoveryMs+maxExtraWaitMs+Policy::tickMs;
 // Renew only the click lifetime. Recovery and the extra wait keep running.
 struct Pending {
     Target target;

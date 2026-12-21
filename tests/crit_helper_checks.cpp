@@ -236,7 +236,7 @@ static int sprintAndRecovery(){
     q.arm({1,42,3,2},1000);q.window.readyAt=1170;
     q.arm({1,42,3,2},1200);
     CHECK(q.window.readyAt==1170&&q.created==1000&&q.clicked==1200);
-    CHECK(q.current(1849)&&!q.current(1850));
+    CHECK(q.current(1200+clickLifetime-1)&&!q.current(1200+clickLifetime));
     CHECK(q.track(false,1200)&&q.track(true,1299)&&!q.missing);
     CHECK(q.track(false,1300)&&!q.track(true,1410));
     CHECK(!q.track(false,1420));
@@ -259,7 +259,36 @@ static int sprintAndRecovery(){
     return 0;
 }
 
+// No repeat input during recovery. Descent begins after the old click deadline.
+static int lateDescent(){
+    for(const unsigned wait:{200u,250u}){
+        Pending click;
+        click.arm({1,42,3,2},1000);
+        Frame f{};
+        Policy policy{wait};
+        policy.jumpHeld=true;
+        const auto step=[&](uint64_t time,float y,float vy,unsigned left){
+            f.now=time;
+            f.motion.sample(y,false,time);
+            f.descending=vy<0;
+            f.fallKnown=true;
+            f.fall=vy<0?.08f:0.f;
+            return click.window.decide(f,f.motion.dy,vy,Space::Open,left,click.clicked,clickLifetime,policy);
+        };
+        CHECK(step(1000,64,0,550)==Step::Cooling);
+        CHECK(step(1500,64.1f,.2f,50)==Step::Cooling);
+        CHECK(step(1550,64.3f,.14f,0)==Step::Rising);
+        CHECK(step(1600,64.4f,.08f,0)==Step::Rising);
+        CHECK(step(1650,64.45f,.04f,0)==Step::Rising);
+        CHECK(click.current(1700));
+        CHECK(step(1700,64.38f,-.07f,0)==Step::Critical);
+        CHECK(click.current(1000+recoveryMs+wait));
+        CHECK(!click.current(1000+clickLifetime));
+    }
+    return 0;
+}
 int main(){
+    CHECK(lateDescent()==0);
     CHECK(smartTiming()==0);
     CHECK(jumpRhythm()==0);
     CHECK(adaptiveWait()==0);

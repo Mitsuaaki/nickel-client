@@ -20,6 +20,9 @@ A new click refreshes the pending input without extending the wait for
 descent. Losing the target, switching items or leaving gameplay cancels
 the pending click. Sprint can pause briefly around the hit and resume if
 forward is still held. Criticals yields while Crit Helper is active.
+A single click can survive 550 ms of recovery and the full 250 ms maximum
+extra wait, with one tick of scheduling margin. Auto Sword runs before Crit
+Helper records the item. Switching slots by hand still cancels a queued hit.
 
 ## Rules that keep the client working
 
