@@ -797,6 +797,7 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
    else if(!trial.active)hint("Join a world or server to test.");
    else{hint(trial.preview);
     std::istringstream labels(trial.labels);std::string row;while(std::getline(labels,row))hint(row);
+    if(m.id=="spoofer"&&!trial.guestPreview.empty())hint(std::string(lang::Tr("Guest ID preview"))+"  "+trial.guestPreview);
     hint(trial.saved?"Test profile saved on this PC":"Local preview only");}}
   y+=8;}
  // Visibility condition (e.g. Kill Aura shows "Aim Range" only in Silent mode).

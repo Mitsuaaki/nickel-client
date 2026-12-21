@@ -21,6 +21,7 @@ Cette version locale reprend les 201 modules de la copie de test précédente. L
 ## Vérifications complémentaires
 
 - **#44** — dans les paramètres du lanceur, le bouton de déconnexion sous le gamertag est facultatif. Il demande confirmation et modifie le menu installé de Minecraft 1.26.71.1, jeu fermé. Pour un essai sans changement, annule la confirmation. Si tu choisis de l’activer, le bouton Restaurer remet le menu d’origine.
+- **#44** — dans Utility → Spoofer, l’aperçu invité affiche une étiquette fictive `TEST-G` qui change entre les sessions. Elle reste sur l’écran. La connexion invitée et la rotation des identifiants transmis au serveur ne sont pas incluses.
 - **#46** — affecte deux commandes locales à une touche en mode Toggle. Exécute la première, change de fenêtre puis reviens. La seconde doit être la prochaine. Essaie ensuite d’affecter cette touche à un module, puis l’inverse. Les deux conflits doivent être refusés.
 - **#47** — active Auto Sword et Crit Helper ensemble. Vérifie que le coup en attente tient compte de l’épée choisie. Sélectionne ensuite une autre case à la main et vérifie l’annulation du coup.
 

@@ -12239,6 +12239,22 @@ window.NICKEL_CATALOG = {
      "dependsOn": -1,
      "dependsEqual": true,
      "dependsValue": 0
+    },
+    {
+     "id": "guest_preview",
+     "name": "Guest ID preview",
+     "description": "Show a test guest label on this PC only",
+     "kind": "bool",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 1,
+     "number": 0,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
     }
    ]
   },

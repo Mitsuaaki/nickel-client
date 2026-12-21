@@ -579,7 +579,9 @@
   "Minecraft profile menu updated.": "Menu du profil Minecraft mis à jour.",
   "Repair Minecraft in the Xbox app before playing.": "Répare Minecraft dans l’application Xbox avant de jouer.",
   "Could not verify or update the Minecraft menu.": "Impossible de vérifier ou de modifier le menu de Minecraft.",
-  "The last menu update was interrupted. Restore the original before playing.": "Modification interrompue. Restaure le menu d’origine avant de jouer."
+  "The last menu update was interrupted. Restore the original before playing.": "Modification interrompue. Restaure le menu d’origine avant de jouer.",
+  "Guest ID preview": "Aperçu de l’identifiant invité",
+  "Show a test guest label on this PC only": "Afficher un identifiant invité fictif sur ce PC uniquement"
  },
  "zh": {
   "theme": "主题",

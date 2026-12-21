@@ -41,7 +41,7 @@ struct Profile {
     uint64_t server = 0;
     unsigned fields = 0, generation = 0;
     ULONGLONG updated = 0;
-    std::string platform, preview, labels;
+    std::string platform, preview, labels, guestPreview;
 
     // Reuse a profile until a toggle, platform change or new local session.
     void Update(Session next, unsigned mask, const std::string& os, const std::wstring& folder, ULONGLONG now) {
@@ -50,7 +50,8 @@ struct Profile {
         if (!changed && (!enabled || now - updated < 3000)) {
             return;
         }
-        const bool withdraw = active && server && (!enabled || !next.server);
+        const bool share = enabled && next.server && ((mask & 15) || !os.empty());
+        const bool withdraw = active && server && ((fields & 15) || !platform.empty()) && !share;
         active = enabled;
         server = next.server;
         fields = mask;
@@ -59,6 +60,7 @@ struct Profile {
         if (changed) {
             saved = false;
             labels.clear();
+            guestPreview.clear();
             preview.clear();
             if (active) {
                 char tag[32]{};
@@ -76,12 +78,16 @@ struct Profile {
                 if (mask & 8) {
                     labels += "model=TEST-M-" + std::string(tag) + "\n";
                 }
+                // Keep guest examples in the preview only, outside the test plugin and the login flow.
+                if (mask & 16) {
+                    guestPreview = "TEST-G-" + std::string(tag);
+                }
                 if (!os.empty()) {
                     labels += "platform=" + os + "\n";
                 }
             }
         }
-        if (folder.empty() || (!withdraw && !(active && server))) {
+        if (folder.empty() || (!withdraw && !share)) {
             return;
         }
         const std::wstring file = folder + L"\\test-profile.properties";

@@ -26,7 +26,8 @@ static nickel::trials::Session ReadSession(Module* users) {
         const unsigned fields = idsOn ? ((Flag(*simIds, "device_id", true) ? 1u : 0u)
                                          | (Flag(*simIds, "self_signed_id", true) ? 2u : 0u)
                                          | (Flag(*simIds, "client_random_id", true) ? 4u : 0u)
-                                         | (Flag(*simIds, "device_model", true) ? 8u : 0u))
+                                         | (Flag(*simIds, "device_model", true) ? 8u : 0u)
+                                         | (Flag(*simIds, "guest_preview", false) ? 16u : 0u))
                                       : 0u;
         static const std::wstring folder = NickelDataFolder();
         trial.Update(session, fields, platform ? platform->text : "", folder, GetTickCount64());

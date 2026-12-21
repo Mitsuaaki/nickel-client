@@ -1941,7 +1941,9 @@
   "Learned items",
   "Use custom flights saved by Trajectories",
   "Ground outlines",
-  "Show only colored chunk outlines at your feet"
+  "Show only colored chunk outlines at your feet",
+  "Guest ID preview",
+  "Show a test guest label on this PC only"
  ],
  "menu": [
   "Rotations: rotation manager attached (GameUpdate, LevelTick, screen, camera, PlayerAuthInput)",

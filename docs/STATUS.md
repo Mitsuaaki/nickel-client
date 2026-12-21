@@ -7,6 +7,11 @@ worlds. The launcher can also open Xbox. The optional sign-out row in the launch
 Only the verified 1.26.71.1 menu is supported. Server authentication is unchanged.
 See [accounts.md](accounts.md).
 
+Spoofer keeps its local simulation. Guest ID preview is off by default. It
+generates a TEST-G label for display only, resets it between sessions and
+keeps it out of the test plugin file. No guest login or server ID rotation
+is enabled.
+
 Read this file before changing anything. It says what works, what is broken, what was tried, and how a change is
 checked. Update it in the same commit as the change it describes (a short line, no history or dates in the code).
 

@@ -247,6 +247,20 @@ int main(int argc, char** argv) {
     std::string raw;
     bool missing = false;
     CHECK(ReadSelection(path.wstring(), raw, missing) && raw == "version=0\n");
+    Profile preview;
+    preview.Update(lan, 16, "", dir.wstring(), 4000);
+    const auto guest = preview.guestPreview;
+    CHECK(guest.find("TEST-G-") == 0 && preview.labels.empty() && !preview.saved);
+    CHECK(ReadSelection(path.wstring(), raw, missing) && raw == "version=0\n");
+    preview.Update(lan, 16, "", dir.wstring(), 8000);
+    CHECK(preview.guestPreview == guest);
+    preview.Update(offline, 16, "", dir.wstring(), 8100);
+    CHECK(!preview.active && preview.guestPreview.empty());
+    preview.Update(lan, 17, "", dir.wstring(), 8200);
+    CHECK(preview.guestPreview != guest && preview.saved);
+    CHECK(ReadSelection(path.wstring(), raw, missing) && raw.find("TEST-G-") == std::string::npos);
+    preview.Update(lan, 16, "", dir.wstring(), 8500);
+    CHECK(ReadSelection(path.wstring(), raw, missing) && raw == "version=0\n");
     const auto file = (dir / "packs.json").wstring();
     Value entries;
     const std::string data =
