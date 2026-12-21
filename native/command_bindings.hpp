@@ -3,6 +3,7 @@
 #include "json_value.hpp"
 #include <array>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <vector>
 
@@ -20,29 +21,53 @@ inline bool valid(std::string_view text){
     for(unsigned char c:text)if(c<32||c==127)return false;
     return true;
 }
+// A queued press advances a pair only after the level tick accepts the request.
+// Only the level tick reads or writes the shared flag. Editing a binding replaces it.
+struct Request {
+    std::string line;
+    uint64_t stamp=0,origin=0;
+    std::string second;
+    std::shared_ptr<bool> alternate;
+    bool allowed(uint64_t now,uint64_t time)const{
+        return origin&&origin==now&&time>=stamp&&time-stamp<=500&&valid(line)&&
+            (!alternate||valid(second));
+    }
+    const std::string& take()const{
+        if(!alternate)return line;
+        *alternate=!*alternate;
+        return *alternate?line:second;
+    }
+};
 struct Command {
     int key=0;
     Mode mode=Mode::Toggle;
     std::string first,second;
-    bool alternate=false,pressed=false;
+    bool pressed=false;
     uint64_t generation=0;
+    std::shared_ptr<bool> alternate;
     bool ready()const{return key>0&&key<256&&valid(first)&&(second.empty()||valid(second));}
-    void reset(){alternate=pressed=false;generation=0;}
-    // No repeats. An optional second command pairs with the next press or the release.
-    std::string edge(bool down,uint64_t epoch){
+    void interrupt(){pressed=false;generation=0;}
+    void reset(){interrupt();alternate.reset();}
+    Request edge(bool down,uint64_t epoch,uint64_t stamp){
         if(!ready()||!epoch)return {};
-        if(generation!=epoch){reset();generation=epoch;}
+        if(generation!=epoch){interrupt();generation=epoch;}
         if(pressed==down)return {};
         pressed=down;
-        if(mode==Mode::Toggle){
-            if(!down)return {};
-            if(second.empty())return first;
-            alternate=!alternate;
-            return alternate?first:second;
-        }
-        return down==(mode==Mode::Hold)?first:second;
+        if(mode!=Mode::Toggle)return {down==(mode==Mode::Hold)?first:second,stamp,epoch};
+        if(!down)return {};
+        if(second.empty())return {first,stamp,epoch};
+        if(!alternate)alternate=std::make_shared<bool>(false);
+        return {first,stamp,epoch,second,alternate};
     }
 };
+inline bool commandKey(const std::vector<Command>& commands,int key,const Command* except=nullptr){
+    if(key>0)for(const auto& row:commands)if(&row!=except&&row.key==key)return true;
+    return false;
+}
+inline bool mappedKey(const std::map<std::string,int>& keys,int key){
+    if(key>0)for(const auto& item:keys)if(item.second==key)return true;
+    return false;
+}
 constexpr size_t limit=32;
 inline std::string encode(const std::vector<Command>& commands){
     using V=json::Value;
@@ -100,15 +125,6 @@ struct Modules {
                 it=held.erase(it);
             }else ++it;
         }
-    }
-};
-struct Request {
-    std::string line;
-    uint64_t stamp;
-    uint64_t origin;
-    bool allowed(uint64_t now,uint64_t time)const{
-        return origin&&origin==now&&
-            time>=stamp&&time-stamp<=500&&valid(line);
     }
 };
 } // namespace nickel::bind

@@ -122,6 +122,10 @@ the first on press and the second on release. Hold Off reverses those edges.
 Commands stay in command-bindings.json outside shared profiles. The level tick
 discards requests from an older screen or after focus loss. Module holds restore
 their previous state without saving the transient value.
+An interrupted key press clears the held state. Paired commands advance only on
+dispatch, preserving the next command across menu and focus transitions. Newly
+assigned module and command keys cannot collide. An older imported module key
+takes priority over a private command on the same key.
 
 ## Local integration checks (3.0.0)
 

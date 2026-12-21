@@ -502,6 +502,7 @@ void HandleKey(unsigned vk,long long lparam,unsigned long long generation){
   if(vk==VK_BACK||vk==VK_DELETE){code=VK_RSHIFT;name=L"Right Shift";}
   else{wchar_t text[64]{};const LONG scan=(LONG)(lparam&0x01ff0000);if(!GetKeyNameTextW(scan,text,64))swprintf(text,64,L"Key %u",code);name=text;   // not a game address: scan code mask
    if(code==VK_RSHIFT)name=L"Right Shift";else if(code==VK_RCONTROL)name=L"Right Ctrl";else if(code==VK_RMENU)name=L"Right Alt";}
+  if(binds::reserved(int(code)))return;
   key.name=Utf8(name);key.code=(int)code;PublishMenuKey();WriteSetting(L"menu",L"menu-key",name.c_str(),configPath.c_str());WriteSetting(L"menu",L"menu-key-code",std::to_wstring(code).c_str(),configPath.c_str());return;}
  // re-binding a Keystrokes key: Escape cancels, Backspace / Delete goes back to the game's binding, any other key is taken
  if(keystrokeListening>=0){const int index=keystrokeListening;keystrokeListening=-1;if(vk==VK_ESCAPE)return;KeystrokeBind(index,vk==VK_BACK||vk==VK_DELETE?0:(int)vk);return;}
@@ -515,6 +516,7 @@ void HandleKey(unsigned vk,long long lparam,unsigned long long generation){
  if(opened){
   if(hudEditing){if(vk==VK_ESCAPE)hudEditing=false;return;}   // "Press Escape To Exit"
   if(listeningSetting){auto* setting=listeningSetting;listeningSetting=nullptr;if(vk==VK_ESCAPE)return;if(vk==VK_BACK||vk==VK_DELETE)setting->text.clear();else{wchar_t name[64]{};if(!GetKeyNameTextW((LONG)lparam,name,64))swprintf(name,64,L"Key %u",vk);setting->text=Utf8(name)+"|"+std::to_string(vk);}if(listeningModule)Save(*listeningModule,setting);return;}
+  if((listening>=0||listening<=-100)&&vk!=VK_ESCAPE&&vk!=VK_BACK&&vk!=VK_DELETE&&binds::reserved(int(vk)))return;
   if(listening<=-200){const int row=-200-listening;listening=-1;if(row<(int)configListed.size())BindConfigKey(configListed[row],vk,lparam);return;}   // config keybind
   if(listening<=-100&&listening>-102){   // Settings screen keybind (Panic key)
    auto& key=menuKeys[-100-listening];auto codeName=Wide(std::string(key.key)+"-code");
@@ -1140,7 +1142,7 @@ void binds::tick(){
  for(const auto& req:work){
   game::Context c{};
   if(!req.allowed(BindGeneration(),GetTickCount64())||!game::Local(&c))continue;
-  const auto& line=req.line;
+  const auto& line=req.take();
   if(line.front()=='/')game::SendCommand(c,line);
   else if(!game::SchematicCommand(line)&&!game::PfChatCommand(line)&&!ScriptsCommand(line))ScriptsDotFallback(line);
  }

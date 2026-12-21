@@ -58,29 +58,37 @@ static std::string keyName(int vk){
     if(GetKeyNameTextW(param,text,64))return Utf8(text);
     return "Key "+std::to_string(vk);
 }
+// Block the reverse assignment as well as command recording.
+static bool reserved(int vk){
+    if(!nickel::bind::commandKey(entries,vk))return false;
+    warn("Shortcut already used");
+    if(notices.size()<16)notices.push_back({8,"Keybind",lang::Tr("Shortcut already used")});
+    return true;
+}
+static bool mapped(int vk){
+    return vk==menuKeys[0].code||vk==menuKeys[1].code||
+        nickel::bind::mappedKey(configKeys,vk)||nickel::bind::mappedKey(keycodes,vk);
+}
 static bool record(unsigned vk,long long param){
     const int row=recording.load();
     if(row<0||row>=int(entries.size()))return false;
     if(vk==VK_ESCAPE){recording=-1;return true;}
     const int key=vk==VK_DELETE||vk==VK_BACK?0:int(vk);
     if(key){
-        bool conflict=MenuKeyIs(vk,param)||key==menuKeys[0].code;
-        for(auto& c:entries)if(&c!=&entries[row]&&c.key==key)conflict=true;
-        for(auto& k:configKeys)if(k.second==key)conflict=true;
-        for(auto& k:keycodes)if(k.second==key)conflict=true;
-        if(conflict){warn("Shortcut already used");return true;}
+        if(MenuKeyIs(vk,param)||mapped(key)||nickel::bind::commandKey(entries,key,&entries[row])){warn("Shortcut already used");return true;}
     }
     entries[row].key=key;entries[row].reset();recording=-1;error=nullptr;save();
     return true;
 }
 static void edge(int vk,bool down,uint64_t epoch){
     for(auto& c:entries)if(c.key==vk){
-        if(!epoch||epoch!=BindGeneration()){c.reset();return;}
-        auto line=c.edge(down,epoch);
-        if(line.empty()||OwnProbe())return;
+        // Old imported profiles can have a module on this key. Keep the module local.
+        if(!epoch||epoch!=BindGeneration()||mapped(vk)){c.interrupt();return;}
+        auto request=c.edge(down,epoch,GetTickCount64());
+        if(request.line.empty()||OwnProbe())return;
         if(!game::utilityTick)return;
         std::lock_guard<std::mutex> lock(guard);
-        if(pending.size()<32)pending.push_back({std::move(line),GetTickCount64(),epoch});
+        if(pending.size()<32)pending.push_back(std::move(request));
         game::commandBindTick.store(tick,std::memory_order_release);
         return;
     }
@@ -90,7 +98,7 @@ static void frame(bool playing){
     if(module.held.empty()&&entries.empty())return;
     if(!playing){
         if(!module.held.empty())restore(0);
-        for(auto& c:entries)if(c.pressed)c.reset();
+        for(auto& c:entries)if(c.pressed)c.interrupt();
         return;
     }
     const auto now=generation.load();
@@ -99,7 +107,7 @@ static void frame(bool playing){
         if(h.generation!=now||!(GetAsyncKeyState(h.key)&0x8000)){restore(h.key);it=module.held.begin();}
         else ++it;
     }
-    for(auto& c:entries)if(c.pressed&&c.generation!=now)c.reset();
+    for(auto& c:entries)if(c.pressed&&c.generation!=now)c.interrupt();
 }
 static bool modulePress(Module& item,unsigned vk,uint64_t epoch){
     if(module.mode(item.id)!=Mode::Toggle&&(!epoch||epoch!=BindGeneration()))return false;
