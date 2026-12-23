@@ -185,6 +185,7 @@ static void SyncPlacementActions(const FrameOptions& frame) {
         const bool wanted = ModuleEnabled(lava);
         if (wanted) {
             s.playersOnly = Flag(*lava, "players_only", true);
+            s.trapFirst = Flag(*lava, "trap_first", false);
             if (auto r = Find(*lava, "range")) {
                 s.range = std::clamp(int(r->number), 2, 5);
             }

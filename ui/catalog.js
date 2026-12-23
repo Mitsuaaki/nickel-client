@@ -2375,6 +2375,22 @@ window.NICKEL_CATALOG = {
      "dependsOn": -1,
      "dependsEqual": true,
      "dependsValue": 0
+    },
+    {
+     "id": "trap_first",
+     "name": "Trap First",
+     "description": "Place blocks around the target before the lava",
+     "kind": "bool",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 1,
+     "number": 0,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
     }
    ]
   },

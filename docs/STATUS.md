@@ -212,6 +212,14 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   sprint, bow, water, Zoom pressed and released, the hand, name tags and ESP on their targets, chunks at the edges of
   the screen, the slider moved while the module is on, the module off again, and in Vibrant Visuals the shadows at the
   edges of the screen (the game reads its slider a second time there, probably for the shadows).
+- Auto Lava > Trap First (off by default) puts a full block of the hotbar on each of the four sides of the target's
+  feet cell before the lava, one every 50 ms, chosen as Scaffold does (the selected slot first, then the hotbar). A
+  side that is not free, holds an entity, has no block to lean on or is out of reach stays open; without a block in
+  the hotbar only the lava is placed. The target is looked up again before each block and before the lava. Once it has
+  left its cell the sequence stops, the original slot comes back and Auto Lava tries again after Delay, so a target
+  that keeps moving costs blocks. A sequence with the trap has 1.5 s instead of 0.75 s. To check in game: a still
+  target on flat ground, against a wall and right beside you, a hotbar without blocks, a target that walks away, the
+  slot after each case, the server accepting the lava behind the blocks, and Auto Lava with the switch off.
 <!--end-->
 ## Local integration checks (3.0.0)
 
