@@ -211,7 +211,8 @@ inline void ClickAssistWork(){auto& s=ClickAssist();std::lock_guard<std::mutex> 
 // delay (ms), teleport side, target, and teleported / arrived flags.
 // - Target: walk all actors (ActorOwnerComponent) through the common filter (local player excluded, alive,
 // Players Only, Anti Bot / Teams). In range when the distance from the player to the nearest point of the target
-// box is <= range and, outside Teleport, hypot(remainderf(yaw), pitch) to that point is <= Max Angle. Pick range:
+// box is <= range and, outside Teleport, hypot(remainderf(yaw), pitch) to that point is <= Max Angle (180 = every
+// direction: right behind and at another height the sum is above 180). Pick range:
 // Distance (Default), max(Aim Range, Distance) (Silent), Teleport Range (Teleport). The closest centre wins.
 // - Cadence: delay = 1000 / APS drawn from the range, on the first pass and after each attack.
 // - Attack: swing (4), then the attack transaction; Multi Targets hits every target within Distance.
@@ -244,7 +245,7 @@ inline bool AimAtBox(const Context& c,uintptr_t target,float* yaw,float* pitch){
 inline bool KillAuraScore(const Context& c,const KillAuraConfig& k,uintptr_t target,float range,float* score){float yaw{},pitch{},lo[3],hi[3],p[3],t[3];   // range and angle test
  if(!AimAtBox(c,target,&yaw,&pitch)||!ActorBox(target,lo,hi)||!ActorPos(c.actor,p))return false;
  float sq=0;for(int i=0;i<3;++i){const float q=std::min(hi[i],std::max(p[i],lo[i]))-p[i];sq+=q*q;}if(sq>range*range)return false;
- if(k.mode!=2){float cp{},cy{};if(!RotRead(c.actor,&cp,&cy))return false;if(std::hypot(remainderf(yaw-cy,360.f),pitch-cp)>k.maxAngle)return false;}
+ if(k.mode!=2&&k.maxAngle<180.f){float cp{},cy{};if(!RotRead(c.actor,&cp,&cy))return false;if(std::hypot(remainderf(yaw-cy,360.f),pitch-cp)>k.maxAngle)return false;}
  if(!ActorPos(target,t))return false;if(score)*score=(t[0]-p[0])*(t[0]-p[0])+(t[1]-p[1])*(t[1]-p[1])+(t[2]-p[2])*(t[2]-p[2]);return true;}
 inline float KillAuraPickRange(const KillAuraConfig& k){return k.mode==2?k.tpRange:(k.mode==1?std::max(k.aimRange,k.distance):k.distance);}
 template<class F> inline void ForEachActor(const Context& c,F&& f){uintptr_t owners{};uint64_t begin{},end{};if(!Storage(c.registry,Fnv("ActorOwnerComponent"),&owners)||!Read(owners+0x20,&begin)||!Read(owners+0x28,&end)||end<begin||(end-begin)%4||(end-begin)>4*65536)return;

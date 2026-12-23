@@ -242,6 +242,8 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   sooner. With Fast Eat it left the slot after 0.35 s: the server cancelled the meal and the bar showed food that was
   never eaten, so nothing more was eaten either. To check in game: Auto Eat alone and with Fast Eat, on a server that
   keeps its own eating time.
+- Kill Aura with Max Angle at 180 hits every target in range. Right behind the player and at another height the turn and
+  the tilt add up to more than 180, so such a target was left alone.
 <!--end-->
 ## Local integration checks (3.0.0)
 
