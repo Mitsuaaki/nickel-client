@@ -46,7 +46,7 @@ inline constexpr Hint hints[] = {
     {"target_hud", "A ~ marks an estimate when health is predicted."},
     {"nametags", "A ~ marks an estimate when health is predicted."},
     {"spammer", "Signed chat may prevent sending. Check that the server permits automated messages."},
-    {"stream_hide", "Only the menu and module list are covered. Check other HUD elements before sharing. Motion Blur and the menu blur pause while it is on."},
+    {"stream_hide", "With DX12, captures do not show what Nickel draws. Icons and outlines drawn by the game stay visible. Blur effects pause while it is on."},
     {"pack_switcher", "Changes global packs. World and server packs keep their own selection."},
     {"insta_break", "A local break can be reversed if the world rejects it."},
     {"world_seed", "A seed may be unavailable. Copying it replaces the contents of the clipboard."},

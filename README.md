@@ -81,7 +81,7 @@ dist/Nickel/Nickel.exe --load-pid <Minecraft PID>
 | **Schematics** | `.mcstructure`, Java `.nbt`, Sponge `.schem` and `.litematic`: textured ghost blocks, material list, block info and auto place. |
 | **Configs** | Save, load and bind full setups to a key. |
 | **Themes** | Orange, Blueprint, Cutting Mat, Violet, Crimson and Graphite, each with its own animated background. |
-| **Launcher** | Automatic load, close after loading, Stream Hide (launcher and menu kept out of recordings), start with Windows, menu key, updates. |
+| **Launcher** | Automatic load, close after loading, Stream Hide (launcher and in-game interface kept out of recordings, in game with DX12), start with Windows, menu key, updates. |
 
 ## Themes
 

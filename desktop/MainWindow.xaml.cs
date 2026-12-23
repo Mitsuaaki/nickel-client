@@ -557,7 +557,7 @@ public partial class MainWindow : Window
   list.Children.Add(Section("Privacy"));
   list.Children.Add(Row("Discord Presence", "Show Nickel on your Discord profile: in the launcher, then in game.", Switch(preferences.DiscordPresence, value => { preferences.DiscordPresence = value; Save(); if (saveFailed) preferences.DiscordPresence = false; LauncherPresence.SetEnabled(preferences.DiscordPresence); return preferences.DiscordPresence; })));
   list.Children.Add(Row("Usage statistics", "Send a random install ID and version every two minutes while the launcher is open.", Switch(preferences.UsageStatistics, value => { preferences.UsageStatistics = value; Save(); if (saveFailed) preferences.UsageStatistics = false; UsagePing.SetEnabled(preferences.UsageStatistics, preferences.InstallId); return preferences.UsageStatistics; })));
-  list.Children.Add(Row("Stream Hide", "Hide the launcher, menu and module list in supported captures. Other HUD elements may remain visible.", Switch(StreamHideOn, value =>
+  list.Children.Add(Row("Stream Hide", "Hide the launcher and Nickel's interface in game from captures. In game this needs DX12.", Switch(StreamHideOn, value =>
   {
    preferences.StreamHide = value; ApplyStreamHide();   // back to off when Windows refuses: the in-game module then keeps its state
    var refused = !review && preferences.StreamHide == value && !SharedPreferences.Write("stream_hide", "enabled", value ? "1" : "0");   // read by the overlay when it is loaded

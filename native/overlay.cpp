@@ -10,6 +10,7 @@
 #include <wrl/client.h>
 #include <MinHook.h>
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <backends/imgui_impl_win32.h>
 #include <backends/imgui_impl_dx11.h>
 #include <backends/imgui_impl_dx12.h>
@@ -72,7 +73,11 @@ using Execute=void(STDMETHODCALLTYPE*)(ID3D12CommandQueue*,UINT,ID3D12CommandLis
 // ("the ordinal 101 could not be located"). Every d3d12.dll function is looked up by name at the call instead:
 // the DLL has no import from d3d12.dll, and a missing one only turns the DX12 path off.
 FARPROC Export12(const char*name){auto dll=GetModuleHandleW(L"d3d12.dll");if(!dll)dll=LoadLibraryW(L"d3d12.dll");return dll?GetProcAddress(dll,name):nullptr;}
-HRESULT CreateDevice12(IUnknown*adapter,D3D_FEATURE_LEVEL level,REFIID iid,void**out){auto create=(HRESULT(WINAPI*)(IUnknown*,D3D_FEATURE_LEVEL,REFIID,void**))Export12("D3D12CreateDevice");return create?create(adapter,level,iid,out):E_NOINTERFACE;}
+// Without a DX12 graphics card (a virtual machine) the software adapter is used: its queue and swap chain come from the same system classes.
+HRESULT CreateDevice12(IUnknown*adapter,D3D_FEATURE_LEVEL level,REFIID iid,void**out){auto create=(HRESULT(WINAPI*)(IUnknown*,D3D_FEATURE_LEVEL,REFIID,void**))Export12("D3D12CreateDevice");if(!create)return E_NOINTERFACE;
+ const HRESULT result=create(adapter,level,iid,out);if(SUCCEEDED(result)||adapter)return result;
+ ComPtr<IDXGIFactory4> factory;ComPtr<IDXGIAdapter> software;if(FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))||FAILED(factory->EnumWarpAdapter(IID_PPV_ARGS(&software))))return result;
+ return create(software.Get(),level,iid,out);}
 HRESULT SerializeRootSignature12(const D3D12_ROOT_SIGNATURE_DESC*desc,D3D_ROOT_SIGNATURE_VERSION version,ID3DBlob**blob,ID3DBlob**error){auto pack=(HRESULT(WINAPI*)(const D3D12_ROOT_SIGNATURE_DESC*,D3D_ROOT_SIGNATURE_VERSION,ID3DBlob**,ID3DBlob**))Export12("D3D12SerializeRootSignature");return pack?pack(desc,version,blob,error):E_NOINTERFACE;}
 Present originalPresent[2]{};Present1 originalPresent1[2]{};Resize originalResize[2]{};Resize1 originalResize1[2]{};Execute originalExecute{};
 void Log(const char* message){
@@ -98,6 +103,7 @@ bool FenceWait(UINT64 value){
 UINT64 resizeWait=0;
 bool retryResizeSignal=false;
 void FinishResize();
+void HideOff();void HideWhenAway(HWND window);void HideRelease();   // the Stream Hide window
 bool Flush12(){if(!queue12||!fence12)return true;auto value=++fenceValue;return SUCCEEDED(queue12->Signal(fence12.Get(),value))&&FenceWait(value);}
 void DecodeLogo(){
  if(FAILED(CoInitializeEx(nullptr,COINIT_MULTITHREADED)))return;
@@ -157,6 +163,9 @@ LRESULT CALLBACK WindowProc(HWND hwnd,UINT message,WPARAM wparam,LPARAM lparam){
  // over the picture the bench compares and keeps reading the drive.
  if(overlay::DevFocus()&&(message==WM_KILLFOCUS||(message==WM_ACTIVATE&&LOWORD(wparam)==WA_INACTIVE)||(message==WM_ACTIVATEAPP&&!wparam)||(message==WM_NCACTIVATE&&!wparam)))
   return message==WM_NCACTIVATE?TRUE:0;
+ // The game may stop presenting right after this, so the Stream Hide window leaves the screen here, not at the next frame.
+ if(message==WM_DESTROY)HideOff();
+ else if(message==WM_KILLFOCUS||(message==WM_ACTIVATEAPP&&!wparam)||(message==WM_SIZE&&wparam==SIZE_MINIMIZED))HideWhenAway(hwnd);
  const bool menuKey=(message==WM_KEYDOWN||message==WM_SYSKEYDOWN)&&!(lparam&(1LL<<30))&&overlay::MenuKeyMatches(wparam,lparam);
  if(menuKey&&!overlay::RecordingKey()&&!overlay::TypingInMenu()&&overlay::CanToggleNow()){QueueMenuToggle();return 0;}
  if(message==WM_KILLFOCUS||message==WM_DESTROY||(message==WM_ACTIVATEAPP&&!wparam))overlay::CancelBindInput();
@@ -175,8 +184,10 @@ LRESULT CALLBACK WindowProc(HWND hwnd,UINT message,WPARAM wparam,LPARAM lparam){
  }
  return CallWindowProcW(previousProc,hwnd,message,wparam,lparam);
 }
+// The clock of the interface. A renderer that starts over goes on with it: the menu and the HUD keep times in static variables.
+double interfaceClock=0;
 bool InitPlatform(HWND hwnd){
- context=ImGui::CreateContext();ImGui::SetCurrentContext(context);ImGui::StyleColorsDark();overlay::InitializeMenu(ownModule);overlay::SetWindow(hwnd);ImGui::GetIO().ConfigFlags|=ImGuiConfigFlags_NoMouseCursorChange;
+ context=ImGui::CreateContext();ImGui::SetCurrentContext(context);context->Time=interfaceClock;ImGui::StyleColorsDark();overlay::InitializeMenu(ownModule);overlay::SetWindow(hwnd);ImGui::GetIO().ConfigFlags|=ImGuiConfigFlags_NoMouseCursorChange;
  if(!ImGui_ImplWin32_Init(hwnd)){ImGui::DestroyContext(context);context=nullptr;return false;}
  gameWindow=hwnd;SetLastError(0);previousProc=(WNDPROC)SetWindowLongPtrW(hwnd,GWLP_WNDPROC,(LONG_PTR)WindowProc);
  if(!previousProc&&GetLastError()){ImGui_ImplWin32_Shutdown();ImGui::DestroyContext(context);context=nullptr;gameWindow=nullptr;return false;}return true;
@@ -337,8 +348,8 @@ void RecordUploads(){
 void StampUploads(UINT64 fence){for(int i=0;i<7;++i){auto& image=dynamicImages[i];if(image.recorded){image.recorded=false;image.pending=false;image.uploadFence=fence;}}}
 void CleanupRenderer(){
  nickel::accounts::shortcuts().cancel();nickel::accounts::surface().clear();
- ReleaseBlur();ReleaseMotion();for(int i=0;i<7;++i)dynamicImages[i]=DynamicImage{};currentFrame=nullptr;backendFrames=0;
- rendererReady=false;if(readyEvent)ResetEvent(readyEvent);if(context){ImGui::SetCurrentContext(context);overlay::CloseMenu(gameWindow);if(ImGui::GetIO().BackendRendererUserData){if(backend==Backend::DX11)ImGui_ImplDX11_Shutdown();if(backend==Backend::DX12)ImGui_ImplDX12_Shutdown();}ImGui_ImplWin32_Shutdown();ImGui::DestroyContext(context);context=nullptr;}
+ ReleaseBlur();ReleaseMotion();HideRelease();for(int i=0;i<7;++i)dynamicImages[i]=DynamicImage{};currentFrame=nullptr;backendFrames=0;
+ rendererReady=false;if(readyEvent)ResetEvent(readyEvent);if(context){ImGui::SetCurrentContext(context);interfaceClock=ImGui::GetTime();overlay::CloseMenu(gameWindow);if(ImGui::GetIO().BackendRendererUserData){if(backend==Backend::DX11)ImGui_ImplDX11_Shutdown();if(backend==Backend::DX12)ImGui_ImplDX12_Shutdown();}ImGui_ImplWin32_Shutdown();ImGui::DestroyContext(context);context=nullptr;}
  if(gameWindow&&previousProc&&IsWindow(gameWindow))SetWindowLongPtrW(gameWindow,GWLP_WNDPROC,(LONG_PTR)previousProc);previousProc=nullptr;gameWindow=nullptr;
  target11.Reset();image11.Reset();context11.Reset();device11.Reset();frames.clear();rtvHeap.Reset();srvHeap.Reset();list12.Reset();image12.Reset();fence12.Reset();resizeWait=0;retryResizeSignal=false;queue12.Reset();device12.Reset();if(fenceEvent){CloseHandle(fenceEvent);fenceEvent=nullptr;}backend=Backend::None;logo=0;activeSwap=nullptr;
 }
@@ -387,35 +398,53 @@ bool Initialize(IDXGISwapChain* swap){
  }
  overlay::RequestBlur=RequestBlur;overlay::RequestMotionBlur=RequestMotionBlur;overlay::UpdateImage=UpdateImage;overlay::GetImage=GetImage;overlay::backendName=backend==Backend::DX11?"D3D11":"D3D12";overlay::WriteLog=Log;activeSwap=swap;rendererReady=true;if(readyEvent)SetEvent(readyEvent);Log(backend==Backend::DX11?"DX11 renderer ready; Right Shift opens the menu":"DX12 renderer ready; Right Shift opens the menu");return true;
 }
+// After a resize the back buffers are taken again from the chain. A new swap chain can have got the address of the old one,
+// so its device is compared too, not only the pointer, and the queue Initialize would take from it.
+bool SameDevice(IDXGISwapChain* swap){
+ if(backend==Backend::DX11){ComPtr<ID3D11Device> device;return SUCCEEDED(swap->GetDevice(IID_PPV_ARGS(&device)))&&device.Get()==device11.Get();}
+ ComPtr<ID3D12Device> device;if(FAILED(swap->GetDevice(IID_PPV_ARGS(&device)))||device.Get()!=device12.Get())return false;
+ ComPtr<ID3D12Device> owner;auto queue=QueueInside(swap);return !queue||queue.Get()==queue12.Get()||queue->GetDesc().Type!=D3D12_COMMAND_LIST_TYPE_DIRECT||FAILED(queue->GetDevice(IID_PPV_ARGS(&owner)))||owner.Get()!=device12.Get();
+}
 // ---- Stream Hide: a STATIC window (WS_EX 0x082800a0, WS_POPUP|WS_DISABLED) created on a dedicated thread,
 // opacity 255, WDA_EXCLUDEFROMCAPTURE, with a DirectComposition swap chain (CreateSwapChainForComposition on the game's
 // queue: 2 buffers, FLIP_SEQUENTIAL, premultiplied alpha, game format if it is 10 or 0x57, else 0x1c) bound to a visual.
 // The UI is drawn there instead of into the game image, so screen capture never sees it. DX12 renderer only.
+// The window is topmost, so it is only on the screen while there is something to draw and the game is the window in front
+// (or DevFocus); otherwise it is hidden and the frame is not drawn at all. It belongs to its own thread: it only gets posted
+// requests (SWP_ASYNCWINDOWPOS), carried out in order, and no caller ever waits for that thread. Its real state is read back
+// (IsWindowVisible), so the render, window and worker threads can all hide it.
 struct HideState{HWND hwnd=nullptr;std::atomic<bool> windowReady{false},windowFailed{false};ComPtr<IDCompositionDevice> dcomp;ComPtr<IDCompositionTarget> target;ComPtr<IDCompositionVisual> visual;
- ComPtr<IDXGISwapChain3> chain;std::vector<Frame> frames;ComPtr<ID3D12DescriptorHeap> rtv;UINT w=0,h=0;RECT placed{};bool failed=false,shown=false;};
+ ComPtr<IDXGISwapChain3> chain;std::vector<Frame> frames;ComPtr<ID3D12DescriptorHeap> rtv;UINT w=0,h=0;RECT placed{};bool failed=false;};   // failed: this renderer cannot do it
 HideState& Hide(){static auto* h=new HideState;return *h;}
 void HideWindowThread(){auto& h=Hide();h.hwnd=CreateWindowExW(0x082800a0,L"STATIC",L"",WS_POPUP|WS_DISABLED,0,0,1,1,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);   // not a game address: window style bits
- if(!h.hwnd){h.windowFailed=true;return;}SetLayeredWindowAttributes(h.hwnd,0,255,LWA_ALPHA);SetWindowDisplayAffinity(h.hwnd,0x11);h.windowReady=true;
+ if(!h.hwnd){h.windowFailed=true;return;}SetLayeredWindowAttributes(h.hwnd,0,255,LWA_ALPHA);if(!SetWindowDisplayAffinity(h.hwnd,0x11)){DestroyWindow(h.hwnd);h.windowFailed=true;return;}h.windowReady=true;
  MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}}
 bool HideBuildFrames(HideState& h){h.frames.clear();h.frames.resize(2);D3D12_DESCRIPTOR_HEAP_DESC heap{};heap.Type=D3D12_DESCRIPTOR_HEAP_TYPE_RTV;heap.NumDescriptors=2;
  if(FAILED(device12->CreateDescriptorHeap(&heap,IID_PPV_ARGS(&h.rtv))))return false;auto handle=h.rtv->GetCPUDescriptorHandleForHeapStart();
  for(UINT i=0;i<2;++i){auto& f=h.frames[i];if(FAILED(device12->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&f.allocator)))||FAILED(h.chain->GetBuffer(i,IID_PPV_ARGS(&f.buffer))))return false;
   f.rtv=handle;device12->CreateRenderTargetView(f.buffer.Get(),nullptr,handle);handle.ptr+=descriptorSize;}return true;}
 bool HidePrepare(UINT w,UINT h12){auto& h=Hide();if(h.failed)return false;
- if(!h.windowReady){static bool started=false;if(!started&&!h.windowFailed){started=true;std::thread(HideWindowThread).detach();}return false;}
+ if(h.windowFailed){h.failed=true;Log("Stream Hide: no window excluded from captures could be created");return false;}
+ if(!h.windowReady){static bool started=false;if(!started){started=true;try{std::thread(HideWindowThread).detach();}catch(...){h.windowFailed=true;}}return false;}
  if(!h.chain){ComPtr<IDXGIFactory2> factory;if(FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))){h.failed=true;Log("Stream Hide: DXGI factory unavailable");return false;}
   DXGI_SWAP_CHAIN_DESC1 d{};d.Width=w;d.Height=h12;d.Format=(format==DXGI_FORMAT_R16G16B16A16_FLOAT||format==DXGI_FORMAT_B8G8R8A8_UNORM)?format:DXGI_FORMAT_R8G8B8A8_UNORM;d.SampleDesc.Count=1;
   d.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;d.BufferCount=2;d.Scaling=DXGI_SCALING_STRETCH;d.SwapEffect=DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;d.AlphaMode=DXGI_ALPHA_MODE_PREMULTIPLIED;
   ComPtr<IDXGISwapChain1> one;if(d.Format!=format){h.failed=true;Log("Stream Hide: game format differs from the composition format, not started");return false;}
   if(FAILED(factory->CreateSwapChainForComposition(queue12.Get(),&d,nullptr,&one))||FAILED(one.As(&h.chain))){h.failed=true;Log("Stream Hide: composition swap chain not created");return false;}
-  if(FAILED(DCompositionCreateDevice(nullptr,IID_PPV_ARGS(&h.dcomp)))||FAILED(h.dcomp->CreateTargetForHwnd(h.hwnd,TRUE,&h.target))||FAILED(h.dcomp->CreateVisual(&h.visual))||
-     FAILED(h.visual->SetContent(h.chain.Get()))||FAILED(h.target->SetRoot(h.visual.Get()))||FAILED(h.dcomp->Commit())||!HideBuildFrames(h)){h.failed=true;Log("Stream Hide: DirectComposition setup failed");return false;}
+  // The window keeps its visual for the life of the process (it takes only one target at a time); a restarted renderer only puts its own chain in it.
+  if(!h.visual&&(FAILED(DCompositionCreateDevice(nullptr,IID_PPV_ARGS(&h.dcomp)))||FAILED(h.dcomp->CreateTargetForHwnd(h.hwnd,TRUE,&h.target))||FAILED(h.dcomp->CreateVisual(&h.visual))||FAILED(h.target->SetRoot(h.visual.Get())))){h.visual.Reset();h.failed=true;Log("Stream Hide: DirectComposition setup failed");return false;}
+  if(FAILED(h.visual->SetContent(h.chain.Get()))||FAILED(h.dcomp->Commit())||!HideBuildFrames(h)){h.failed=true;Log("Stream Hide: DirectComposition setup failed");return false;}
   h.w=w;h.h=h12;Log("Stream Hide: capture-excluded window ready");}
- if(w!=h.w||h12!=h.h){if(!Flush12())return false;h.frames.clear();if(FAILED(h.chain->ResizeBuffers(2,w,h12,DXGI_FORMAT_UNKNOWN,0))||!HideBuildFrames(h)){h.failed=true;return false;}h.w=w;h.h=h12;}
- RECT client{};POINT origin{};if(GetClientRect(gameWindow,&client)&&ClientToScreen(gameWindow,&origin)){RECT r{origin.x,origin.y,origin.x+client.right,origin.y+client.bottom};
-  if(!h.shown||memcmp(&r,&h.placed,sizeof(r))){SetWindowPos(h.hwnd,HWND_TOPMOST,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_NOACTIVATE|SWP_SHOWWINDOW);h.placed=r;h.shown=true;}}
+ if(w!=h.w||h12!=h.h){if(!Flush12())return false;h.frames.clear();if(FAILED(h.chain->ResizeBuffers(2,w,h12,DXGI_FORMAT_UNKNOWN,0))||!HideBuildFrames(h)){h.failed=true;Log("Stream Hide: composition swap chain not resized");return false;}h.w=w;h.h=h12;}
  return true;}
-void HideOff(){auto& h=Hide();if(h.shown&&h.hwnd){ShowWindow(h.hwnd,SW_HIDE);h.shown=false;}}
+// Called after HideRender, so the window never comes back with an old image.
+void HidePlace(){auto& h=Hide();RECT client{};POINT origin{};if(!GetClientRect(gameWindow,&client)||!ClientToScreen(gameWindow,&origin))return;RECT r{origin.x,origin.y,origin.x+client.right,origin.y+client.bottom};
+ if(!IsWindowVisible(h.hwnd)||memcmp(&r,&h.placed,sizeof(r))){SetWindowPos(h.hwnd,HWND_TOPMOST,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_NOACTIVATE|SWP_SHOWWINDOW|SWP_ASYNCWINDOWPOS);h.placed=r;}}
+void HideOff(){auto& h=Hide();if(h.windowReady&&IsWindowVisible(h.hwnd))SetWindowPos(h.hwnd,nullptr,0,0,0,0,SWP_HIDEWINDOW|SWP_NOACTIVATE|SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_ASYNCWINDOWPOS);}
+bool GameAway(HWND window){if(overlay::DevFocus())return false;const HWND root=window?GetAncestor(window,GA_ROOT):nullptr;return !root||nickel::render::inBackground(IsIconic(root)!=FALSE,GetForegroundWindow()==root);}
+void HideWhenAway(HWND window){if(GameAway(window))HideOff();}
+// The GPU is done with the frames of the chain here, like with the renderer's own objects.
+void HideRelease(){auto& h=Hide();HideOff();if(h.visual&&h.chain){h.visual->SetContent(nullptr);h.dcomp->Commit();}h.frames.clear();h.rtv.Reset();h.chain.Reset();h.w=h.h=0;h.placed={};h.failed=false;}
 void HideRender(){auto& h=Hide();auto index=h.chain->GetCurrentBackBufferIndex();if(index>=h.frames.size())return;auto& frame=h.frames[index];
  if(!FenceWait(frame.fence)||FAILED(frame.allocator->Reset())||FAILED(list12->Reset(frame.allocator.Get(),nullptr)))return;
  RecordUploads();D3D12_RESOURCE_BARRIER barrier{};barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;barrier.Transition.pResource=frame.buffer.Get();barrier.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
@@ -425,8 +454,22 @@ void HideRender(){auto& h=Hide();auto index=h.chain->GetCurrentBackBufferIndex()
  if(FAILED(list12->Close()))return;ID3D12CommandList* lists[]={list12.Get()};queue12->ExecuteCommandLists(1,lists);frame.fence=++fenceValue;if(SUCCEEDED(queue12->Signal(fence12.Get(),frame.fence)))++submittedFrames;StampUploads(frame.fence);
  // Do not block the game thread on the compositor: a dropped overlay frame is harmless, the next one re-renders into the same buffer.
  if(h.chain->Present(0,DXGI_PRESENT_DO_NOT_WAIT)==DXGI_ERROR_WAS_STILL_DRAWING)return;}
+// The game can replace its swap chain instead of resizing it: the new one belongs to the same window (or the old window is
+// gone) and the old one is never presented again. The overlay then starts over on the new chain. When two chains are
+// presented in turn the active one stays: it must have been silent for half a second (five seconds after a recent change)
+// while the other one got several frames in a row. The old chain may be freed already, so it is never called: only what
+// Nickel still holds of it is released.
+ULONGLONG activePresentAt=0;struct RivalChain{IDXGISwapChain* swap=nullptr;unsigned presents=0;ULONGLONG changedAt=0;UINT64 unfinished=0;} rival;
+void AdoptReplacement(IDXGISwapChain* swap){
+ const auto now=GetTickCount64();DXGI_SWAP_CHAIN_DESC desc{};
+ if(now-activePresentAt<(rival.changedAt&&now-rival.changedAt<10000?5000u:500u)||FAILED(swap->GetDesc(&desc))||(desc.OutputWindow!=gameWindow&&IsWindow(gameWindow)))return;
+ if(rival.swap!=swap){rival.swap=swap;rival.presents=0;}if(++rival.presents<3)return;
+ // A GPU that is not done in time is waited for once only, then looked at on each frame: the game must not stop for it.
+ if(backend==Backend::DX12&&SUCCEEDED(device12->GetDeviceRemovedReason())&&(rival.unfinished?fence12->GetCompletedValue()<rival.unfinished:!Flush12())){if(!rival.unfinished)rival.unfinished=fenceValue;return;}
+ Log("The game window has a new swap chain; renderer restarted");CleanupRenderer();rival={};rival.changedAt=now;
+}
 void DrawFrame(IDXGISwapChain* swap){
- if(!context&&!Initialize(swap))return;if(swap!=activeSwap)return;
+ if(!context&&!Initialize(swap))return;if(swap!=activeSwap){AdoptReplacement(swap);return;}
  if(resizeWait&&fence12){
   if(retryResizeSignal){
    if(!queue12||FAILED(queue12->Signal(fence12.Get(),resizeWait)))return;
@@ -436,11 +479,12 @@ void DrawFrame(IDXGISwapChain* swap){
   FinishResize();
  }
  ImGui::SetCurrentContext(context);
+ if((backend==Backend::DX12?frames.empty():!target11)&&!SameDevice(swap)){Log("Resize: the swap chain now belongs to another device; renderer restarted");CleanupRenderer();return;}
  // After a resize only the swap chain buffers were released (ReleaseForResize): rebuild them here. The ImGui DX12 backend bakes the
  // buffer count and the RTV format in, so a change of either needs the full teardown and a fresh Initialize on the next Present.
  if(backend==Backend::DX12&&frames.empty()){DXGI_SWAP_CHAIN_DESC now{};if(FAILED(swap->GetDesc(&now))||now.BufferCount!=backendFrames||now.BufferDesc.Format!=format||!BuildFrames(swap)){Log("Resize: swap chain format or buffer count changed, or its buffers could not be rebuilt; renderer restarted");CleanupRenderer();return;}}
  if(!rendererReady.load()){rendererReady=true;if(readyEvent)SetEvent(readyEvent);}   // ready again after a resize
- hideFrame=backend==Backend::DX12&&overlay::streamHide.load()&&!Hide().failed;
+ hideFrame=backend==Backend::DX12&&overlay::streamHide.load()&&!Hide().failed;overlay::streamHideState=!overlay::streamHide.load()?0:hideFrame?1:2;
  const auto command=menuCommand.exchange(MenuCommand::None);
  if(command==MenuCommand::Close)overlay::CloseMenu(gameWindow);
  else if(command==MenuCommand::Toggle||(command==MenuCommand::Open&&!overlay::MenuIsOpen()))overlay::ToggleMenu(gameWindow);
@@ -461,25 +505,48 @@ void DrawFrame(IDXGISwapChain* swap){
  {static const bool noMouse=OwnProbeProcess()&&GetEnvironmentVariableW(L"NICKEL_REVIEW_NO_MOUSE",nullptr,0);if(noMouse){ImGui::GetIO().MouseDrawCursor=false;ImGui::GetIO().AddMousePosEvent(-FLT_MAX,-FLT_MAX);}}
  ImGui::NewFrame();
  if(OwnProbeProcess()&&GetEnvironmentVariableW(L"NICKEL_REVIEW_MOTION",nullptr,0)){float reprojection[16]={1,0,0,0,0,1,0,0,0,0,1,0,.04f,0,0,1};auto* draw=ImGui::GetBackgroundDrawList();if(auto image=RequestMotionBlur(draw,reprojection,.5f,12,40))draw->AddImage(image,ImVec2(0,0),ImGui::GetIO().DisplaySize);}
- float fade=overlay::MenuProgress(ImGui::GetIO().DeltaTime);overlay::DrawMenu(fade,logo);ImGui::Render();if(!ImGui::GetDrawData()->TotalVtxCount)return;
+ float fade=overlay::MenuProgress(ImGui::GetIO().DeltaTime);overlay::DrawMenu(fade,logo);ImGui::Render();if(!ImGui::GetDrawData()->TotalVtxCount){HideOff();return;}
  if(backend==Backend::DX11){
   if(!target11){ComPtr<ID3D11Texture2D> buffer;if(FAILED(swap->GetBuffer(0,IID_PPV_ARGS(&buffer)))||FAILED(device11->CreateRenderTargetView(buffer.Get(),nullptr,&target11)))return;}
   ComPtr<ID3D11RenderTargetView> previous;ComPtr<ID3D11DepthStencilView> depth;context11->OMGetRenderTargets(1,&previous,&depth);auto target=target11.Get();context11->OMSetRenderTargets(1,&target,nullptr);ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());++submittedFrames;target=previous.Get();context11->OMSetRenderTargets(1,&target,depth.Get());
  }else{
-  if(overlay::streamHide.load()&&!frames.empty()&&frames[0].buffer){auto d=frames[0].buffer->GetDesc();if(HidePrepare((UINT)d.Width,d.Height)){HideRender();return;}}else HideOff();
+  // A frame meant for the Stream Hide window never falls back into the game image, where a capture would show it, unless this renderer cannot do it at all.
+  if(hideFrame&&!frames.empty()&&frames[0].buffer){if(GameAway(gameWindow)){HideOff();return;}auto d=frames[0].buffer->GetDesc();if(HidePrepare((UINT)d.Width,d.Height)){HideRender();HidePlace();return;}if(!Hide().failed)return;}
+  HideOff();
   ComPtr<IDXGISwapChain3> chain;if(FAILED(swap->QueryInterface(IID_PPV_ARGS(&chain))))return;auto index=chain->GetCurrentBackBufferIndex();if(index>=frames.size())return;auto& frame=frames[index];if(!FenceWait(frame.fence)||FAILED(frame.allocator->Reset())||FAILED(list12->Reset(frame.allocator.Get(),nullptr)))return;
   D3D12_RESOURCE_BARRIER barrier{};barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;barrier.Transition.pResource=frame.buffer.Get();barrier.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;barrier.Transition.StateBefore=D3D12_RESOURCE_STATE_PRESENT;barrier.Transition.StateAfter=D3D12_RESOURCE_STATE_RENDER_TARGET;list12->ResourceBarrier(1,&barrier);list12->OMSetRenderTargets(1,&frame.rtv,FALSE,nullptr);ID3D12DescriptorHeap* heaps[]={srvHeap.Get()};list12->SetDescriptorHeaps(1,heaps);RecordUploads();currentFrameIndex=index;currentFrame=&frame;ImGui_ImplDX12_RenderDrawData(ImGui::GetDrawData(),list12.Get());currentFrame=nullptr;std::swap(barrier.Transition.StateBefore,barrier.Transition.StateAfter);list12->ResourceBarrier(1,&barrier);if(FAILED(list12->Close()))return;ID3D12CommandList* lists[]={list12.Get()};queue12->ExecuteCommandLists(1,lists);frame.fence=++fenceValue;if(SUCCEEDED(queue12->Signal(fence12.Get(),frame.fence)))++submittedFrames;StampUploads(frame.fence);
  }
 }
+// ---- Two ways in. The normal one is the jump MinHook writes at the start of Present, Present1, ResizeBuffers and
+// ResizeBuffers1. Some overlays (RivaTuner Statistics Server is the usual one) have their own jump there and write the
+// original bytes back around each call of the original function: when theirs came first, Nickel calls it from its trampoline
+// and the first frame wipes Nickel's jump for good. The menu key and every module would be dead until the next start.
+// WatchHooks (worker thread) notices it and takes the entries of the swap chain method table instead; they call the function
+// address found in the table, so the other overlay still runs. The bytes at the functions are left as they are.
+struct SwapMethod{const char* name;int index;};const SwapMethod swapMethods[4]={{"Present",8},{"ResizeBuffers",13},{"Present1",22},{"ResizeBuffers1",39}};   // name and place in the method table
+constexpr int maxTables=4;struct TableEntry{std::atomic<void**> address{nullptr};std::atomic<void*> next{nullptr};bool taken=false;};TableEntry tableEntries[4][maxTables];
+std::mutex hookMutex;std::atomic<bool> stopping{false};
+// Notes where the four methods stand in the table of a swap chain. Windows normally has one table for every chain, found at once here.
+void RememberTable(IDXGISwapChain* swap){
+ const auto present=*(void***)swap+swapMethods[0].index;for(auto& entry:tableEntries[0])if(entry.address.load()==present)return;
+ std::lock_guard<std::mutex> lock(hookMutex);
+ auto note=[](int method,void* object){const auto address=*(void***)object+swapMethods[method].index;for(auto& entry:tableEntries[method]){const auto known=entry.address.load();if(known==address)return;if(!known){entry.address=address;return;}}};
+ note(1,swap);{ComPtr<IDXGISwapChain1> chain;if(SUCCEEDED(swap->QueryInterface(IID_PPV_ARGS(&chain))))note(2,chain.Get());}{ComPtr<IDXGISwapChain3> chain;if(SUCCEEDED(swap->QueryInterface(IID_PPV_ARGS(&chain))))note(3,chain.Get());}note(0,swap);
+}
+NickelFrameBeat* frameBeat{};   // read by the launcher (PublishFrameBeat)
 // Both Present paths share this gate. Never delay the capture chain or wait under renderMutex.
-void Draw(IDXGISwapChain* swap,UINT flags){
+void Draw(IDXGISwapChain* swap,UINT flags,UINT path){
  if(flags&DXGI_PRESENT_TEST)return;
  HWND window{};int limit{};
  {
   std::lock_guard<std::recursive_mutex> lock(renderMutex);
+  RememberTable(swap);
   DrawFrame(swap);
-  if(swap!=activeSwap||(flags&DXGI_PRESENT_DO_NOT_WAIT))return;
-  window=gameWindow;limit=overlay::minimizedFps;
+  if(swap!=activeSwap)return;
+  activePresentAt=GetTickCount64();rival.presents=0;rival.unfinished=0;
+  if(frameBeat){frameBeat->hookPath=path;InterlockedExchange64(&frameBeat->lastFrame,(LONG64)activePresentAt);}
+  if(flags&DXGI_PRESENT_DO_NOT_WAIT)return;
+  window=gameWindow;limit=overlay::DevFocus()?0:overlay::minimizedFps;   // an autotest in the background runs at full speed
  }
  static thread_local nickel::render::BackgroundPacer pacer;
  const HWND root=limit&&window?GetAncestor(window,GA_ROOT):nullptr;
@@ -496,9 +563,9 @@ void VsyncAdjust(IDXGISwapChain* swap,UINT& interval,UINT& flags){if(!overlay::v
  interval=0;if(desc.Windowed&&(desc.Flags&DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING))flags=(flags&~(UINT)(DXGI_PRESENT_TEST|DXGI_PRESENT_RESTART))|DXGI_PRESENT_ALLOW_TEARING;}
 // On resize, keep the swap chain's ALLOW_TEARING flag.
 UINT KeepTearing(IDXGISwapChain* swap,UINT flags){DXGI_SWAP_CHAIN_DESC desc{};if(swap&&SUCCEEDED(swap->GetDesc(&desc)))flags|=desc.Flags&DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;return flags;}
-HRESULT DispatchPresent(IDXGISwapChain* swap,UINT interval,UINT flags,Present original){if(!sawPresent.exchange(true))Log("First game frame seen through Present");if(insidePresent)return original(swap,interval,flags);insidePresent=true;try{Draw(swap,flags);}catch(...){Log("Renderer exception; original Present retained");}VsyncAdjust(swap,interval,flags);auto result=original(swap,interval,flags);insidePresent=false;
+HRESULT DispatchPresent(IDXGISwapChain* swap,UINT interval,UINT flags,Present original,UINT path=0){if(!sawPresent.exchange(true))Log("First game frame seen through Present");if(insidePresent)return original(swap,interval,flags);insidePresent=true;try{Draw(swap,flags,path);}catch(...){Log("Renderer exception; original Present retained");}VsyncAdjust(swap,interval,flags);auto result=original(swap,interval,flags);insidePresent=false;
  if(FAILED(result)){static HRESULT last=S_OK;if(result!=last){last=result;char line[160];snprintf(line,sizeof(line),"Present failed 0x%08lx; device removed reason 0x%08lx",(unsigned long)result,(unsigned long)(device12?device12->GetDeviceRemovedReason():0));Log(line);}}return result;}
-HRESULT DispatchPresent1(IDXGISwapChain1* swap,UINT interval,UINT flags,const DXGI_PRESENT_PARAMETERS* params,Present1 original){if(!sawPresent1.exchange(true))Log("First game frame seen through Present1");if(insidePresent)return original(swap,interval,flags,params);insidePresent=true;try{Draw(swap,flags);}catch(...){Log("Renderer exception; original Present1 retained");}VsyncAdjust(swap,interval,flags);auto result=original(swap,interval,flags,params);insidePresent=false;return result;}
+HRESULT DispatchPresent1(IDXGISwapChain1* swap,UINT interval,UINT flags,const DXGI_PRESENT_PARAMETERS* params,Present1 original,UINT path=0){if(!sawPresent1.exchange(true))Log("First game frame seen through Present1");if(insidePresent)return original(swap,interval,flags,params);insidePresent=true;try{Draw(swap,flags,path);}catch(...){Log("Renderer exception; original Present1 retained");}VsyncAdjust(swap,interval,flags);auto result=original(swap,interval,flags,params);insidePresent=false;return result;}
 // Before any resize, release our references to the swap chain buffers (otherwise the game gets
 // DXGI_ERROR_INVALID_CALL and stops). A failed GPU wait is not reported to the game, which treats any error as fatal.
 // Only what references the swap chain buffers or is sized to the window is released; the ImGui context, fonts, backend,
@@ -528,15 +595,84 @@ void ReleaseForResize(IDXGISwapChain* swap){
  }
  FinishResize();insidePresent=false;
 }
-HRESULT DispatchResize(IDXGISwapChain* swap,UINT count,UINT width,UINT height,DXGI_FORMAT newFormat,UINT flags,Resize original){std::lock_guard<std::recursive_mutex> lock(renderMutex);ReleaseForResize(swap);return original(swap,count,width,height,newFormat,KeepTearing(swap,flags));}
-HRESULT DispatchResize1(IDXGISwapChain3* swap,UINT count,UINT width,UINT height,DXGI_FORMAT newFormat,UINT flags,const UINT* masks,IUnknown*const* queues,Resize1 original){static std::atomic<bool> seen{false};if(!seen.exchange(true))Log("Swap chain resized through ResizeBuffers1; overlay buffers released first");std::lock_guard<std::recursive_mutex> lock(renderMutex);ReleaseForResize(swap);return original(swap,count,width,height,newFormat,KeepTearing(swap,flags),masks,queues);}
-HRESULT STDMETHODCALLTYPE PresentA(IDXGISwapChain* s,UINT i,UINT f){return DispatchPresent(s,i,f,originalPresent[0]);}HRESULT STDMETHODCALLTYPE PresentB(IDXGISwapChain* s,UINT i,UINT f){return DispatchPresent(s,i,f,originalPresent[1]);}
-HRESULT STDMETHODCALLTYPE Present1A(IDXGISwapChain1* s,UINT i,UINT f,const DXGI_PRESENT_PARAMETERS* p){return DispatchPresent1(s,i,f,p,originalPresent1[0]);}HRESULT STDMETHODCALLTYPE Present1B(IDXGISwapChain1* s,UINT i,UINT f,const DXGI_PRESENT_PARAMETERS* p){return DispatchPresent1(s,i,f,p,originalPresent1[1]);}
+// A resize that fails usually means that somebody still holds a back buffer of the chain. One line for each new error code.
+HRESULT ResizeResult(HRESULT result){static HRESULT last=S_OK;if(FAILED(result)&&result!=last){last=result;char line[64];snprintf(line,sizeof(line),"Swap chain resize failed 0x%08lx",(unsigned long)result);Log(line);}return result;}
+thread_local bool tableResize=false;   // a resize that came in through the method table: when it then meets the jump at the function, everything is released already
+HRESULT DispatchResize(IDXGISwapChain* swap,UINT count,UINT width,UINT height,DXGI_FORMAT newFormat,UINT flags,Resize original,bool table=false){if(tableResize)return original(swap,count,width,height,newFormat,flags);nickel::RestoreScope done([]{tableResize=false;});tableResize=table;std::lock_guard<std::recursive_mutex> lock(renderMutex);ReleaseForResize(swap);return ResizeResult(original(swap,count,width,height,newFormat,KeepTearing(swap,flags)));}
+HRESULT DispatchResize1(IDXGISwapChain3* swap,UINT count,UINT width,UINT height,DXGI_FORMAT newFormat,UINT flags,const UINT* masks,IUnknown*const* queues,Resize1 original,bool table=false){if(tableResize)return original(swap,count,width,height,newFormat,flags,masks,queues);nickel::RestoreScope done([]{tableResize=false;});tableResize=table;static std::atomic<bool> seen{false};if(!seen.exchange(true))Log("Swap chain resized through ResizeBuffers1; overlay buffers released first");std::lock_guard<std::recursive_mutex> lock(renderMutex);ReleaseForResize(swap);return ResizeResult(original(swap,count,width,height,newFormat,KeepTearing(swap,flags),masks,queues));}
+std::atomic<unsigned> jumpCalls{0};   // frames that came in through a jump at Present or Present1
+HRESULT STDMETHODCALLTYPE PresentA(IDXGISwapChain* s,UINT i,UINT f){++jumpCalls;return DispatchPresent(s,i,f,originalPresent[0]);}HRESULT STDMETHODCALLTYPE PresentB(IDXGISwapChain* s,UINT i,UINT f){++jumpCalls;return DispatchPresent(s,i,f,originalPresent[1]);}
+HRESULT STDMETHODCALLTYPE Present1A(IDXGISwapChain1* s,UINT i,UINT f,const DXGI_PRESENT_PARAMETERS* p){++jumpCalls;return DispatchPresent1(s,i,f,p,originalPresent1[0]);}HRESULT STDMETHODCALLTYPE Present1B(IDXGISwapChain1* s,UINT i,UINT f,const DXGI_PRESENT_PARAMETERS* p){++jumpCalls;return DispatchPresent1(s,i,f,p,originalPresent1[1]);}
 HRESULT STDMETHODCALLTYPE Resize1A(IDXGISwapChain3* s,UINT c,UINT w,UINT h,DXGI_FORMAT f,UINT flags,const UINT* m,IUnknown*const* q){return DispatchResize1(s,c,w,h,f,flags,m,q,originalResize1[0]);}HRESULT STDMETHODCALLTYPE Resize1B(IDXGISwapChain3* s,UINT c,UINT w,UINT h,DXGI_FORMAT f,UINT flags,const UINT* m,IUnknown*const* q){return DispatchResize1(s,c,w,h,f,flags,m,q,originalResize1[1]);}
 HRESULT STDMETHODCALLTYPE ResizeA(IDXGISwapChain* s,UINT c,UINT w,UINT h,DXGI_FORMAT f,UINT flags){return DispatchResize(s,c,w,h,f,flags,originalResize[0]);}HRESULT STDMETHODCALLTYPE ResizeB(IDXGISwapChain* s,UINT c,UINT w,UINT h,DXGI_FORMAT f,UINT flags){return DispatchResize(s,c,w,h,f,flags,originalResize[1]);}
+// The same four through the method table. One set of functions for each table, so each finds its own next function whatever object it is called on.
+template<int T> HRESULT STDMETHODCALLTYPE TablePresent(IDXGISwapChain* s,UINT i,UINT f){const auto next=(Present)tableEntries[0][T].next.load();return stopping?next(s,i,f):DispatchPresent(s,i,f,next,1);}
+template<int T> HRESULT STDMETHODCALLTYPE TableResize(IDXGISwapChain* s,UINT c,UINT w,UINT h,DXGI_FORMAT f,UINT flags){const auto next=(Resize)tableEntries[1][T].next.load();return stopping?next(s,c,w,h,f,flags):DispatchResize(s,c,w,h,f,flags,next,true);}
+template<int T> HRESULT STDMETHODCALLTYPE TablePresent1(IDXGISwapChain1* s,UINT i,UINT f,const DXGI_PRESENT_PARAMETERS* p){const auto next=(Present1)tableEntries[2][T].next.load();return stopping?next(s,i,f,p):DispatchPresent1(s,i,f,p,next,1);}
+template<int T> HRESULT STDMETHODCALLTYPE TableResize1(IDXGISwapChain3* s,UINT c,UINT w,UINT h,DXGI_FORMAT f,UINT flags,const UINT* m,IUnknown*const* q){const auto next=(Resize1)tableEntries[3][T].next.load();return stopping?next(s,c,w,h,f,flags,m,q):DispatchResize1(s,c,w,h,f,flags,m,q,next,true);}
+void* const tableHooks[4][maxTables]={{(void*)&TablePresent<0>,(void*)&TablePresent<1>,(void*)&TablePresent<2>,(void*)&TablePresent<3>},{(void*)&TableResize<0>,(void*)&TableResize<1>,(void*)&TableResize<2>,(void*)&TableResize<3>},
+ {(void*)&TablePresent1<0>,(void*)&TablePresent1<1>,(void*)&TablePresent1<2>,(void*)&TablePresent1<3>},{(void*)&TableResize1<0>,(void*)&TableResize1<1>,(void*)&TableResize1<2>,(void*)&TableResize1<3>}};
 void STDMETHODCALLTYPE ExecuteHook(ID3D12CommandQueue* queue,UINT count,ID3D12CommandList*const* lists){if(!insidePresent&&!rendererReady.load()&&queue->GetDesc().Type==D3D12_COMMAND_LIST_TYPE_DIRECT){std::lock_guard<std::mutex> lock(queueMutex);observedQueue=queue;}originalExecute(queue,count,lists);}
 bool AddHook(void* target,void* replacement,void** original){auto result=MH_CreateHook(target,replacement,original);if(result!=MH_OK){Log(MH_StatusToString(result));return false;}return true;}
-bool HookSwap(IDXGISwapChain* swap,int slot,std::vector<void*>& seen){auto table=*(void***)swap;void* replacements[]={slot?(void*)PresentB:(void*)PresentA,slot?(void*)ResizeB:(void*)ResizeA};int indices[]={8,13};void** originals[]={(void**)&originalPresent[slot],(void**)&originalResize[slot]};bool success=true;for(int i=0;i<2;++i)if(std::find(seen.begin(),seen.end(),table[indices[i]])==seen.end()){success=AddHook(table[indices[i]],replacements[i],originals[i])&&success;seen.push_back(table[indices[i]]);}ComPtr<IDXGISwapChain1> chain;if(SUCCEEDED(swap->QueryInterface(IID_PPV_ARGS(&chain)))){auto target=(*(void***)chain.Get())[22];if(std::find(seen.begin(),seen.end(),target)==seen.end()){success=AddHook(target,slot?(void*)Present1B:(void*)Present1A,(void**)&originalPresent1[slot])&&success;seen.push_back(target);}}ComPtr<IDXGISwapChain3> chain3;if(SUCCEEDED(swap->QueryInterface(IID_PPV_ARGS(&chain3)))){auto target=(*(void***)chain3.Get())[39];if(std::find(seen.begin(),seen.end(),target)==seen.end()){success=AddHook(target,slot?(void*)Resize1B:(void*)Resize1A,(void**)&originalResize1[slot])&&success;seen.push_back(target);}}return success;}
+// The first real code behind the jumps at the start of a function: jmp rel32, jmp rel8 (MinHook's short form jumps back to a jmp rel32 above the function),
+// jmp [rip+n] and mov rax,address / jmp rax. The bytes can change while they are read, so nothing here may trust them.
+void* BehindJumps(void* address){
+ __try{
+  for(int jump=0;jump<8;++jump){const auto code=(const BYTE*)address;if(!Readable(code)||!Readable(code+15))break;
+   if(code[0]==0xE9)address=(void*)(code+5+*(const int*)(code+1));
+   else if(code[0]==0xEB)address=(void*)(code+2+(signed char)code[1]);
+   else if(code[0]==0xFF&&code[1]==0x25){const auto slot=(void*const*)(code+6+*(const int*)(code+2));if(!Readable(slot))break;address=*slot;}
+   else if(code[0]==0x48&&code[1]==0xB8&&code[10]==0xFF&&code[11]==0xE0)address=*(void*const*)(code+2);
+   else break;}
+ }__except(EXCEPTION_EXECUTE_HANDLER){}
+ return address;
+}
+HMODULE CodeModule(const void* code){HMODULE module{};return GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,(LPCWSTR)code,&module)?module:nullptr;}
+// File name of the module that owns code, for overlay.log.
+std::string CodeOwner(const void* code){
+ const auto module=CodeModule(code);std::wstring path(32768,L'\0');path.resize(module?GetModuleFileNameW(module,path.data(),(DWORD)path.size()):0);if(path.empty())return "memory outside any module";
+ std::string name;for(const wchar_t c:path.substr(path.find_last_of(L"\\/")+1))name+=c>=32&&c<127?(char)c:'?';return name;
+}
+struct JumpHook{void* function;void* replacement;int method;void* above=nullptr;int passes=0,gone=0;bool lost=false;};std::vector<JumpHook> jumpHooks;   // worker thread only; above: the code that sits on Nickel's jump, passes: checks in a row with frames behind it
+bool HookMethod(int method,void* function,void* replacement,void** original){
+ const auto behind=BehindJumps(function);if(CodeModule(behind)!=CodeModule(function))Log((std::string(swapMethods[method].name)+": "+CodeOwner(behind)+" already has a jump at this method").c_str());
+ jumpHooks.push_back({function,replacement,method});return AddHook(function,replacement,original);
+}
+// Swaps one table entry in place if it still holds expected. The table is in a read-only page of dxgi.dll.
+bool WriteTableEntry(void** entry,void* value,void* expected){
+ MEMORY_BASIC_INFORMATION page{};if(!VirtualQuery(entry,&page,sizeof(page)))return false;const bool code=(page.Protect&(PAGE_EXECUTE|PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY))!=0;
+ DWORD before{},ignored{};if(!VirtualProtect(entry,sizeof(void*),code?PAGE_EXECUTE_READWRITE:PAGE_READWRITE,&before))return false;
+ const bool written=InterlockedCompareExchangePointer(entry,value,expected)==expected;VirtualProtect(entry,sizeof(void*),before,&ignored);return written;
+}
+// About once a second on the worker thread. A lost jump at a resize makes the game's own resize fail on the back buffers Nickel holds, so there the bytes
+// alone decide, on two checks in a row. A jump at Present or Present1 is only lost when no frame came in on five checks either, through one or the other (a
+// game uses one of the two): an overlay that put its jump over Nickel's and still calls it has taken nothing away. Code that let frames through on two
+// checks in a row is trusted from then on, also while the game presents nothing. One check is not enough: the frame that wipes a jump still comes in.
+void WatchHooks(){
+ std::lock_guard<std::mutex> lock(hookMutex);if(stopping)return;static bool wantPresents=false,wantResizes=false,refused=false;   // methods to take in the table
+ static unsigned seen=0;const unsigned arrived=jumpCalls.load();const bool presented=arrived!=seen;seen=arrived;
+ for(auto& hook:jumpHooks){if(hook.lost)continue;
+  const bool size=hook.method==1||hook.method==3;const auto behind=BehindJumps(hook.function);
+  if(behind==BehindJumps(hook.replacement)){hook.above=nullptr;hook.passes=hook.gone=0;continue;}
+  if(!size){
+   if(hook.above!=behind){hook.above=behind;hook.passes=0;}if(hook.passes<2)hook.passes=presented?hook.passes+1:0;
+   if(presented||hook.passes==2){hook.gone=0;continue;}
+  }
+  if(++hook.gone<(size?2:5))continue;hook.lost=true;
+  Log((std::string(swapMethods[hook.method].name)+": Nickel's jump is gone, "+(behind==hook.function?"the original code is back":"the method now leads to "+CodeOwner(behind))).c_str());(size?wantResizes:wantPresents)=true;
+ }
+ int taken=0;
+ for(int method=0;method<4;++method){if(!wantPresents&&(!wantResizes||method==0||method==2))continue;   // the overlay that wiped Present does the same to the resizes at the next one
+  for(int i=0;i<maxTables;++i){auto& entry=tableEntries[method][i];const auto address=entry.address.load();if(!address)break;if(entry.taken||!Readable(address))continue;
+   void* const found=*address;entry.next=found;entry.taken=WriteTableEntry(address,tableHooks[method][i],found);if(entry.taken)++taken;else if(!refused){refused=true;Log("The swap chain method table could not be changed; trying again");}}}
+ if(taken)Log(("Frames and resizes now come in through the swap chain method table ("+std::to_string(taken)+" entries)").c_str());
+}
+// Before the hooks are removed: the entries get back the functions found in them. A call that still arrives passes straight through.
+void StopHookWatch(){
+ stopping=true;std::lock_guard<std::mutex> lock(hookMutex);
+ for(int method=0;method<4;++method)for(int i=0;i<maxTables;++i){auto& entry=tableEntries[method][i];if(entry.taken){WriteTableEntry(entry.address.load(),entry.next.load(),tableHooks[method][i]);entry.taken=false;}}
+}
+bool HookSwap(IDXGISwapChain* swap,int slot,std::vector<void*>& seen){RememberTable(swap);auto table=*(void***)swap;void* replacements[]={slot?(void*)PresentB:(void*)PresentA,slot?(void*)ResizeB:(void*)ResizeA};int indices[]={8,13};void** originals[]={(void**)&originalPresent[slot],(void**)&originalResize[slot]};bool success=true;for(int i=0;i<2;++i)if(std::find(seen.begin(),seen.end(),table[indices[i]])==seen.end()){success=HookMethod(i,table[indices[i]],replacements[i],originals[i])&&success;seen.push_back(table[indices[i]]);}ComPtr<IDXGISwapChain1> chain;if(SUCCEEDED(swap->QueryInterface(IID_PPV_ARGS(&chain)))){auto target=(*(void***)chain.Get())[22];if(std::find(seen.begin(),seen.end(),target)==seen.end()){success=HookMethod(2,target,slot?(void*)Present1B:(void*)Present1A,(void**)&originalPresent1[slot])&&success;seen.push_back(target);}}ComPtr<IDXGISwapChain3> chain3;if(SUCCEEDED(swap->QueryInterface(IID_PPV_ARGS(&chain3)))){auto target=(*(void***)chain3.Get())[39];if(std::find(seen.begin(),seen.end(),target)==seen.end()){success=HookMethod(3,target,slot?(void*)Resize1B:(void*)Resize1A,(void**)&originalResize1[slot])&&success;seen.push_back(target);}}return success;}
 // ---------------------------------------------------------------------------------------------------------------
 // Game input while the menu is open.
 // Blocking WM_INPUT and mouse messages is not enough: the game reads keyboard and mouse through GameInput
@@ -596,10 +732,10 @@ using ClipCursorFn=BOOL(WINAPI*)(const RECT*);using SetCursorPosFn=BOOL(WINAPI*)
 BOOL WINAPI ClipCursorHook(const RECT* area){if(overlay::MenuIsOpen()){overlay::NoteGameCursor(area!=nullptr);if(area)return TRUE;}return originalClipCursor(area);}
 BOOL WINAPI SetCursorPosHook(int x,int y){if(overlay::MenuIsOpen()){overlay::NoteGameCursor(true);return TRUE;}return originalSetCursorPos(x,y);}
 bool EnableOne(void* target,void* replacement,void** original){return MH_CreateHook(target,replacement,original)==MH_OK&&MH_EnableHook(target)==MH_OK;}
-// Returns true when there is nothing left to retry (hooks installed, or GameInput not loaded in the process).
+// Returns true when the input hooks are installed. The last attempt writes to the log why they are not.
 bool InstallInputHooks(std::vector<void*>& seen,bool lastAttempt){
  if(!originalClipCursor){EnableOne((void*)&ClipCursor,(void*)ClipCursorHook,(void**)&originalClipCursor);EnableOne((void*)&SetCursorPos,(void*)SetCursorPosHook,(void**)&originalSetCursorPos);}
- HMODULE library=GetModuleHandleW(L"GameInputRedist.dll");if(!library){Log(GetModuleHandleW(L"GameInput.dll")?"GameInput: only the system GameInput.dll (v0) is loaded; input not intercepted":"GameInput: not loaded in this process; input not intercepted");return true;}
+ HMODULE library=GetModuleHandleW(L"GameInputRedist.dll");if(!library){if(lastAttempt)Log(GetModuleHandleW(L"GameInput.dll")?"GameInput: only the system GameInput.dll (v0) is loaded; input not intercepted":"GameInput: not loaded in this process; input not intercepted");return false;}
  auto initialize=(HRESULT(WINAPI*)(REFIID,void**))GetProcAddress(library,"GameInputInitialize");auto create=(HRESULT(WINAPI*)(IUnknown**))GetProcAddress(library,"GameInputCreate");
  static const GUID versions[]={{0xF2DAAE4C,0x4D21,0x4250,{0x89,0x53,0x4F,0x79,0x1E,0x62,0x79,0xAB}},{0x20EFC1C7,0x5D9A,0x43BA,{0xB2,0x6F,0xB8,0x07,0xFA,0x48,0x60,0x9C}},{0xBBAA66D2,0x837A,0x40F7,{0xA3,0x03,0x91,0x7D,0x50,0x09,0x55,0xF4}},{0x40FFB7E4,0x6150,0x407A,{0xB4,0x39,0x13,0x2B,0xAD,0xC0,0x8D,0x2D}}};
  int interfaces=0,readings=0;
@@ -618,6 +754,23 @@ bool InstallInputHooks(std::vector<void*>& seen,bool lastAttempt){
  if(lastAttempt)Log(("GameInput: hooks incomplete ("+std::to_string(interfaces)+" interface versions, "+std::to_string(readings)+" readings, "+std::to_string(mouseSlots)+" mouse, "+std::to_string(keySlots)+" keyboard)").c_str());
  return false;
 }
+// On a thread of its own, so a slow GameInput never delays WatchHooks. A game that is still starting may load GameInputRedist.dll later
+// and gives a mouse or keyboard reading only once there was one: about a minute for the DLL, then as long for its readings.
+DWORD WINAPI InputWorker(void*){
+ std::vector<void*> seen;int waits=0,attempts=0;
+ while(!stopping){const bool last=GetModuleHandleW(L"GameInputRedist.dll")?++attempts>=120:++waits>=120;if(InstallInputHooks(seen,last)||last)break;Sleep(500);}
+ return 0;
+}
+// The game may stop presenting while another window is in front, and then no frame takes the Stream Hide window off the screen.
+void WatchHideWindow(){std::unique_lock<std::recursive_mutex> lock(renderMutex,std::try_to_lock);if(lock&&gameWindow)HideWhenAway(gameWindow);}
+// Tells the launcher that frames still reach Nickel: a NickelFrameBeat (probe_api.hpp) in the named shared memory block
+// "Local\NickelOverlay.Frame.<pid>", kept for the life of the game and written by Draw.
+void PublishFrameBeat(){
+ static HANDLE mapping{};if(mapping)return;
+ const auto name=L"Local\\NickelOverlay.Frame."+std::to_wstring(GetCurrentProcessId());
+ mapping=CreateFileMappingW(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,0,sizeof(NickelFrameBeat),name.c_str());if(!mapping)return;
+ auto view=(NickelFrameBeat*)MapViewOfFile(mapping,FILE_MAP_WRITE,0,0,sizeof(NickelFrameBeat));if(!view)return;
+ view->version=1;view->size=sizeof(NickelFrameBeat);frameBeat=view;}
 // Tells the launcher whether game features work in this Minecraft: a named shared memory block
 // "Local\NickelOverlay.Build.<pid>" holding "ok\n<build>" or "off\n<reason>" (UTF-8), kept for the life of the game.
 void PublishBuildStatus(bool ok,const std::string& detail){
@@ -630,7 +783,7 @@ DWORD WINAPI Worker(void*){
  HMODULE pinned{};GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_PIN,(LPCWSTR)&Worker,&pinned);
  wchar_t path[32768]{};GetModuleFileNameW(ownModule,path,32768);directory=path;directory=directory.substr(0,directory.find_last_of(L"\\/"));logFile.open(std::filesystem::path(directory+L"\\overlay.log"),std::ios::app);Log("Overlay component started; no gameplay adapters enabled");{uintptr_t gameBase{};uint32_t gameSize{};const bool validated=game::Supported(&gameBase,&gameSize);   // before any game hook: checks the loaded code too
  const std::string buildLine=validated?std::string("Game build: ")+game::CurrentProfile().name+(game::currentBuild==game::kAdaptedBuild?", Nickel's game functions found and verified":", code verified")+(game::sharedFunctions?", "+std::to_string(game::sharedFunctions)+" of them already hooked by another program (shared)":std::string()):"Game build: game features stay off: "+game::buildRefusal;
- Log(buildLine.c_str());PublishBuildStatus(validated,validated?game::CurrentProfile().name:game::buildRefusal);}DecodeLogo();
+ Log(buildLine.c_str());PublishBuildStatus(validated,validated?game::CurrentProfile().name:game::buildRefusal);}PublishFrameBeat();DecodeLogo();
  game::faultLog=Log;   // fault boundaries report from the first hook on, before the menu sets its own log
  auto eventName=L"Local\\NickelOverlay.Rendered."+std::to_wstring(GetCurrentProcessId());readyEvent=CreateEventW(nullptr,TRUE,FALSE,eventName.c_str());
  WNDCLASSEXW wc{sizeof(wc)};wc.lpfnWndProc=DefWindowProcW;wc.hInstance=ownModule;wc.lpszClassName=L"NickelOverlayProbe";RegisterClassExW(&wc);auto window=CreateWindowExW(0,wc.lpszClassName,L"",WS_OVERLAPPEDWINDOW,0,0,16,16,nullptr,nullptr,ownModule,nullptr);
@@ -643,14 +796,16 @@ DWORD WINAPI Worker(void*){
  auto window12=CreateWindowExW(0,wc.lpszClassName,L"",WS_OVERLAPPEDWINDOW,0,0,16,16,nullptr,nullptr,ownModule,nullptr);
  if(SUCCEEDED(CreateDevice12(nullptr,D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&probe12)))){D3D12_COMMAND_QUEUE_DESC queueDesc{};queueDesc.Type=D3D12_COMMAND_LIST_TYPE_DIRECT;if(SUCCEEDED(probe12->CreateCommandQueue(&queueDesc,IID_PPV_ARGS(&probeQueue)))&&SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))){DXGI_SWAP_CHAIN_DESC1 dx{};dx.Width=16;dx.Height=16;dx.Format=DXGI_FORMAT_R8G8B8A8_UNORM;dx.SampleDesc.Count=1;dx.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;dx.BufferCount=2;dx.SwapEffect=DXGI_SWAP_EFFECT_FLIP_DISCARD;if(!AddHook((*(void***)probeQueue.Get())[10],(void*)ExecuteHook,(void**)&originalExecute))Log("DX12 probe: ExecuteCommandLists hook not installed");auto created=factory->CreateSwapChainForHwnd(probeQueue.Get(),window12?window12:window,&dx,nullptr,nullptr,&swap12);if(SUCCEEDED(created)){hooked=HookSwap(swap12.Get(),1,seen)||hooked;ComPtr<IDXGISwapChain> base12;if(SUCCEEDED(swap12.As(&base12))){auto words=(void**)base12.Get();for(size_t i=1;i<512;++i){if(!Readable(words+i))break;if(words[i]==(void*)probeQueue.Get()){queueOffset=i*sizeof(void*);break;}}GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,(LPCWSTR)*(void**)probeQueue.Get(),&queueModule);Log(queueOffset?("DX12 probe: command queue pointer found inside the swap chain at offset "+std::to_string(queueOffset)).c_str():"DX12 probe: command queue pointer not found inside the swap chain");}}else Log(("DX12 probe swap chain not created, hresult "+std::to_string((unsigned long)created)).c_str());}else Log("DX12 probe: command queue or factory unavailable");}else Log("DX12 probe: device unavailable");
  if(hooked&&MH_EnableHook(MH_ALL_HOOKS)==MH_OK)Log("DXGI hooks installed; waiting for a game frame");else Log("Hook installation failed; renderer will not be marked ready");
- swap12.Reset();swap11.Reset();if(window12)DestroyWindow(window12);DestroyWindow(window);UnregisterClassW(wc.lpszClassName,ownModule);
- for(int attempt=0;attempt<40&&!InstallInputHooks(seen,attempt==39);++attempt)Sleep(500);
+ swap12.Reset();swap11.Reset();probeContext.Reset();probe11.Reset();probeQueue.Reset();probe12.Reset();factory.Reset();   // this thread goes on: nothing of the probe stays in the game
+ if(window12)DestroyWindow(window12);DestroyWindow(window);UnregisterClassW(wc.lpszClassName,ownModule);
+ if(auto input=CreateThread(nullptr,0,InputWorker,nullptr,0,nullptr))CloseHandle(input);
+ while(!stopping){Sleep(1000);try{WatchHooks();WatchHideWindow();}catch(...){}}   // for the life of the game; a failed check is made again a second later
  return 0;
 }
 }
 BOOL APIENTRY DllMain(HMODULE module,DWORD reason,LPVOID){if(reason==DLL_PROCESS_ATTACH){ownModule=module;DisableThreadLibraryCalls(module);auto thread=CreateThread(nullptr,0,Worker,nullptr,0,nullptr);if(thread)CloseHandle(thread);}return TRUE;}
 extern "C" __declspec(dllexport) BOOL NickelProbeOpenMenu(){if(!OwnProbeProcess())return FALSE;menuCommand.store(MenuCommand::Open);return TRUE;}
 extern "C" __declspec(dllexport) BOOL NickelProbeGetState(NickelProbeState* state){if(!OwnProbeProcess())return FALSE;if(!state||state->size!=sizeof(NickelProbeState)||state->version!=NickelProbeStateVersion)return FALSE;std::lock_guard<std::recursive_mutex> lock(renderMutex);if(context)ImGui::SetCurrentContext(context);state->rendererReady=rendererReady?TRUE:FALSE;state->menuOpen=overlay::MenuIsOpen()?TRUE:FALSE;state->submittedFrames=submittedFrames;return TRUE;}
-extern "C" __declspec(dllexport) BOOL NickelProbeStop(){if(!OwnProbeProcess())return FALSE;MH_DisableHook(MH_ALL_HOOKS);std::lock_guard<std::recursive_mutex> lock(renderMutex);insidePresent=true;if(backend==Backend::DX12&&!Flush12()){insidePresent=false;return FALSE;}CleanupRenderer();{std::lock_guard<std::mutex> queueLock(queueMutex);observedQueue.Reset();}MH_Uninitialize();insidePresent=false;Log("Own-process probe shutdown completed");return TRUE;}
+extern "C" __declspec(dllexport) BOOL NickelProbeStop(){if(!OwnProbeProcess())return FALSE;StopHookWatch();MH_DisableHook(MH_ALL_HOOKS);std::lock_guard<std::recursive_mutex> lock(renderMutex);insidePresent=true;if(backend==Backend::DX12&&!Flush12()){insidePresent=false;return FALSE;}CleanupRenderer();{std::lock_guard<std::mutex> queueLock(queueMutex);observedQueue.Reset();}MH_Uninitialize();insidePresent=false;Log("Own-process probe shutdown completed");return TRUE;}
 
 extern "C" __declspec(dllexport) BOOL NickelProbeMotionReady(){if(!OwnProbeProcess())return FALSE;std::lock_guard<std::recursive_mutex> lock(renderMutex);return motion.draws>0&&!motion.failed;}

@@ -50,7 +50,7 @@ Helper records the item. Switching slots by hand still cancels a queued hit.
 
 ```powershell
 cmake --build build --config Release                     # or the build script used for dist/
-ctest --test-dir build -C Release --output-on-failure    # 60 with renderer tests enabled
+ctest --test-dir build -C Release --output-on-failure    # 66 with renderer tests enabled
 python tools/sync_catalog.py --check                     # catalogue (native/generated_catalog.hpp <-> ui/catalog.js)
 python tools/i18n_build.py --check                       # translations
 ```
@@ -277,6 +277,23 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
 - Updates: a release signed for a channel the launcher does not follow is no update; before, a release launcher spoke of
   an invalid signature while a beta was the published one. The signer takes the channel from the version (`stable`, or
   the word after the `-`). [releasing.md](releasing.md) has the steps.
+- Renderer hooks (`native/overlay.cpp`): Nickel goes on drawing when another overlay wipes its jump at Present (RTSS is
+  believed to write the original bytes back around each call). A check once a second sees that a jump is gone. After five
+  checks without a frame for Present, two for a resize, it logs the module found there and takes Present, Present1,
+  ResizeBuffers and ResizeBuffers1 from the swap chain method table. An overlay that put its code over Nickel's jump and
+  lets the frames through is left alone, and a frame is drawn once whatever way it comes in. A new swap chain on the same
+  window is taken over after 500 ms, and a renderer that restarts keeps its clock, fonts and images.
+- `Local\NickelOverlay.Frame.<pid>` tells the launcher when the last frame was handled. GameInput hooks wait about a
+  minute for the DLL. Background FPS does not slow frames under `do:focus=1`.
+- Stream Hide (DX12): its window is on the screen only while something is drawn and the game is in front, and it comes
+  back after a renderer restart. On another renderer the panel says that captures still show Nickel.
+- Nickel's own DX12 device falls back to the software adapter, so the DX12 probe tests run in a VM. Five new probe tests:
+  hook loss and new swap chain on DX11 and DX12, Stream Hide on DX12. Every probe run without a window or a preview uses
+  its own settings folder, never the player's.
+- Known limits: a DX12 game that replaces its swap chain without resizing the old one first gets 0x80070005 from Windows,
+  because Nickel holds the back buffers between frames. A method table entry that a third program changes again is not
+  taken back.
+  Still to do: the real RTSS with its OSD (the loss was reproduced with a stand-in only), Stream Hide in a DX12 game.
 <!--end-->
 ## Local integration checks (3.0.0)
 
@@ -298,7 +315,7 @@ additional client changes. Verify these in a disposable world before publishing.
   Trajectories profiles. Block Aim Assist guides manual placement near an exposed
   edge. Base Finder can draw only the ground outlines of matching chunks.
 - The renderer skips hidden, minimized and small auxiliary windows during initial
-  selection. Reproduction with RTSS and Afterburner is still needed.
+  selection. Reproduction with RTSS and Afterburner is still needed (see the renderer hooks above).
 - Account previews use synthetic data. The optional profile button supports a
   verified backup and manual recovery of interrupted writes. Run the menu tests
   on a disposable copy. No account change or installed game edit is needed.

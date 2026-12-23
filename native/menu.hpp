@@ -60,4 +60,5 @@ int DevGameKeys(void* states,int written,int capacity);   // appends held dev ke
 unsigned DevButtons();              // GameInput mouse buttons held by the autotest
 void DevLook(long long* x,long long* y);   // cumulative view turn added to the mouse position
 extern std::atomic<bool> streamHide;   // Stream Hide: the UI is drawn in a window excluded from screen capture
+inline std::atomic<int> streamHideState{0};   // set by the renderer: 0 off, 1 captures are covered, 2 this renderer cannot do it
 }

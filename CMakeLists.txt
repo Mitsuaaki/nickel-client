@@ -254,6 +254,14 @@ if(NICKEL_ENABLE_RENDERER_TESTS AND TARGET nickel_overlay_probe)
   set_tests_properties(overlay_renderer_dx12_deferred PROPERTIES ENVIRONMENT "NICKEL_PROBE_DEFER_RESIZE=1")
   set_tests_properties(overlay_renderer_dx11 overlay_renderer_dx12 overlay_renderer_dx12_deferred PROPERTIES
     WORKING_DIRECTORY "$<TARGET_FILE_DIR:nickel_overlay_probe>" TIMEOUT 30)
+  # Another overlay that wipes Nickel's jump at Present, a game window that gets another swap chain, the Stream Hide window
+  add_test(NAME overlay_hook_loss_dx11 COMMAND nickel_overlay_probe --hook-loss)
+  add_test(NAME overlay_hook_loss_dx12 COMMAND nickel_overlay_probe --hook-loss --dx12)
+  add_test(NAME overlay_new_swapchain_dx11 COMMAND nickel_overlay_probe --new-swapchain)
+  add_test(NAME overlay_new_swapchain_dx12 COMMAND nickel_overlay_probe --new-swapchain --dx12)
+  add_test(NAME overlay_stream_hide_dx12 COMMAND nickel_overlay_probe --stream-hide --dx12)
+  set_tests_properties(overlay_hook_loss_dx11 overlay_hook_loss_dx12 overlay_new_swapchain_dx11 overlay_new_swapchain_dx12 overlay_stream_hide_dx12 PROPERTIES
+    WORKING_DIRECTORY "$<TARGET_FILE_DIR:nickel_overlay_probe>" TIMEOUT 75)
 endif()
 
 add_executable(nickel_visual_projection_checks tests/visual_projection_checks.cpp)

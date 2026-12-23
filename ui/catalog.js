@@ -11718,7 +11718,7 @@ window.NICKEL_CATALOG = {
   {
    "id": "stream_hide",
    "name": "Stream Hide",
-   "description": "Hides the ClickGUI and module list",
+   "description": "Hides Nickel from captures and streams",
    "category": "Utility",
    "settings": []
   },

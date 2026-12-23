@@ -390,7 +390,7 @@ static std::vector<std::string> ReadPackFileForIcons(const std::string& path){st
 // Icon of a block or item in a registry list: drawn into an icon atlas bound to image slot 5. Icons load progressively
 // (at most 6 per frame) and the atlas is uploaded at most every 0.2 s while loading.
 void DrawRegistryIcon(ImDrawList* d,const std::string& name,bool block,ImVec2 lo,ImVec2 hi,float opacity){
- auto& cache=icons::Icons();icons::ReadPackFile=ReadPackFileForIcons;icons::Log=WriteLog;static int frame=-1;if(ImGui::GetFrameCount()!=frame){frame=ImGui::GetFrameCount();cache.Work(6);if(cache.dirty&&UpdateImage&&ImGui::GetTime()-cache.uploaded>.2){cache.dirty=false;cache.uploaded=ImGui::GetTime();UpdateImage(5,cache.atlas.data(),icons::Cache::Size,icons::Cache::Size);}}
+ auto& cache=icons::Icons();icons::ReadPackFile=ReadPackFileForIcons;icons::Log=WriteLog;static int frame=-1;if(ImGui::GetFrameCount()!=frame){frame=ImGui::GetFrameCount();cache.Work(6);if(UpdateImage&&(cache.dirty||(GetImage&&!GetImage(5)))&&ImGui::GetTime()-cache.uploaded>.2){cache.dirty=false;cache.uploaded=ImGui::GetTime();UpdateImage(5,cache.atlas.data(),icons::Cache::Size,icons::Cache::Size);}}
  const int cell=cache.Lookup(name,block);
  if(cell>=0&&GetImage&&GetImage(5)){const float u=(cell%icons::Cache::PerRow)/(float)icons::Cache::PerRow,v=(cell/icons::Cache::PerRow)/(float)icons::Cache::PerRow,step=1.f/icons::Cache::PerRow;d->AddImage(GetImage(5),lo,hi,ImVec2(u,v),ImVec2(u+step,v+step),IM_COL32(255,255,255,(int)(255*opacity)));}
  else if(cell==-2){const float h=(hi.y-lo.y)*.8f;const float w=Sized(bold,h)->CalcTextSizeA(h,FLT_MAX,0,"?").x;d->AddText(Sized(bold,h),h,ImVec2((lo.x+hi.x-w)/2,lo.y+(hi.y-lo.y-h)/2),IM_COL32(180,168,205,(int)(255*opacity)),"?");}
@@ -422,7 +422,7 @@ void ReadPreferences(){
 }
 }
 
-void LoadMenuFonts(HMODULE module){auto& io=ImGui::GetIO();
+void LoadMenuFonts(HMODULE module){auto& io=ImGui::GetIO();fontFamilies.clear();fontPending.clear();   // the fonts of an earlier atlas are gone
  auto font=[&](int id,float size,const ImWchar* ranges=kLatinRanges){auto resource=FindResourceW(module,MAKEINTRESOURCEW(id),RT_RCDATA);auto data=LockResource(LoadResource(module,resource));ImFontConfig config{};config.FontDataOwnedByAtlas=false;return io.Fonts->AddFontFromMemoryTTF(data,(int)SizeofResource(module,resource),size,&config,ranges);};
  regular=font(102,30);MergeFallback(30,false);bold=font(103,36);MergeFallback(36,true);semibold=font(105,30);MergeFallback(30,false);
  // Small section captions (FEATURES, OTHER...) use a dedicated font loaded at the displayed size
@@ -732,6 +732,7 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
   }
   if((m.id=="chams"||m.id=="walls"||m.id=="outline_esp"||m.id=="block_esp"||m.id=="hand_chams")&&GetTickCount64()-game::Highlight().droppedAt.load()<2000)
    help="Two active highlight modules use different styles. This version of the game draws only one of them at a time.";
+  if(m.id=="stream_hide"&&m.enabled&&streamHideState.load()==2)help="This renderer cannot hide Nickel. Captures and streams still show it.";
   if(const char* refused=binds::refusal())help=refused;
   if(help)for(const auto& line:WrapText(regular,12,help,248,5)){
    Label(d,regular,12*s,R(24,0),line.c_str(),muted);y+=17;
@@ -754,7 +755,7 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
    }
    y+=8;
   }
-  if(m.id=="stream_hide"||m.id=="server_ip"){
+  if((m.id=="stream_hide"&&streamHideState.load()!=1)||m.id=="server_ip"){   // 1: captures show none of these
    summary("Check before sharing your screen");
    for(const auto* key:{"server_ip","coordinates","player_list","nametags"}){
     auto* active=ModuleById(key);
@@ -2317,7 +2318,7 @@ void DrawHud(ImTextureID logo){
     // whose face cannot be built stays a dot.
     const bool wantFaces=Flag(*minimap,"mob_faces",true)&&GetImage&&UpdateImage;auto& atlas=mapfaces::Faces();
     if(wantFaces){icons::ReadPackFile=ReadPackFileForIcons;game::Context fc{};const bool local=game::Local(&fc);atlas.Work(2,[&](uint64_t actor){return local?game::EntityId(fc,actor):std::string();},WriteLog);
-     if(atlas.dirty&&ImGui::GetTime()-atlas.uploaded>.2){atlas.dirty=false;atlas.uploaded=ImGui::GetTime();UpdateImage(4,atlas.pixels.data(),mapfaces::Atlas::Size,mapfaces::Atlas::Size);}}
+     if((atlas.dirty||!GetImage(4))&&ImGui::GetTime()-atlas.uploaded>.2){atlas.dirty=false;atlas.uploaded=ImGui::GetTime();UpdateImage(4,atlas.pixels.data(),mapfaces::Atlas::Size,mapfaces::Atlas::Size);}}
     auto faceUv=[](int cell,ImVec2* uv0,ImVec2* uv1){const float n=(float)mapfaces::Atlas::PerRow,c=(float)(cell%mapfaces::Atlas::PerRow),r=(float)(cell/mapfaces::Atlas::PerRow);*uv0=ImVec2(c/n,r/n);*uv1=ImVec2((c+1)/n,(r+1)/n);};
     const float icon=num(*minimap,"icon_size",10)*k;
     for(int i=0;i<count;++i){const bool hostile=mobs[i].hostile;if(!Flag(*minimap,hostile?"show_hostile_mobs":"show_passive_mobs",true))continue;const ImVec2 way=project(mobs[i].dx,mobs[i].dz),at(centre.x+way.x*scale,centre.y+way.y*scale);if(std::fabs(at.x-centre.x)>size/2-icon/2||std::fabs(at.y-centre.y)>size/2-icon/2)continue;
@@ -3008,7 +3009,7 @@ bool FontsRebuild(){
  // a language picked in the launcher while the game runs is taken within two seconds
  {static double checked=0;const double now=ImGui::GetTime();if(now-checked>2&&menuModule&&!configPath.empty()){checked=now;wchar_t code[16]{};GetPrivateProfileStringW(L"menu",L"language",L"",code,16,configPath.c_str());
    if(code[0]){std::string narrow;for(const wchar_t* c=code;*c;++c)narrow+=(char)*c;const int index=lang::Find(narrow);if(index!=lang::Current()){lang::Set(menuModule,index);languageReload=true;}}}}
- if(languageReload){languageReload=false;SaveFontSizes();auto& io=ImGui::GetIO();io.Fonts->Clear();fontFamilies.clear();fontPending.clear();regular=bold=semibold=tiny=nullptr;iconFont=nullptr;
+ if(languageReload){languageReload=false;SaveFontSizes();auto& io=ImGui::GetIO();io.Fonts->Clear();regular=bold=semibold=tiny=nullptr;iconFont=nullptr;
   LoadMenuFonts(menuModule);io.Fonts->Build();return true;}
  if(fontPending.empty()||ImGui::GetTime()-fontRequestedAt<.15)return false;size_t total=0;for(auto& [base,family]:fontFamilies)total+=family.sizes.size();
  bool added=false;for(auto& [base,key]:fontPending){if(total>=160)break;auto& family=fontFamilies[base];if(family.sizes.count(key)||!family.data)continue;if(AddSizedFont(family,key)){++total;added=true;}}
