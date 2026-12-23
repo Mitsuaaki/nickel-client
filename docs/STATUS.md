@@ -238,6 +238,10 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   a chest, a barrel and a shulker box.
 - Auto Jump Reset jumps at once when its delay is within one game tick (50 ms). On the next tick the knockback has already
   lifted the player off the ground, so that jump was lost: 2 of 3 with the default delay of 0 to 50 ms, 5 of 5 with 0.
+- Auto Eat holds the food until the server has ended the meal, 1600 ms after its start, even when the hunger bar goes up
+  sooner. With Fast Eat it left the slot after 0.35 s: the server cancelled the meal and the bar showed food that was
+  never eaten, so nothing more was eaten either. To check in game: Auto Eat alone and with Fast Eat, on a server that
+  keeps its own eating time.
 <!--end-->
 ## Local integration checks (3.0.0)
 
