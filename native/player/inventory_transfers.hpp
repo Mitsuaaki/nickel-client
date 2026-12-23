@@ -10,8 +10,7 @@
 // of the session's window (either way) ends the session; a ContainerOpen of a negative type (-1 = the player's inventory,
 // also opened and closed by the inventory scheduler while a chest is shown) leaves it running.
 // - The open container is checked on the container manager model (*(player+0x5c8), +0x5e0 in 1.26.70: window +0x50, type
-// +0x51) and found by
-// enum name 7, then 0x3a, then 0x1e (RVA 0x3a6e6b0, returns a shared_ptr that is released at once).
+// +0x51) and found in the screen context by enum name 7 (chest), 0x3a (barrel) or 0x1e (shulker box).
 // - Chest Stealer: after Start Delay, one stack per frame in Random (Fisher-Yates) or Slot order; Ignored Items are left;
 // Only Useful skips swords / pickaxes / axes when the inventory already holds the same kind of tier >= (tags
 // minecraft:<netherite..wooden>_tier, item+0x1f8, 0x30 bytes each; 1.26.70: item+0x208, 0x38 bytes each) and armour not
@@ -108,14 +107,13 @@ inline uint64_t PbContainer(const Context& c,uint64_t mgr,uint8_t e){const uint6
  for(uint32_t off:{0x108u,0xc8u}){uint64_t head{},node{};if(!Read(ctx+off+8,&head)||!head||!Read(head,&node))continue;
   for(int g=0;g<4096&&node&&node!=head;++g){uint8_t key{};uint64_t holder{},box{};if(Read(node+0x10,&key)&&key==e&&Read(node+0x50,&holder)&&holder&&Read(holder+8,&box)&&box)return box;if(!Read(node,&node))break;}}
  return 0;}
-inline void PbRelease(const Context& c,uint64_t control){if(!control)return;if(InterlockedDecrement((volatile long*)(control+8))!=0)return;
- if(const uint64_t destroy=Virtual0(c,control,0))reinterpret_cast<void(*)(uint64_t)>(destroy)(control);
- if(InterlockedDecrement((volatile long*)(control+0xc))==0)if(const uint64_t drop=Virtual0(c,control,8))reinterpret_cast<void(*)(uint64_t)>(drop)(control);}
-// The window the module follows is the one shown: container manager model *(player+0x5c8) (+0x5e0 in 1.26.70), id +0x50, type +0x51,
-// container found by enum name 7, 0x3a, then 0x1e.
-inline bool PbOpenEnum(const Context& c,uintptr_t actor,uint8_t window,uint8_t type,int* e){uint64_t model{};uint8_t w{},t{};
+// The window the module follows is the one shown: container manager model *(player+0x5c8) (+0x5e0 in 1.26.70), id +0x50, type +0x51.
+// Its content is the one the screen context holds under 7 (chest), 0x3a (barrel) or 0x1e (shulker box): the item requests
+// must carry that name. The model itself calls the content of a barrel by the name of a chest.
+inline bool PbOpenEnum(const Context& c,uintptr_t actor,uint8_t window,uint8_t type,int* e){uint64_t model{},mgr{};uint8_t w{},t{};
  if(!Read(actor+F_ACTOR(0x5c8),&model)||!model||!Read(model+0x50,&w)||w!=window||!Read(model+0x51,&t)||t!=type)return false;
- for(int name:{7,0x3a,0x1e}){uint64_t out[2]{};reinterpret_cast<uint64_t*(*)(uint64_t,uint64_t*,int)>(c.base+Rva(0x3a6e6b0))(model,out,name);const bool found=out[0]!=0;PbRelease(c,out[1]);if(found){*e=name;return true;}}
+ if(!Read(actor+F_ACTOR(0xae0),&mgr)||!mgr)return false;
+ for(int name:{7,0x3a,0x1e})if(PbContainer(c,mgr,(uint8_t)name)){*e=name;return true;}
  return false;}
 
 // Item limit byte checked on the current Bedrock layout. Unknown limits use whole-stack transfers.

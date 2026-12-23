@@ -232,6 +232,10 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   nothing over the durability bar, the name or the next icon), near, far and at Scale 0.5 and 2; an item changed in
   the hand; platforms the test server announces, 0 and -1 included; effects given, ended and more than three at once;
   a mob with Mobs on; no hitch with many players; the tags unchanged with the three switches off.
+- Chest Stealer and Chest Filler work on barrels and shulker boxes. The container model calls a barrel "container_items",
+  like a chest, so both asked for a content that was not open. They now look up which of the three the open window
+  holds, as Inventory Tweaks does; the container functions of scripts use the same code. To check in game: both modules on
+  a chest, a barrel and a shulker box.
 <!--end-->
 ## Local integration checks (3.0.0)
 
