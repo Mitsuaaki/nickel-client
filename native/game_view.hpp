@@ -88,17 +88,4 @@ inline int InstallHurtHooks(void(*log)(const char*)){static int state=0;if(state
 inline uint64_t GameOptions(const Context& context){const uint64_t get=Virtual(context,context.client,VT_CLIENT(0x560));uint64_t options{};return get&&CallGetter(get,context.client,&options)?options:0;}
 inline bool OptionValue(int index,int* value){Context context{};if(!Client(&context))return false;if(index==0x2bf)index=(int)V70(0x2bf,0x2c1);else if(Unported70()&&index!=3)return false;   // port70: other option ids are not checked
  const uint64_t options=GameOptions(context);uint64_t option{};int32_t read{};if(!options||!Read(options+F_OPTIONS(0x10)+8ull*index,&option)||!option||!Read(option+0x18,&read))return false;*value=read;return true;}
-// Zoom sensitivity: node = chain of option #0x18d (+8 then +0x238 while non-null; int type +0x1d4 == 3);
-// FNV-1a 64 hash table on the u32 key: mask node+0x48, buckets node+0x30 (16 bytes), sentinel node+0x20,
-// key element+0x10, float +0x14.
-inline bool SensitivitySlot(float** slot){
- Context context{};if(!Client(&context))return false;const uint64_t options=GameOptions(context);uint64_t node{},inner{},next{};int32_t kind{};if(!options||!Read(options+F_OPTIONS(0x10)+8ull*0x18d,&node)||!node)return false;
- for(int guard=0;guard<16;++guard){if(!Read(node+8,&inner)||!inner)return false;if(!Read(inner+0x238,&next))return false;if(!next)break;node=next;}if(!Read(inner+0x1d4,&kind)||kind!=3)return false;
- uint64_t mask{},buckets{},end{},first{},last{};if(!Read(node+0x48,&mask)||!Read(node+0x30,&buckets)||!Read(node+0x20,&end)||!buckets)return false;uint64_t hash=0xcbf29ce484222325ull;const uint32_t key=1;for(int i=0;i<4;++i)hash=(hash^((key>>(8*i))&0xff))*0x100000001b3ull;
- if(!Read(buckets+(hash&mask)*16,&first)||!Read(buckets+(hash&mask)*16+8,&last)||!last||last==end)return false;uint64_t element=last;for(int guard=0;guard<64;++guard){uint32_t found{};if(!Read(element+0x10,&found))return false;if(found==key){*slot=(float*)(element+0x14);return true;}if(element==first)return false;if(!Read(element+8,&element)||!element)return false;}return false;
-}
-// Call when Zoom turns on (on = true) or off; keeps the previous value so it can be restored.
-inline void ZoomSensitivity(bool on,float factor){
- static bool saved=false;static float original=0;__try{float* slot=nullptr;if(on&&!saved){if(SensitivitySlot(&slot)){original=*slot;saved=true;*slot=original*factor;}}else if(!on&&saved){saved=false;if(SensitivitySlot(&slot))*slot=original;}}__except(EXCEPTION_EXECUTE_HANDLER){saved=false;}
-}
 }

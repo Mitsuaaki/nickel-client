@@ -159,6 +159,8 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   when it is at least twice as large, and never mixes items that carry data with plain ones. Fast Use delays stop at
   200 ms, the game's own interval: a longer one changed nothing. In game: full armor in 4.3 s, elytra kept, tools chosen
   and given back, 5 to 64, 3 to 64 and 2 to 16 items.
+- Zoom > Sensitivity slows the mouse through Nickel's own look factor. The game option it used to write is not there on
+  every install, and a crash while zoomed left the slower value in the game's settings.
 <!--end-->
 ## Local integration checks (3.0.0)
 

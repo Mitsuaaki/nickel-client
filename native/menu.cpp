@@ -2836,9 +2836,10 @@ const bool waiting=listening==-100-i;const char* value=waiting?"Press a key...":
 }
 namespace{std::mutex syntheticGuard;unsigned synthPressLatch=0,synthReleaseLatch=0,synthPrevPress=0;long long synthPressUntil[2]{},synthReleaseUntil[2]{};std::atomic<int> syntheticClicks[2]{};
  long long SynthNow(){LARGE_INTEGER f{},c{};QueryPerformanceFrequency(&f);QueryPerformanceCounter(&c);return (c.QuadPart/f.QuadPart)*1000000000LL+(c.QuadPart%f.QuadPart)*1000000000LL/f.QuadPart;}}
-namespace{std::atomic<float> lookScale{1.0f};}
+namespace{std::atomic<float> lookScale{1.0f},zoomLookScale{1.0f};}
 void SetLookScale(float scale){lookScale.store(std::clamp(scale,0.0f,1.0f));}
-float LookScale(){return lookScale.load();}
+void SetZoomLookScale(float scale){zoomLookScale.store(std::clamp(scale,0.0f,1.0f));}
+float LookScale(){return lookScale.load()*zoomLookScale.load();}
 void RecordClick(int button){if(button>=0&&button<2)++syntheticClicks[button];}
 int TakeSyntheticClicks(int button){return button>=0&&button<2?syntheticClicks[button].exchange(0):0;}
 void ForceButton(int button,bool press,long long durationNs){if(button<0||button>1)return;{std::lock_guard<std::mutex> lock(syntheticGuard);const long long now=SynthNow();const unsigned bit=1u<<button;

@@ -16,11 +16,7 @@ static void BeginCameraSettings(const FrameOptions& frame) {
             camera.zoomAmount = SettingNumber(*zoom, "zoom", 50) / 100;
             InterlockedExchange(&camera.zoomAnimation, Flag(*zoom, "animation", true) ? 1 : 0);
         }
-        static bool wasZooming = false;
-        if (zooming != wasZooming) {
-            wasZooming = zooming;
-            game::ZoomSensitivity(zooming, zoom ? SettingNumber(*zoom, "sensitivity", 50) / 100 : 1);
-        }
+        SetZoomLookScale(zooming ? SettingNumber(*zoom, "sensitivity", 50) / 100 : 1);
         InterlockedExchange(&camera.zoom, zooming ? 1 : 0);
         {
             static Module* vsync = ModuleById("vsync_disabler");
