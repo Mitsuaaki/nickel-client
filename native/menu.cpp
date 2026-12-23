@@ -1074,7 +1074,10 @@ const nickel::visual::TeamRules& TeamRulesOf(const Module* teams){static nickel:
 // with snapping, bottom-right corner to resize, "Press Escape To Exit".
 // user = scale chosen in the editor; scale = effective scale (user x screen scale min(W/1280, H/720) for elements
 // that follow the screen); pending = no saved position yet, placed at the default once its size is known.
-struct HudPlace{float x=-1,y=-1,scale=1,user=1;ImVec2 lo,hi;bool loaded=false,right=false,pending=false;};
+struct HudPlace{float x=-1,y=-1,scale=1,user=1;ImVec2 lo,hi;bool loaded=false,right=false,pending=false;
+ // x and y were chosen at (homeX, homeY) in a window of size `home` (0: saved by a version that did not keep it); `at` is the window
+ // they are converted for (FitHudPlace).
+ float homeX=0,homeY=0;ImVec2 home,at;bool saved=false;int side=-1;};   // side: alignment of the Module List that x stands for
 // Default positions as a fraction of the free screen space (0 = left / top edge, 1 = right / bottom edge);
 // the last field says whether the element follows the screen scale.
 struct HudDefault{const char* id;float x,y;bool screenScaled;};
@@ -1094,15 +1097,28 @@ std::map<std::string,HudPlace> hudPlaces;bool hudEditing=false;std::string hudDr
 // mode, mouse-to-corner offset, top-left corner and size at scale 1 when grabbed, snapping guides.
 std::string hudSelected;bool hudResizing=false,hudSnapX=false,hudSnapY=false;ImVec2 hudOrigin,hudBase,hudGuide,hudFraction;
 int hudIniVersion=0;   // bumped whenever the [hud] section changes (layout saved, config loaded)
-void SaveHud(const std::string& id){++hudIniVersion;auto& place=hudPlaces[id];auto write=[&](const char* suffix,float value){WriteSetting(L"hud",Wide(id+suffix).c_str(),std::to_wstring(value).c_str(),configPath.c_str());};write("-x",place.x);write("-y",place.y);write("-scale",place.user);}
+void SetHudHome(HudPlace& place){place.homeX=place.x;place.homeY=place.y;place.home=place.at=ImGui::GetIO().DisplaySize;}
+void SaveHud(const std::string& id){++hudIniVersion;auto& place=hudPlaces[id];SetHudHome(place);place.saved=true;auto write=[&](const char* suffix,float value){WriteSetting(L"hud",Wide(id+suffix).c_str(),std::to_wstring(value).c_str(),configPath.c_str());};write("-x",place.x);write("-y",place.y);write("-scale",place.user);write("-window-w",place.home.x);write("-window-h",place.home.y);}
 HudPlace& Place(const char* id,float defaultX,float defaultY){
  auto& place=hudPlaces[id];
  if(!place.loaded){place.loaded=true;auto read=[&](const char* suffix,float fallback){wchar_t text[32]{};GetPrivateProfileStringW(L"hud",Wide(std::string(id)+suffix).c_str(),L"",text,32,configPath.c_str());wchar_t* end{};double value=wcstod(text,&end);return text[0]&&end&&!*end?(float)value:fallback;};
-  place.x=read("-x",-1);place.y=read("-y",-1);place.user=std::clamp(read("-scale",1),.5f,3.f);}
+  place.x=read("-x",-1);place.y=read("-y",-1);place.user=std::clamp(read("-scale",1),.5f,3.f);
+  place.homeX=place.x;place.homeY=place.y;place.home=ImVec2(read("-window-w",0),read("-window-h",0));place.at=place.home;place.saved=place.x>=0&&place.y>=0;place.side=-1;}
  const HudDefault* original=nullptr;for(auto& entry:hudDefaults)if(!strcmp(entry.id,id))original=&entry;const ImVec2 screen=ImGui::GetIO().DisplaySize;
  place.scale=place.user*(original&&original->screenScaled?std::min(screen.x/1280.f,screen.y/720.f):1.f);
  if(place.x<0||place.y<0){if(original){place.pending=true;place.x=place.y=-20000;}else{place.x=defaultX;place.y=defaultY;}}
  return place;
+}
+// The window has another size than the one the position was chosen in: the element keeps its share of the free space, always
+// computed from the chosen position, so going back to the first size gives it back. Nothing is saved.
+void FitHudPlace(const std::string& id,HudPlace& place){
+ const ImVec2 now=ImGui::GetIO().DisplaySize;const float w=place.hi.x-place.lo.x,h=place.hi.y-place.lo.y;
+ if(place.pending||place.home.x<=0||place.home.y<=0||now.x<320||now.y<240||w<=0||h<=0||(place.at.x==now.x&&place.at.y==now.y))return;
+ bool scaled=false;for(auto& entry:hudDefaults)if(id==entry.id)scaled=entry.screenScaled;
+ const auto factor=[&](ImVec2 size){return scaled?std::min(size.x/1280.f,size.y/720.f):1.f;};const float ratio=factor(place.home)/factor(now);
+ const auto share=[](float low,float room){return room>1?std::clamp(low/room,0.f,1.f):0.f;};
+ const float fx=share(place.right?place.homeX-w*ratio:place.homeX,place.home.x-w*ratio),fy=share(place.homeY,place.home.y-h*ratio);
+ const float left=fx*std::max(0.f,now.x-w);place.x=place.right?left+w:left;place.y=fy*std::max(0.f,now.y-h);place.at=now;
 }
 // Module List "Show Extra Info": per-module suffix text. Numbers use "{:.{}f}" with trailing zeros trimmed while
 // keeping one decimal; ranges show "min-max", or a single value when both ends are equal.
@@ -2424,6 +2440,14 @@ void DrawHud(ImTextureID logo){
   // The watermark is the logo followed by "Nickel" in the gradient, in a 300 x Height box.
   auto alignment=Find(*list,"alignment");auto arrangement=Find(*list,"arrangement");const bool left=alignment&&alignment->text=="Left",bottom=arrangement&&arrangement->text=="Descending";
   auto& place=Place("module_list",left?10:io.DisplaySize.x-10,10);
+  // x is the left edge in one alignment and the right edge in the other. When it changes, a list against a side of the window goes to the
+  // other side, and any other list stays where it is.
+  if(place.side>=0&&place.side!=(left?0:1)&&!place.pending&&place.hi.x>place.lo.x){
+   if(!place.saved){place.x=place.y=-1;Place("module_list",0,0);}
+   else{const float before=std::max(0.f,place.lo.x),after=std::max(0.f,io.DisplaySize.x-place.hi.x),close=io.DisplaySize.x*.05f;
+    if(left)place.x=after<=close&&before>close?after:before;else place.x=io.DisplaySize.x-(before<=close&&after>close?before:after);
+    place.right=!left;SaveHud("module_list");}}
+  place.side=left?0:1;
   const float s=place.scale*num(*list,"scale",1),s1=s*1.1f,pad=3*s1,gap=7.5f*s1,font=25.5f*s1,row=27*s1,mark=num(*list,"height",60),dir=left?1.f:-1.f;
   const bool background=Flag(*list,"background",true),binds=Flag(*list,"show_keybinds",false),lowercase=Flag(*list,"lowercase",false),watermark=Flag(*list,"show_watermark",true);
   const float glow=Flag(*list,"glow",true)?num(*list,"glow_strength",1)*1.6f:0;const auto g=stops(*list,"gradient");const float phase=(float)ImGui::GetTime()*.15f*num(*list,"gradient_speed",3);
@@ -2473,7 +2497,8 @@ void DrawHud(ImTextureID logo){
  }
  // first frame of an element without a saved position: place it at its default fraction of the free space
  for(auto& entry:hudDefaults){auto found=hudPlaces.find(entry.id);if(found==hudPlaces.end()||!found->second.pending)continue;auto& place=found->second;const float w=place.hi.x-place.lo.x,h=place.hi.y-place.lo.y;if(w<=0||h<=0)continue;
-  const float left=entry.x*std::max(0.f,io.DisplaySize.x-w);place.x=place.right?left+w:left;place.y=entry.y*std::max(0.f,io.DisplaySize.y-h);place.pending=false;}
+  const float left=(entry.x>=1&&!place.right?0:entry.x)*std::max(0.f,io.DisplaySize.x-w);place.x=place.right?left+w:left;place.y=entry.y*std::max(0.f,io.DisplaySize.y-h);place.pending=false;SetHudHome(place);}
+ for(auto& id:drawn)if(id!=hudDragging)FitHudPlace(id,hudPlaces[id]);
  if(hudFade<=0){hudDragging.clear();return;}
  // ---- HUD layout editor: banner and veil, element frames, grab, move / resize and snapping.
  // es = min(width/1280, height/720).

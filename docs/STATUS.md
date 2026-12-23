@@ -161,6 +161,8 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   and given back, 5 to 64, 3 to 64 and 2 to 16 items.
 - Zoom > Sensitivity slows the mouse through Nickel's own look factor. The game option it used to write is not there on
   every install, and a crash while zoomed left the slower value in the game's settings.
+- HUD elements keep their place when the size of the window changes: the share of the free space they were given, counted
+  from the size they were placed in. The Module List stays on the screen when its alignment changes.
 <!--end-->
 ## Local integration checks (3.0.0)
 
