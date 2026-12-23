@@ -179,9 +179,11 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   or any printable sign that is not a letter, a digit, "/" or "|" (`command-prefix` in [menu], saved as a character
   code). Off, every line goes to the game as typed. The chat hook turns the chosen sign into ".", the only form the
   parsers, the scripts and command-bindings.json know (`game_chat_commands.hpp`): a saved bind runs whatever the prefix
-  and the switch. Replies, usage lines, bind fields and the Path Finder HUD show the current sign. The empty
-  Schematics page (`schematic_ui.hpp`) still says `.schem create`. To check in game: another prefix with help, goto,
-  schem and a script command, a "." line that then reaches the chat, the switch off, an older bind, Reset all.
+  and the switch. Replies, usage lines, bind fields, the Path Finder HUD and the empty Schematics page show the current
+  sign. A config saved before both settings existed leaves them as they are, and one without Stream Hide leaves that
+  module as it is, so the switch of the launcher stays right. To check in game: another prefix with help,
+  goto, schem and a script command, a "." line that then reaches the chat, the switch off, an older bind, an older
+  config, Reset all.
 - Player Log (Utility, off by default) tells in the chat who joins or leaves the server, also outside the render
   distance. It reads the game's player list once a second on the client level tick, up to 4096 entries (Player List
   stops at 50 names), without the local player and the colour codes. A change is told when two readings in a row show

@@ -25,7 +25,7 @@ void DrawSchematics(ImVec2 origin,float s,float opacity){
  std::string q=game::ScLower(schematicSearch);std::vector<const game::ScFile*> shown;for(size_t i=0;i<sh.files.size();++i)if(q.empty()||schematicLower[i].find(q)!=std::string::npos)shown.push_back(&sh.files[i]);
  std::vector<std::string> loadedLower;loadedLower.reserve(sh.list.size());for(auto& sc:sh.list)loadedLower.push_back(game::ScLower(sc->name));
  auto message=[&](const std::string& text,float y){Label(d,regular,12.5f*U*s,P(left+(areaW-TextWidth(regular,12.5f*U,text.c_str()))/2,y+24*U),text.c_str(),Rgba(120,120,132,opacity));};
- if(sh.files.empty()){message("No schematics yet. Save one with .schem create <name> <x y z> <x y z>,",listTop);message("or put .mcstructure, .litematic, .schem or .nbt files in the folder.",listTop+20*U);}
+ if(sh.files.empty()){message(nickel::command::Shown(lang::Tr("No schematics yet. Save one with .schem create <name> <x y z> <x y z>,")),listTop);message("or put .mcstructure, .litematic, .schem or .nbt files in the folder.",listTop+20*U);}
  else if(shown.empty())message("No schematics match \""+std::string(schematicSearch)+"\".",listTop);
  ImGui::SetCursorScreenPos(P(left,listTop));ImGui::BeginChild("##SchematicList",ImVec2(areaW*s,(menuH-20-listTop)*s),false,ImGuiWindowFlags_NoBackground|ImGuiWindowFlags_NoScrollbar);
  auto* list=ImGui::GetWindowDrawList();const ImVec2 base=ImGui::GetCursorScreenPos();

@@ -2608,16 +2608,22 @@ std::wstring ConfigKeyFile(){return ConfigFolder()+L"\\keys.dat";}
 void LoadConfigKeys(const std::vector<std::string>& names){configKeys.clear();configKeyNames.clear();for(auto& name:names){const int code=GetPrivateProfileIntW(L"keys",Wide(name).c_str(),0,ConfigKeyFile().c_str());wchar_t text[65]{};GetPrivateProfileStringW(L"names",Wide(name).c_str(),L"",text,65,ConfigKeyFile().c_str());if(code>0&&text[0]){configKeys[name]=code;configKeyNames[name]=Utf8(text);}}}
 void SetConfigKey(const std::string& name,int code,const std::string& keyName){if(code>0){configKeys[name]=code;configKeyNames[name]=keyName;}else{configKeys.erase(name);configKeyNames.erase(name);}
  WriteSetting(L"keys",Wide(name).c_str(),code>0?std::to_wstring(code).c_str():nullptr,ConfigKeyFile().c_str());WriteSetting(L"names",Wide(name).c_str(),code>0?Wide(keyName).c_str():nullptr,ConfigKeyFile().c_str());}
-// The player's own [menu] and [fonts] stay when the config has none (PUBLIC configs: the site strips them, so every
-// menu key and Settings toggle would fall back to its default), and always with keepPlayerMenu (the PUBLIC page).
+// The player's own [menu], [fonts] and Stream Hide stay when the config has none (PUBLIC configs: the site strips the menu,
+// so every menu key and Settings toggle would fall back to its default), and always with keepPlayerMenu (the PUBLIC page).
+// A config saved before the sign of chat commands and their switch existed leaves both as they are: a command typed with
+// the player's sign would otherwise go to everyone on the server.
 bool LoadConfig(const std::string& name,bool keepPlayerMenu){
  if(!FlushSaves()||(settingsDirty&&interfaceOptions[3].value&&!currentConfig.empty()&&
    (GetFileAttributesW(ConfigFile(currentConfig).c_str())==INVALID_FILE_ATTRIBUTES||!CopyIni(configPath,ConfigFile(currentConfig),false)))){
   SayAndNotify("Save pending. Current config kept.");return false;}
  auto failed=[](){SayAndNotify("Could not load config. Current config kept.");return false;};
- std::vector<const wchar_t*> keep;for(const wchar_t* section:{L"menu",L"fonts"})if(keepPlayerMenu||::nickel::pub::ReadIniSection(ConfigFile(name),section).empty())keep.push_back(section);
+ std::vector<const wchar_t*> keep;for(const wchar_t* section:{L"menu",L"fonts",L"stream_hide"})if(keepPlayerMenu||::nickel::pub::ReadIniSection(ConfigFile(name),section).empty())keep.push_back(section);
  const std::wstring loading=configPath+L".load."+std::to_wstring(GetCurrentProcessId());   // the config as UTF-16LE, so the preferences keep their BOM (IniText)
- if(!CopyIni(ConfigFile(name),loading,true))return failed();const bool copied=::nickel::pub::CopyConfigKeepingSections(loading,configPath,keep);DeleteFileW(loading.c_str());if(!copied)return failed();ReadPreferences();LoadMenuSettings();
+ if(!CopyIni(ConfigFile(name),loading,true))return failed();const bool copied=::nickel::pub::CopyConfigKeepingSections(loading,configPath,keep);DeleteFileW(loading.c_str());if(!copied)return failed();
+ const std::wstring own=::nickel::pub::ReadIniSection(ConfigFile(name),L"menu");const auto has=[&](const std::wstring& key){for(const wchar_t* line=own.c_str();*line;line+=wcslen(line)+1)if(!_wcsnicmp(line,key.c_str(),key.size())&&line[key.size()]==L'=')return true;return false;};
+ if(!has(L"command-prefix"))WriteSetting(L"menu",L"command-prefix",std::to_wstring((int)nickel::command::prefix.load()).c_str(),configPath.c_str());
+ if(!has(Wide(chatOption.key)))WriteSetting(L"menu",Wide(chatOption.key).c_str(),chatOption.value?L"1":L"0",configPath.c_str());
+ ReadPreferences();LoadMenuSettings();
  for(auto& place:hudPlaces){place.second.loaded=false;place.second.pending=false;}hudDragging.clear();++hudIniVersion;   // HUD positions of the loaded config
 selected=-1;listening=-1;settingsDirty=false;configEdited=false;SetCurrentConfig(name);Say("Loaded config '"+name+"'");if(notices.size()<16)notices.push_back({7,"Configs","Loaded config '"+name+"'"});return true;}
 // per-config keybind, captured inside its row
