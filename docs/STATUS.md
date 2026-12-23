@@ -189,8 +189,9 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   stops at 50 names), without the local player and the colour codes. A change is told when two readings in a row show
   it. A list is only learned during its first 5 seconds (world joined, module switched on), and again on a transfer
   between servers, when the list empties and fills or when several players are all replaced between two readings. With
-  one other player a transfer cannot be told from a leave and a join, so both are told; the only other player who
-  leaves is told after 8 seconds. More than 8 changes at once give one line with the numbers. Save to File adds every
+  one other player a transfer cannot be told from a leave and a join, so both are told. The last players who leave are
+  told after 8 seconds; more than 8 who are gone at once, with nobody else left, count as a transfer. More than 8
+  changes at once give one line with the numbers. Save to File adds every
   change to `%APPDATA%\Nickel\player-log.txt` (date, time, + or -, name, server address or "local world"); at 5 MB the
   file keeps its newest half. The rules are in `game_player_log_rules.hpp`, without game access, and have their own test
   (`player_log_checks`). To check in game: a second player who joins and leaves with the module on, far away and alone

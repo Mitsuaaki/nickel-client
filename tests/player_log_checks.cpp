@@ -74,11 +74,28 @@ int main() {
         Check(server.Told().empty(), "another server, the empty list missed");
         server.Stay(List({"Fay", "Gus"}), 3);
         Check(server.Told() == "-Hal", "changes are told again on the new server");
+        server.Stay({}, 8);
+        Check(server.Told().empty(), "an empty list can still fill again");
+        server.Stay({}, 4);
+        const std::string told = server.Told();
+        Check(told == "-Fay-Gus" || told == "-Gus-Fay", "the last players leave together");
+        server.Stay(List({"Ida"}), 3);
+        Check(server.Told() == "+Ida", "a join with nobody else there");
+    }
+    {
+        Players many;
+        for (int i = 0; i < 12; ++i) {
+            const std::string name = "P" + std::to_string(i);
+            many.push_back({Key(0, name), name});
+        }
+        Sort(many);
+        Server server;
+        server.Stay(many, 10);
         server.Stay({}, 12);
         Check(server.Told().empty(), "another server without other players");
         server.Stay(List({"Ida"}), 3);
         server.Stay(List({"Ida", "Jon"}), 10);
-        Check(server.Told() == "+Jon" || server.Told().empty(), "the empty server is learned");
+        Check(server.Told() == "+Jon", "the empty server is learned");
     }
     {
         Server server;
@@ -89,7 +106,7 @@ int main() {
         Check(server.Told() == "+Alice", "and comes back");
         server.Stay({}, 4);
         server.Stay(List({"Bob"}), 4);
-        Check(server.Told() == "+Bob-Alice" || server.Told() == "-Alice+Bob", "someone else within 8 seconds");
+        Check(server.Told() == "+Bob-Alice", "someone else within 8 seconds");
     }
     {
         Players before = {{7, "Alice"}, {8, "Ben"}}, after = {{7, "Dora"}, {8, "Eli"}};

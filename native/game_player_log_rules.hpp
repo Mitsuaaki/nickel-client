@@ -82,8 +82,9 @@ inline bool AllGone(const Players& known, const Players& now) {
 
 // Compares the list, without the local player, with the players told so far. `entries` counts the local player too, so
 // 0 means that the server has not sent a list. Nothing is told while a list is new, nor when the player is moved to
-// another server: the list then empties and fills again, or several players are replaced between two comparisons. With a
-// single other player this cannot be told from someone leaving and someone joining, so those changes are told.
+// another server: the list then empties and fills again, or several players are replaced between two comparisons, or more
+// than kChatLines of them are gone at once. With fewer players, or a single other one, this cannot be told from people
+// leaving and joining, so those changes are told.
 // A change counts once two comparisons in a row show it: an entry that is added and removed at once is not a player.
 inline Changes Compare(Watch& watch, Players now, size_t entries, uint64_t ms) {
     Changes changes;
@@ -111,7 +112,7 @@ inline Changes Compare(Watch& watch, Players now, size_t entries, uint64_t ms) {
         if (ms - watch.emptied < kRefillMs) {
             return changes;
         }
-        if (several) { // everyone at once: another server, where nobody else is
+        if (watch.known.size() > kChatLines) { // so many at once: another server, where nobody else is
             watch = Watch{};
             return changes;
         }
