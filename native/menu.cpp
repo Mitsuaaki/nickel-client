@@ -167,7 +167,7 @@ float menuW=1012,menuH=578,menuWantW=1012,menuWantH=578,menuScale=1,menuX=-1,men
 bool mapOpen=false,worldCameraWanted=false;bool waypointsOpen=false;bool packsOpen=false,packsReload=false;bool seedOpen=false,seedOwnsMenu=false;nickel::seed::Result seedShown;HWND gameWindowForKeys=nullptr;const char* particleOptions[15]={"All Particles","Critical Hit","Sharpness","Totem","Potion Effects","Smoke","Flames","Explosions","Water Splashes","Bubbles","Portals","Hearts","Enchanting Table","Block Breaking","Redstone"};   // full-screen MiniMap view (World Map Key)
 #include "script_engine_api.hpp"   // the Luau engine, as the menu and the hooks see it (defined in script_engine.hpp)
 ScriptHost& MenuScriptHostInstance();   // what the engine may use of the menu (menu_script_host.hpp)
-Setting* listeningSetting=nullptr;Module* listeningModule=nullptr;const std::vector<std::string>& RegistryNames(bool blocks);   // key setting waiting for input (stored as "Name|code")
+Setting* listeningSetting=nullptr;const Setting* refusedSetting=nullptr;Module* listeningModule=nullptr;const std::vector<std::string>& RegistryNames(bool blocks);   // key setting waiting for input (stored as "Name|code")
 // Manrope hhea ascent/descent = 2132/-600, unitsPerEm = 2000.
 // stb_truetype sizes against ascent-descent; the UI layout sizes against em.
 constexpr float FontEmFactor=1250.f/1000.f;   // Satoshi: (ascent 1010 + descent 240) / 1000
@@ -320,6 +320,8 @@ std::string Fit(ImFont* font,float size,const std::string& source,float width){c
  const float dots=f->CalcTextSizeA(px,FLT_MAX,0,"...").x;std::vector<size_t> cuts;for(size_t i=0;i<=text.size();++i)if(i==text.size()||((unsigned char)text[i]&0xC0)!=0x80)cuts.push_back(i);
  size_t lo=0,hi=cuts.size()-1;while(lo<hi){const size_t mid=(lo+hi+1)/2;if(f->CalcTextSizeA(px,FLT_MAX,0,text.data(),text.data()+cuts[mid]).x+dots<=width)lo=mid;else hi=mid-1;}
  std::string cut=text.substr(0,cuts[lo]);while(!cut.empty()&&cut.back()==' ')cut.pop_back();return cut+"...";}
+// Name of an option as shown: two styles of ESP are saved as "3 D" and "2 D".
+std::string OptionName(const std::string& option){return option=="3 D"?"3D":option=="2 D"?"2D":option;}
 bool Hit(const char* id,ImVec2 p,ImVec2 size){ImGui::SetCursorScreenPos(p);return ImGui::InvisibleButton(id,size);}
 bool Hover(ImVec2 p,ImVec2 size){return ImGui::IsMouseHoveringRect(p,ImVec2(p.x+size.x,p.y+size.y));}
 bool OwnProbe(){wchar_t image[MAX_PATH]{};GetModuleFileNameW(nullptr,image,MAX_PATH);auto file=wcsrchr(image,L'\\');return !_wcsicmp(file?file+1:image,L"Nickel.OverlayProbe.exe");}
@@ -532,7 +534,7 @@ void HandleKey(unsigned vk,long long lparam,unsigned long long generation){
  if(opened&&mapOpen){for(auto& item:modules)if(item.id=="minimap"&&SettingKey(item,"world_map_key")==(int)vk&&gameWindowForKeys)ToggleMenu(gameWindowForKeys);return;}   // the same key closes the map
  if(opened){
   if(hudEditing){if(vk==VK_ESCAPE)hudEditing=false;return;}   // "Press Escape To Exit"
-  if(listeningSetting){auto* setting=listeningSetting;listeningSetting=nullptr;if(vk==VK_ESCAPE)return;if(vk!=VK_BACK&&vk!=VK_DELETE&&binds::reserved(int(vk)))return;if(vk==VK_BACK||vk==VK_DELETE)setting->text.clear();else{wchar_t name[64]{};if(!GetKeyNameTextW((LONG)lparam,name,64))swprintf(name,64,L"Key %u",vk);setting->text=Utf8(name)+"|"+std::to_string(vk);}if(listeningModule)Save(*listeningModule,setting);return;}
+  if(listeningSetting){auto* setting=listeningSetting;listeningSetting=nullptr;if(vk==VK_ESCAPE)return;if(vk!=VK_BACK&&vk!=VK_DELETE&&binds::reserved(int(vk))){refusedSetting=setting;return;}if(vk==VK_BACK||vk==VK_DELETE)setting->text.clear();else{wchar_t name[64]{};if(!GetKeyNameTextW((LONG)lparam,name,64))swprintf(name,64,L"Key %u",vk);setting->text=Utf8(name)+"|"+std::to_string(vk);}if(listeningModule)Save(*listeningModule,setting);return;}
   if((listening>=0||listening<=-100)&&vk!=VK_ESCAPE&&vk!=VK_BACK&&vk!=VK_DELETE&&binds::reserved(int(vk))){
    if(listening<=-200)SayAndNotify(lang::Tr("Shortcut already used"));else if(listening>-102&&listening<=-100)binds::refusedMenuKey=-100-listening;
    listening=-1;return;}
@@ -903,7 +905,7 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
    for(int i=0;i<(int)setting.options.size();++i){const float top=27+28.f*i;bool active=setting.text==setting.options[i];bool hover=Hover(R(25,top),ImVec2(248*s,28*s));
     if(hover&&!active)d->AddRectFilled(R(28,top),R(270,top+28),Rgba(255,255,255,.04f*opacity),0);
     if(active){ImVec2 points[]={R(37,top+14),R(41.5f,top+18.5f),R(49,top+10)};d->AddPolyline(points,3,Rgba(255,255,255,opacity),0,1.8f*s);}
-    Label(d,regular,14*s,R(57,top+6),Fit(regular,14,setting.options[i],207).c_str(),active?Rgba(255,255,255,opacity):Rgba(224,224,230,opacity));
+    Label(d,regular,14*s,R(57,top+6),Fit(regular,14,OptionName(setting.options[i]),207).c_str(),active?Rgba(255,255,255,opacity):Rgba(224,224,230,opacity));
     if(Hit(("##option"+std::to_string(i)).c_str(),R(25,top),ImVec2(248*s,28*s))&&!active){setting.text=setting.options[i];Save(m,&setting);}}
    y+=24+height+15;
   }else if(setting.kind=="number"){
@@ -992,7 +994,7 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
     std::string summary=entries.empty()?"Nothing selected":count;if(fixed&&!setting.options.empty()){if(entries.empty())summary="None";else if(entries.size()>=setting.options.size())summary="All";
      else{summary=entries[0];if(entries.size()>1)summary+=", "+entries[1];if(entries.size()>2)summary+=", +"+std::to_string(entries.size()-2);}}
     rowLabel(pill(Fit(bold,12,summary,98).c_str(),Rgba(255,255,255,.05f*opacity),Rgba(120,120,132,opacity),48));
-    float cx=25,cy=26;int removed=-1;bool cleared=false;std::vector<std::string> preset;auto bare=[](const std::string& name){const size_t colon=name.rfind(':');return colon==std::string::npos?name:name.substr(colon+1);};
+    float cx=25,cy=26;int removed=-1;bool cleared=false;std::vector<std::string> preset;auto bare=[named=items||blocks](const std::string& name){const size_t colon=named?name.rfind(':'):std::string::npos;return colon==std::string::npos?name:name.substr(colon+1);};   // "minecraft:stone" -> "stone"; text typed by the player stays whole
     if((items||blocks)&&!fixed){
      // Icon grid: floor((width+6)/46) columns of square cells, 6 apart, "×" 9 units from the corner.
      const int cols=std::max(1,(int)((248.f+6)/46));const float cell=(248.f-(cols-1)*6)/cols;
@@ -1062,7 +1064,10 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
     // Key setting: "Press a key..." while listening, otherwise the key name.
     const bool waiting=listeningSetting==&setting;const std::string label=waiting?"Press a key...":tweaker?inventoryui::label(inventoryui::code(setting)):setting.text.empty()?"None":setting.text.substr(0,setting.text.find('|'));const float w=pill(label.c_str(),Rgba(255,255,255,(waiting?.16f:.08f)*opacity),muted,48);
     rowLabel(w);
-    if(Hit("##key",R(273-w,-1),ImVec2(w*s,20*s))){listeningSetting=waiting?nullptr:&setting;listeningModule=&m;}y+=33;
+    if(Hit("##key",R(273-w,-1),ImVec2(w*s,20*s))){listeningSetting=waiting?nullptr:&setting;listeningModule=&m;}
+    // the message at the top of the panel can be out of sight
+    if(refusedSetting==&setting)if(const char* refused=binds::refusal())Label(d,regular,11*s,R(24,19),Fit(regular,11,refused,249).c_str(),Rgba(236,120,110,opacity));
+    y+=33;
    }else{
     rowLabel(pill("Not recovered",Rgba(255,255,255,.05f*opacity),Rgba(120,120,132,opacity),48));y+=33;
    }
@@ -1215,7 +1220,7 @@ std::string ExtraInfo(const Module& item){
  if(item.id=="regen"){auto& s=game::Regen();std::lock_guard<std::mutex> lock(s.guard);return game::RegenLabel(s.snap);}
  if(item.id=="auto_fish")return std::to_string(game::AutoFish().catches.load());
  if(item.id=="auto_jump_reset")return whole("chance","%");   // it has no mode
- if(item.id=="esp")return text("style");if(item.id=="anti_crystal")return real("offset",2);if(item.id=="auto_clicker")return range("clicks_per_second",1);if(item.id=="trigger_bot")return range("attacks_per_second",1);
+ if(item.id=="esp")return OptionName(text("style"));if(item.id=="anti_crystal")return real("offset",2);if(item.id=="auto_clicker")return range("clicks_per_second",1);if(item.id=="trigger_bot")return range("attacks_per_second",1);
  if(item.id=="backtrack"||item.id=="right_clicker"||item.id=="knockback_desync")return whole("delay","ms");if(item.id=="hitbox")return real("width",2)+"x"+real("height",2);if(item.id=="reach")return range("reach",2);
  if(item.id=="bunny_hop")return Flag(item,"modify_velocity",false)?real("speed",2):std::string();if(item.id=="glide")return real("fall_speed",3);if(item.id=="jetpack"||item.id=="speed"||item.id=="spider")return real("speed",2);if(item.id=="step")return real("height",2);
  if(item.id=="velocity"){auto mode=Find(item,"mode");if(mode&&!mode->options.empty()&&mode->text!=mode->options[0])return mode->text;return real("horizontal_multiplier",0,"%")+" "+real("vertical_multiplier",0,"%");}
@@ -3197,7 +3202,7 @@ const bool modulesTab=tab<6;const float panelTop=64.f;const std::string crumb=st
    d->PushClipRect(ImVec2(p.x+56*s,p.y),ImVec2(p.x+right*s,p.y+size.y),true);const bool described=interfaceOptions[1].value;   // "Module descriptions" option
    Label(d,semibold,14.5f*s,ImVec2(p.x+56*s,p.y+(described?10:19)*s),m.name.c_str(),Rgba(255,255,255,opacity));if(described)Label(d,regular,12*s,ImVec2(p.x+56*s,p.y+30*s),Fit(regular,12,m.description,right-56-8).c_str(),Rgba(148,148,160,opacity));d->PopClipRect();
    if(bound!=keybinds.end()){const float w=std::max(22.f,TextWidth(semibold,11,bound->second.c_str())+12);d->AddRectFilled(ImVec2(p.x+(colW-58-w)*s,p.y+17*s),ImVec2(p.x+(colW-58)*s,p.y+39*s),Rgba(35,35,44,opacity),0);Label(d,semibold,11*s,ImVec2(p.x+(colW-58-w+(w-TextWidth(semibold,11,bound->second.c_str()))/2)*s,p.y+22*s),bound->second.c_str(),Rgba(170,170,180,opacity));}
-   if(Hit(id.c_str(),p,ImVec2((colW-55)*s,(rowH-4)*s))){selected=selected==index?-1:index;listening=-1;}
+   if(Hit(id.c_str(),p,ImVec2((colW-50)*s,(rowH-4)*s))){selected=selected==index?-1:index;listening=-1;}   // up to the area of the switch below
    auto toggleId="toggle"+m.id;ImVec2 t(p.x+(colW-46)*s,p.y+19*s);Toggle(d,t,s,Animate(toggleId,m.enabled?1:0,io.DeltaTime),opacity);if(Hit(toggleId.c_str(),ImVec2(t.x-4*s,t.y-8*s),ImVec2(42*s,34*s))){if(m.id=="click_gui"){selected=index;listening=index;}else{m.enabled=!m.enabled;Save(m);}}
 
   }

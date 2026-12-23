@@ -251,6 +251,10 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   because the request it reads was only written while the module was on.
 - The default places of FPS, CPS, Ping and Speedometer are a little higher: on a 16:9 window Speedometer was drawn over
   Coordinates. An element that was moved keeps its place.
+- Menu: a click between a module card and its switch opens the card (a strip of 5 units did nothing). A refused key is
+  told right under its setting too, because the message at the top of the panel can be out of sight. The styles of ESP
+  read "3D" and "2D" (saved as before). Entries typed by the player in a list, such as saved waypoints, are shown whole:
+  they were cut at their last colon.
 <!--end-->
 ## Local integration checks (3.0.0)
 
