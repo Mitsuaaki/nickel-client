@@ -234,12 +234,14 @@ inline uint64_t NbtNode(uint64_t compound,const char* key){
  uint64_t head{},stack[64]{};int depth=0;if(!Read(compound+8,&head)||!head||!Read(head+8,&stack[0])||!stack[0])return 0;depth=1;
  for(int visited=0;depth>0&&visited<256;++visited){const uint64_t node=stack[--depth];uint8_t nil{};if(!node||node==head||!Read(node+0x19,&nil)||nil)continue;uint64_t size{},room{},data=node+0x20,left{},right{};if(!Read(node+0x30,&size)||!Read(node+0x38,&room))return 0;if(room>15&&!Read(node+0x20,&data))return 0;
   bool same=size==strlen(key);for(uint64_t i=0;same&&i<size;++i){char byte{};if(!Read(data+i,&byte)||byte!=key[i])same=false;}if(same)return node;if(Read(node,&left)&&Read(node+0x10,&right)&&depth<62){stack[depth++]=left;stack[depth++]=right;}}return 0;}
-// Level of an enchantment on an ItemStack ("ench": list of compounds {id: short, lvl: short}), -1 if absent
-inline int EnchantLevel(const Context& c,uint64_t stack,int16_t id){
+// Enchantments of an ItemStack ("ench": list of compounds {id: short, lvl: short}): each(id,level), until it returns false
+template<class Each>inline void EachEnchant(const Context& c,uint64_t stack,Each each){
  // 1.26.70: same layout. ListTag (vtable 0xf0af120) kept its 11 virtual functions unchanged: equals reads the id through vtable +0x28, the element type at +0x20 and the Tag* vector at +8 / +0x10 (node +0x48 / +0x50)
- uint64_t tag{};if(!Read(stack+0x10,&tag)||!tag)return -1;const uint64_t list=NbtNode(tag,"ench");uint8_t type{};uint64_t b{},e{};if(!list||!Read(list+0x68,&type)||type!=9||!Read(list+0x48,&b)||!Read(list+0x50,&e)||e<b||(e-b)>8*256)return -1;
+ uint64_t tag{};if(!Read(stack+0x10,&tag)||!tag)return;const uint64_t list=NbtNode(tag,"ench");uint8_t type{};uint64_t b{},e{};if(!list||!Read(list+0x68,&type)||type!=9||!Read(list+0x48,&b)||!Read(list+0x50,&e)||e<b||(e-b)>8*256)return;
  for(uint64_t at=b;at<e;at+=8){uint64_t entry{};if(!Read(at,&entry)||!entry)continue;const uint64_t getId=Virtual0(c,entry,0x28);if(!getId)continue;uint64_t kind{};if(!CallGetter(getId,entry,&kind)||(uint8_t)kind!=10)continue;
-  const uint64_t idNode=NbtNode(entry,"id"),lvlNode=NbtNode(entry,"lvl");uint8_t t1{},t2{};int16_t v1{},v2{};if(!idNode||!lvlNode||!Read(idNode+0x68,&t1)||t1!=2||!Read(lvlNode+0x68,&t2)||t2!=2||!Read(idNode+0x48,&v1)||v1!=id||!Read(lvlNode+0x48,&v2))continue;return v2;}return -1;}
+  const uint64_t idNode=NbtNode(entry,"id"),lvlNode=NbtNode(entry,"lvl");uint8_t t1{},t2{};int16_t v1{},v2{};if(!idNode||!lvlNode||!Read(idNode+0x68,&t1)||t1!=2||!Read(lvlNode+0x68,&t2)||t2!=2||!Read(idNode+0x48,&v1)||!Read(lvlNode+0x48,&v2))continue;if(!each(v1,v2))return;}}
+// Level of one enchantment, -1 if absent
+inline int EnchantLevel(const Context& c,uint64_t stack,int16_t id){int level=-1;EachEnchant(c,stack,[&](int16_t at,int16_t value){if(at!=id)return true;level=value;return false;});return level;}
 inline uint64_t StackItem(uint64_t stack){uint64_t holder{},item{};return stack&&Read(stack+8,&holder)&&holder&&Read(holder,&item)?item:0;}
 inline uint64_t StackAt(uint64_t function,uint64_t container,int slot){__try{return reinterpret_cast<uint64_t(*)(uint64_t,int)>(function)(container,slot);}__except(EXCEPTION_EXECUTE_HANDLER){return 0;}}
 // Expected damage of a hit from "attacker" on "target"

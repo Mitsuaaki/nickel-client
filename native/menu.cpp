@@ -1902,7 +1902,7 @@ void DrawHud(ImTextureID logo){
  static Module* nametagsModule=ModuleById("nametags");
  {game::NametagRequest request{};
   if(nametagsModule&&nametagsModule->enabled){
-   request.enabled=true;request.useDisplayName=Flag(*nametagsModule,"use_displayname",false);request.background=Flag(*nametagsModule,"show_background",true);request.distance=Flag(*nametagsModule,"distance",false);request.health=Flag(*nametagsModule,"health",true);request.equipment=Flag(*nametagsModule,"equipment",true);request.durability=Flag(*nametagsModule,"durability",true)&&request.equipment;request.hideVanilla=Flag(*nametagsModule,"hide_vanilla",true);request.mobs=Flag(*nametagsModule,"mobs",false);request.scale=num(*nametagsModule,"scale",1);request.width=io.DisplaySize.x;request.height=io.DisplaySize.y;
+   request.enabled=true;request.useDisplayName=Flag(*nametagsModule,"use_displayname",false);request.background=Flag(*nametagsModule,"show_background",true);request.distance=Flag(*nametagsModule,"distance",false);request.health=Flag(*nametagsModule,"health",true);request.equipment=Flag(*nametagsModule,"equipment",true);request.durability=Flag(*nametagsModule,"durability",true)&&request.equipment;request.hideVanilla=Flag(*nametagsModule,"hide_vanilla",true);request.mobs=Flag(*nametagsModule,"mobs",false);request.enchantments=Flag(*nametagsModule,"enchantments",false)&&request.equipment;request.platform=Flag(*nametagsModule,"platform",false);request.effects=Flag(*nametagsModule,"effects",false);request.scale=num(*nametagsModule,"scale",1);request.width=io.DisplaySize.x;request.height=io.DisplaySize.y;
    worldCameraWanted=true;game::InstallScreenHook(WriteLog);game::InstallEvents(WriteLog);if(request.hideVanilla)game::InstallActorHooks(WriteLog);
    static long seen=0;if(!seen&&game::Nametags().seen){seen=1;if(WriteLog)WriteLog("Nametags: first hud_screen frame handled");}
   }
@@ -1929,7 +1929,13 @@ void DrawHud(ImTextureID logo){
      const float bh=std::max(3.f,3.f*row.k*icon.ratioX/icon.ratioY),bl=std::round(icon.x+3.f*row.k),bt=std::round(icon.y+21.f*row.k*icon.ratioX/icon.ratioY),bw=18.f*row.k,inset=std::max(1.f,.2f*bh);
      const float ratio=std::clamp((float)icon.remaining/icon.maximum,0.f,1.f),fg=std::round((bw-2.f*inset)*ratio);
      d->AddRectFilled(ImVec2(bl,bt),ImVec2(bl+bw,bt+bh),IM_COL32(0,0,0,255));
-     d->AddRectFilled(ImVec2(bl+inset,bt+inset),ImVec2(bl+inset+fg,bt+bh-inset),(ImU32)nickel::visual::nametag_durability_color(ratio));}}
+     d->AddRectFilled(ImVec2(bl+inset,bt+inset),ImVec2(bl+inset+fg,bt+bh-inset),(ImU32)nickel::visual::nametag_durability_color(ratio));}
+    if(request.enchantments||request.effects){   // small text above the tag: a column of codes over each icon, then the effects over the highest column
+     const float small=nickel::visual::nametag_small(row.k),shade=std::max(1.f,std::round(small/18));float roof=row.icons.empty()?lay.top:FLT_MAX;
+     auto line=[&](const char* text,float centre,float bottom,int n,float room){const float fit=nickel::visual::nametag_fit(small,hudWidth(semibold,small,text),room);const ImVec2 at(centre-hudWidth(semibold,fit,text)*.5f,nickel::visual::nametag_above(bottom,small,n)+(small-fit)*.5f);
+      hudText(semibold,fit,ImVec2(at.x+shade,at.y+shade),text,IM_COL32(0,0,0,160));hudText(semibold,fit,at,text,IM_COL32(244,246,250,255));};
+     for(const auto& icon:row.icons){const float bottom=icon.y-row.k;for(int i=0;i<icon.codes.count;++i)line(icon.codes.text[i],icon.x+icon.side*.5f,bottom,i+1,icon.side);roof=std::min(roof,bottom-small*icon.codes.count);}
+     for(int i=0;i<row.effects.lines;++i)line(row.effects.text[i],row.anchorX,roof-2*row.k,row.effects.lines-i,0);}}
    for(auto it=hurtValues.begin();it!=hurtValues.end();)if(!seen.count(it->first))it=hurtValues.erase(it);else ++it;
    if(hurtValues.size()>512)hurtValues.clear();}
  }

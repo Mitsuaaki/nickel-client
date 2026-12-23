@@ -220,6 +220,18 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   that keeps moving costs blocks. A sequence with the trap has 1.5 s instead of 0.75 s. To check in game: a still
   target on flat ground, against a wall and right beside you, a hotbar without blocks, a target that walks away, the
   slot after each case, the server accepting the lava behind the blocks, and Auto Lava with the switch off.
+- Nametags has three new switches, off by default. **Enchantments** writes short codes in a column over each equipment
+  icon (Pr4, Un3, Me, Sh5): four per item at most, in a fixed order of importance, the first one nearest to the icon.
+  An enchantment made for one level has no number, a level above 99 reads 99+, and a code wider than its icon gets a
+  smaller font. The codes of an item are read again when the item changes and every 500 ms. **Platform** writes
+  "Steve (Windows)" from the game's own player list, read once a second. The number is what the server announces (an
+  int32 at +0xb8 of a list node, followed in 1.26.71.1 and 1.26.70.3 from the packet to the list); 0 or an unknown
+  one shows nothing. **Effects** writes the names of the visible effects above the tag, three on a line, for mobs too:
+  actor metadata 131, eight effects at most, without level or duration, and only if the server sends it. Before
+  1.26.70, Platform and Effects show nothing. To check in game: a bot in enchanted armour with a sword (codes, order,
+  nothing over the durability bar, the name or the next icon), near, far and at Scale 0.5 and 2; an item changed in
+  the hand; platforms the test server announces, 0 and -1 included; effects given, ended and more than three at once;
+  a mob with Mobs on; no hitch with many players; the tags unchanged with the three switches off.
 <!--end-->
 ## Local integration checks (3.0.0)
 

@@ -30,6 +30,14 @@ inline bool ReadVisualIdentity(uintptr_t registry,uint32_t entity,uintptr_t acto
  if(Element(registry,entity,"SynchedActorDataComponent",0x48,&element)&&Read(element,&begin)&&Read(element+8,&end)&&end>=begin&&(end-begin)%8==0&&(end-begin)>=0x28&&(end-begin)<=0x8000){uint64_t item{};if(Read(begin+0x20,&item)&&item)RawText(item+0x10,out->display,sizeof(out->display));}
  return true;
 }
+// Effects a server shows on an actor, packed as nickel::visual::nametag_effects reads them; 0: none, or a build before 1.26.70.
+// Metadata item 131: type 7 (64-bit number) at +8, id at +0xa, value at +0x10. In 1.26.71.1 (the same functions in 1.26.70.3)
+// 0x379e650 defines it for every mob, 0x37a3a00 reads it to draw the effect particles and 0xcc4a00 unpacks it.
+inline uint64_t ReadVisibleEffects(uintptr_t registry,uint32_t entity){
+ constexpr uint32_t index=131;uintptr_t element{};uint64_t begin{},end{},item{},value{};uint8_t type{};uint16_t id{};
+ if(!V70(0,1)||!Element(registry,entity,"SynchedActorDataComponent",0x48,&element)||!Read(element,&begin)||!Read(element+8,&end)||end<begin||(end-begin)%8||(end-begin)<=index*8||(end-begin)>0x8000)return 0;
+ return Read(begin+index*8,&item)&&item&&Read(item+8,&type)&&type==7&&Read(item+0xa,&id)&&id==index&&Read(item+0x10,&value)?value:0;
+}
 struct VisualRosterFrame{nickel::visual::VisualRoster roster;uint64_t tick=0;uintptr_t actor=0;uint32_t worldSerial=0;int dimension=-1;};
 struct VisualRelationsShared{std::mutex guard;bool enabled=false;uint64_t generation=0;std::shared_ptr<const VisualRosterFrame> frame;volatile long fault=0;void(*log)(const char*)=nullptr;};
 inline VisualRelationsShared& VisualRelations(){static VisualRelationsShared* shared=new VisualRelationsShared;return *shared;}

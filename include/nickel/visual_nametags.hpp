@@ -3,8 +3,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <cstring>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 namespace nickel::visual {
 inline bool nametag_target(bool player,bool living,bool mobs){return player||(mobs&&living);}
 inline float nametag_scale(float distance,float settingScale){
@@ -44,6 +47,59 @@ inline NametagLayout nametag_layout(float anchorX,float anchorY,float k,float na
 inline uint32_t nametag_durability_color(float ratio){
  if(!std::isfinite(ratio))ratio=0;ratio=std::clamp(ratio,0.f,1.f);
  return 0xff000000u|(uint32_t)(std::min(1.f,2.f*ratio)*255.f)<<8|(uint32_t)(std::min(1.f,2.f*(1.f-ratio))*255.f);
+}
+// ---- Small text above a tag: the enchantment codes over each equipment icon, then the effects. Font size (the name has 18).
+inline float nametag_small(float k){return std::max(1.f,std::round(14*k));}
+// Font size that keeps a text of this width in its room.
+inline float nametag_fit(float size,float width,float room){return width>room&&room>0?std::max(1.f,std::floor(size*room/width)):size;}
+// Top of the n-th line of text (1 = the lowest) stacked on `bottom`.
+inline float nametag_above(float bottom,float size,int line){return std::round(bottom-size*line);}
+struct NametagEnchant{int id,level;};
+struct NametagCodes{int count=0;char text[4][6]{};};
+// Codes of an item: two letters and the level, for its four most important enchantments, in the order of this table. The ids
+// are those the game registers. `single`: made for one level, which is then not written. An unknown id is left out.
+inline NametagCodes nametag_codes(const NametagEnchant* list,int count){
+ struct Entry{int id;char code[3];bool single;};
+ static constexpr Entry order[]={
+  {0,"Pr",false},{1,"FP",false},{3,"BP",false},{4,"PP",false},{9,"Sh",false},{10,"Sm",false},{11,"BA",false},{39,"De",false},{40,"Br",false},{19,"Po",false},{29,"Im",false},
+  {41,"Lu",false},{38,"WB",false},{13,"FA",false},{12,"Kb",false},{5,"Th",false},{20,"Pu",false},{21,"Fl",true},{22,"In",true},{35,"QC",false},{33,"Mu",true},{34,"Pi",false},
+  {30,"Ri",false},{31,"Ly",false},{32,"Ch",true},{15,"Ef",false},{16,"ST",true},{18,"Fo",false},{17,"Un",false},{26,"Me",true},{2,"FF",false},{7,"DS",false},{36,"SS",false},
+  {37,"Sw",false},{6,"Re",false},{8,"AA",true},{14,"Lo",false},{25,"FW",false},{23,"LS",false},{24,"Lr",false},{28,"CV",true},{27,"CB",true}};
+ NametagCodes out{};
+ for(const Entry& entry:order){int level=0;for(int i=0;i<count;++i)if(list[i].id==entry.id)level=std::max(level,list[i].level);
+  if(level<1)continue;char* text=out.text[out.count];constexpr size_t room=sizeof(out.text[0]);
+  if(entry.single&&level==1)std::snprintf(text,room,"%s",entry.code);else if(level>99)std::snprintf(text,room,"%s99+",entry.code);else std::snprintf(text,room,"%s%d",entry.code,level);
+  if(++out.count==4)break;}
+ return out;
+}
+// Name of the platform number in the game's player list. nullptr: not a known platform, nothing is shown.
+inline const char* nametag_platform(int value){
+ static constexpr const char* names[16]={nullptr,"Android","iOS","macOS","Fire OS","Gear VR","HoloLens","Windows","Windows","Dedicated","tvOS","PlayStation","Switch","Xbox","Windows Phone","Linux"};
+ return value>0&&value<16?names[value]:nullptr;
+}
+inline std::string nametag_with_platform(std::string name,int value){if(const char* platform=nametag_platform(value)){name+=" (";name+=platform;name+=')';}return name;}
+// Platform of every entry of the game's player list, by unique id. Linked list: head node at container+8, entries at +0x10;
+// in a node the next one is at +0, the unique id at +0x20 and the platform at `offset`. False when the list cannot be read, does
+// not end where it started or changed meanwhile; `out` is then incomplete.
+template<class Read> bool read_player_platforms(uintptr_t container,uint32_t offset,Read read,std::unordered_map<uint64_t,int32_t>* out){
+ uint64_t head=0,count=0,node=0;out->clear();
+ if(!container||!read(container+8,&head)||!head||!read(container+0x10,&count)||count>4096||!read(head,&node))return false;
+ for(uint64_t i=0;i<count;++i){uint64_t id=0,next=0;int32_t platform=0;
+  if(!node||node==head||!read(node+0x20,&id)||!read(node+offset,&platform)||!read(node,&next))return false;
+  (*out)[id]=platform;node=next;}
+ uint64_t sameHead=0,sameCount=0;return node==head&&read(container+8,&sameHead)&&sameHead==head&&read(container+0x10,&sameCount)&&sameCount==count;
+}
+struct NametagEffects{int lines=0;char text[3][48]{};};
+// Names of the effects a server shows on an actor, three on a line. The value holds up to 8 of them, 7 bits each from the
+// lowest: 1 bit for "ambient" (beacon, conduit), 6 for the effect id. It has neither levels nor durations.
+inline NametagEffects nametag_effects(uint64_t value){
+ static constexpr const char* names[39]={"","Speed","Slowness","Haste","Fatigue","Strength","Healing","Harming","Jump Boost","Nausea","Regen","Resistance","Fire Res","Breathing","Invisible","Blindness",
+  "Night Vision","Hunger","Weakness","Poison","Wither","Health Boost","Absorption","Saturation","Levitation","Fatal Poison","Conduit","Slow Fall","Bad Omen","Hero","Darkness","Trial Omen","Wind Charged",
+  "Weaving","Oozing","Infested","Raid Omen","Nautilus","Freezing"};
+ NametagEffects out{};uint64_t seen=0;int shown=0;
+ for(int i=0;i<8;++i,value>>=7){const int id=(int)(value>>1&63);if(id<1||id>38||(seen>>id&1))continue;seen|=1ull<<id;
+  char* line=out.text[shown/3];const size_t used=std::strlen(line);std::snprintf(line+used,sizeof(out.text[0])-used,"%s%s",used?", ":"",names[id]);out.lines=shown++/3+1;}
+ return out;
 }
 inline bool nametag_frame_usable(bool enabled,bool fault,uint64_t now,uint64_t tick,uintptr_t actor,uintptr_t currentActor,uint32_t serial,uint32_t currentSerial,int dimension,int currentDimension){
  return enabled&&!fault&&world_frame_fresh(now,tick,actor,currentActor,serial,currentSerial,dimension,currentDimension);
