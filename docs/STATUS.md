@@ -182,6 +182,16 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   and the switch. Replies, usage lines, bind fields and the Path Finder HUD show the current sign. The empty
   Schematics page (`schematic_ui.hpp`) still says `.schem create`. To check in game: another prefix with help, goto,
   schem and a script command, a "." line that then reaches the chat, the switch off, an older bind, Reset all.
+- Player Log (Utility, off by default) tells in the chat who joins or leaves the server, also outside the render
+  distance. It reads the game's player list once a second on the client level tick, up to 4096 entries (Player List
+  stops at 50 names), without the local player and the colour codes. A change is told when two readings in a row show
+  it. A list is only learned during its first 5 seconds (world joined, module switched on), and again when it empties
+  and fills within 8 seconds, as on a transfer between servers: the last other player who leaves is told after those 8
+  seconds. More than 8 changes at once give one line with the numbers. Save to File adds every change to
+  `%APPDATA%\Nickel\player-log.txt` (date, time, + or -, name, server address or "local world"); at 5 MB the file keeps
+  its newest half. The rules are in `game_player_log_rules.hpp`, without game access. To check in game: a second player
+  who joins and leaves with the module on, far away and alone with you, a join on a server with players already there,
+  a change of world, the file, both modules (Visual Range, Player Log) on together.
 <!--end-->
 ## Local integration checks (3.0.0)
 

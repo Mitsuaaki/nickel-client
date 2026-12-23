@@ -12318,6 +12318,46 @@ window.NICKEL_CATALOG = {
    ]
   },
   {
+   "id": "player_log",
+   "name": "Player Log",
+   "description": "Tells you when anyone joins or leaves the server, even far away",
+   "category": "Utility",
+   "settings": [
+    {
+     "id": "leave_messages",
+     "name": "Leave Messages",
+     "description": "Also tell you when players leave the server",
+     "kind": "bool",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 1,
+     "number": 1,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    },
+    {
+     "id": "save_to_file",
+     "name": "Save to File",
+     "description": "Add every join and leave to %APPDATA%\\Nickel\\player-log.txt",
+     "kind": "bool",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 1,
+     "number": 0,
+     "text": "",
+     "options": [],
+     "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    }
+   ]
+  },
+  {
    "id": "skin_stealer",
    "name": "Skin Stealer",
    "description": "Downloads the targeted player's skin",

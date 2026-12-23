@@ -49,6 +49,8 @@ inline constexpr Hint hints[] = {
     {"pack_switcher", "Changes global packs. World and server packs keep their own selection."},
     {"insta_break", "A local break can be reversed if the world rejects it."},
     {"world_seed", "A seed may be unavailable. Copying it replaces the contents of the clipboard."},
+    {"visual_range", "Covers players who come into view. Player Log covers the whole server."},
+    {"player_log", "Covers the player list of the whole server. Visual Range covers players who come into view."},
     {"no_packet", "Blocking communication can interrupt your session. Turn this off to resume."},
     {"packet_logger", "Select one direction or leave both switches off to see both directions."},
     {"nickel_users", "Only consenting sessions on this PC and the same server are visible."},

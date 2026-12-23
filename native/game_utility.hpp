@@ -13,6 +13,7 @@
 #include "game_seed.hpp"
 #include "game_timer.hpp"
 #include "game_visual_range.hpp"
+#include "game_player_log.hpp"
 #include "game_actions.hpp"
 #include "game_air_place.hpp"
 #include "game_auto_block.hpp"
@@ -78,5 +79,5 @@ inline void UtilityTick(){{Context c{};if(Local(&c)){uint64_t level{};if(Read(c.
   static volatile long stopped=0;
   GuardVoid("Command binding",&stopped,cb);
  }
- if(auto st=scriptTick)st();AirPlaceTick();AutoBlockTick();BedBreakerTick();BaseFinderTick();PlayerTick();Move3Tick();MoveATick();MoveBTick();MoveCTick();AutoMlgTick();PvpBotLevelTick();PfTick();PearlChaserTick();SchematicTick();ScaffoldTick();NukerTick();MineAuraTick();WindChargeTick();PearlCatchTick();TimerTick();VisualRangeTick();SpammerTick();AutoDisconnectTick();SkinStealerTick();WorldSeedTick();OreTick();if(auto pt=playerTickC)pt();Move2Tick();}   // No Fall last: it caps the velocity the other modules set
+ if(auto st=scriptTick)st();AirPlaceTick();AutoBlockTick();BedBreakerTick();BaseFinderTick();PlayerTick();Move3Tick();MoveATick();MoveBTick();MoveCTick();AutoMlgTick();PvpBotLevelTick();PfTick();PearlChaserTick();SchematicTick();ScaffoldTick();NukerTick();MineAuraTick();WindChargeTick();PearlCatchTick();TimerTick();VisualRangeTick();PlayerLogTick();SpammerTick();AutoDisconnectTick();SkinStealerTick();WorldSeedTick();OreTick();if(auto pt=playerTickC)pt();Move2Tick();}   // No Fall last: it caps the velocity the other modules set
 }

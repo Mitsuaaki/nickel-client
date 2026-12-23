@@ -34,6 +34,22 @@ static void SyncUtilityTicks(const FrameOptions& frame) {
             useTick = true;
         }
     }
+    // Player Log (game_player_log.hpp): the path is written once, before the level tick first sees the module on.
+    {
+        static Module* list = ModuleById("player_log");
+        static const std::wstring folder = NickelDataFolder();
+        auto& p = game::PlayerLog();
+        const bool on = list && list->enabled;
+        if (on) {
+            if (p.file.empty() && !folder.empty()) {
+                p.file = folder + L"\\player-log.txt";
+            }
+            p.leaves = Flag(*list, "leave_messages", true);
+            p.save = !p.file.empty() && Flag(*list, "save_to_file", false);
+            useTick = true;
+        }
+        p.enabled = on;
+    }
     {
         static Module* spam = ModuleById("spammer");
         auto& sp = game::Spammer();
