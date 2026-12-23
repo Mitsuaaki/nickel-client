@@ -244,6 +244,9 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   keeps its own eating time.
 - Kill Aura with Max Angle at 180 hits every target in range. Right behind the player and at another height the turn and
   the tilt add up to more than 180, so such a target was left alone.
+- Kill Aura, Trigger Bot, PvP Bot, Auto Mace and the other modules that share their target filter leave a player or a mob
+  alone as soon as it is dead (component `IsDeadFlagComponent`, seen within 50 ms of the death and never on a living
+  creature). They used to aim at the body for about a second.
 <!--end-->
 ## Local integration checks (3.0.0)
 

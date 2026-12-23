@@ -322,6 +322,7 @@ inline bool CombatTargetValid(const Context& c,uintptr_t target,bool playersOnly
  uintptr_t registry{},element{};uint32_t entity{};if(!target||!ActorEntity(target,&registry,&entity))return false;
  if(skipMarked&&ActorSkipAttack(target))return false;
  int32_t type{};if(!Element(registry,entity,"ActorTypeComponent",4,&element)||!Read(element,&type)||!(type&0x100))return false;
+ if(Has(registry,entity,"IsDeadFlagComponent"))return false;   // the body stays for about a second after a death
  const bool player=Has(registry,entity,"PlayerComponent");if(playersOnly&&!player)return false;
  if(bots){if(!filter.botsBuilt){filter.botsBuilt=true;filter.roster=SnapshotVisualRoster(c);}if(IsVisualBot(c,entity,player,filter.roster))return false;}
  if(teams&&player){if(!filter.teamsBuilt){filter.teamsBuilt=true;{auto& t=CombatTargetRules();std::lock_guard<std::mutex> lock(t.guard);filter.rules=t.teams;}if(filter.rules.enabled)ReadVisualIdentity(c.registry,c.entity,c.actor,&filter.self);}
