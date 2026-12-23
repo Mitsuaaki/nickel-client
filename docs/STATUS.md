@@ -192,6 +192,10 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   its newest half. The rules are in `game_player_log_rules.hpp`, without game access. To check in game: a second player
   who joins and leaves with the module on, far away and alone with you, a join on a server with players already there,
   a change of world, the file, both modules (Visual Range, Player Log) on together.
+- The panel of Auto Clicker says how a module key repeats clicks while it is held: the key in Hold mode and the Hold
+  setting, which asks for the attack button, off. Right Clicker works the same way with Only When Holding off; its panel
+  keeps the hint about the two item lists, because a module shows one hint. To check in game: both clickers with a key
+  in Hold mode, clicks while the key is down and none after it is released.
 <!--end-->
 ## Local integration checks (3.0.0)
 

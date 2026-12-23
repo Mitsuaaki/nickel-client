@@ -7,6 +7,7 @@
 namespace overlay::panel {
 struct Hint { std::string_view module; const char* text; };
 inline constexpr Hint hints[] = {
+    {"auto_clicker", "To click while you hold a key, set the key above to Hold mode and turn off Hold below."},
     {"right_clicker", "If an item is on both lists, the blocklist wins."},
     {"no_slow_down", "All covers item use. Blocks has a separate switch."},
     {"view_model", "Copy transfers the three offsets to the other hand. Reset affects this hand only."},
