@@ -3667,7 +3667,7 @@ window.NICKEL_CATALOG = {
   {
    "id": "inventory_move",
    "name": "Inventory Move",
-   "description": "Move while inventories are open",
+   "description": "Move while your inventory is open",
    "category": "Movement",
    "settings": []
   },
@@ -5935,7 +5935,7 @@ window.NICKEL_CATALOG = {
      "description": "Wait before shortening the normal item cooldown",
      "kind": "number",
      "minimum": 0,
-     "maximum": 500,
+     "maximum": 200,
      "step": 10,
      "number": 0,
      "text": "",
@@ -5951,7 +5951,7 @@ window.NICKEL_CATALOG = {
      "description": "Separate delay for the fishing rod",
      "kind": "number",
      "minimum": 0,
-     "maximum": 500,
+     "maximum": 200,
      "step": 10,
      "number": 0,
      "text": "",

@@ -155,6 +155,10 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   crosshair is on a chest, a door or another block that a right click uses. In game: glide with No Fall at 11.2 b/s down
   to the landing, Inventory Move 4.3 b/s and stopped at the release, knockback still removed by Fast Stop. No Fall
   Packet still takes damage on the test server; Glide does not.
+- Auto Armor keeps a worn elytra. Auto Tool keeps a slot picked by the player while mining. Replenish takes a stack only
+  when it is at least twice as large, and never mixes items that carry data with plain ones. Fast Use delays stop at
+  200 ms, the game's own interval: a longer one changed nothing. In game: full armor in 4.3 s, elytra kept, tools chosen
+  and given back, 5 to 64, 3 to 64 and 2 to 16 items.
 <!--end-->
 ## Local integration checks (3.0.0)
 

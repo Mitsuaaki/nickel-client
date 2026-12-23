@@ -105,13 +105,13 @@ inline int InvMoveStack(const Context& c,uintptr_t actor,uint8_t srcC,int srcSlo
  if(valid){reinterpret_cast<void(*)(uint64_t)>(c.base+Rva(0x2b71680))(mgr);reinterpret_cast<void(*)(uint64_t)>(c.base+Rva(0x2b72860))(mgr);}
  return result;}
 
-// ---- Replenish: first hotbar slot 0..8 that is non-empty and for which a slot 9+ holds the same item in a larger
-// count; that whole stack is moved into the hotbar slot.
+// ---- Replenish: first hotbar slot 0..8 that is non-empty and for which a slot 9+ holds the same item (with or without
+// item data in both) at least twice as many times; that whole stack is moved into the hotbar slot.
 struct ReplenishShared{std::atomic<bool> enabled{false},fault{false};};
 inline ReplenishShared& Replenish(){static auto* r=new ReplenishShared;return *r;}
 inline bool ReplenishChoose(const Context& c,uintptr_t actor,int* src,int* dst){const uint64_t box=ActionContainer(actor);const int n=ActionSize(c,box);
- for(int i=0;i<n&&i<9;++i){const uint64_t a=ActionStackAt(c,box,i);const uint64_t ia=ActionItem(a);if(!ia)continue;uint8_t ca{};Read(a+0x22,&ca);
-  for(int j=9;j<n;++j){const uint64_t b=ActionStackAt(c,box,j);if(ActionItem(b)!=ia)continue;uint8_t cb{};Read(b+0x22,&cb);if(ca<cb){*src=j;*dst=i;return true;}}}
+ for(int i=0;i<n&&i<9;++i){const uint64_t a=ActionStackAt(c,box,i);const uint64_t ia=ActionItem(a);if(!ia)continue;uint8_t ca{};uint64_t da{};Read(a+0x22,&ca);Read(a+0x10,&da);
+  for(int j=9;j<n;++j){const uint64_t b=ActionStackAt(c,box,j);if(ActionItem(b)!=ia)continue;uint8_t cb{};uint64_t db{};Read(b+0x22,&cb);Read(b+0x10,&db);if(!da!=!db)continue;if(ca*2<=cb){*src=j;*dst=i;return true;}}}
  return false;}
 inline void ReplenishWork(){if(!Replenish().enabled)return;Context c{};if(!Local(&c))return;int s{},d{};if(!ReplenishChoose(c,c.actor,&s,&d))return;
  InvSubmit(1,[](uintptr_t actor){if(!Replenish().enabled)return;Context k{};if(!Local(&k)||k.actor!=actor)return;int a{},b{};if(!ReplenishChoose(k,actor,&a,&b))return;

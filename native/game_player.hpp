@@ -41,7 +41,7 @@ enum{kRotAntiAfk=10};
 struct PlayerProfile{std::string name;std::vector<std::string> items,blocks;float speed=8;};
 struct PlayerShared{int bowSpeed=0;bool bowRapid=false;float bowRelease=200;int64_t bowStart=0;std::mutex guard;bool respawn=false,fastEat=false,afk=false,noRotation=false,debuff=false,tool=false;
  float respawnDelay=.5f;int eatSpeed=4;float afkDelay=20;bool afkJump=true,afkSwing=true,afkRotate=false;std::set<int> effects;float toolMin=0;bool toolBack=true;std::vector<PlayerProfile> profiles;
- bool deathSeen=false,sent=false;int64_t deathAt=0,sentAt=0;int64_t afkAt=0;bool afkSense=false;int toolPrevious=-1;bool toolChosen=false;bool wasTool=false,wasAfk=false,wasRespawn=false;};
+ bool deathSeen=false,sent=false;int64_t deathAt=0,sentAt=0;int64_t afkAt=0;bool afkSense=false;int toolPrevious=-1,toolSlot=-1;bool toolChosen=false;bool wasTool=false,wasAfk=false,wasRespawn=false;};
 inline PlayerShared& Players(){static auto* s=new PlayerShared;return *s;}
 inline bool PbGameFocused(){if(overlay::DevFocus())return true;DWORD pid=0;const HWND w=GetForegroundWindow();if(!w)return false;GetWindowThreadProcessId(w,&pid);return pid==GetCurrentProcessId();}
 // Controllers (XInput, loaded at first use; GetLastInputInfo does not see them): time of the last tick a pad was in use.
@@ -129,7 +129,8 @@ inline float PlayerSpeed(const Context& c,uint64_t stack,uint64_t block,const st
 inline int PlayerBestSlot(const Context& c,uintptr_t actor,uint64_t block,int current,const std::vector<PlayerProfile>& profiles){const uint64_t box=ActionContainer(actor);const int size=ActionSize(c,box),n=size<9?size:9;
  if(current<0||current>=n)return -1;int best=current;float score=PlayerSpeed(c,ActionStackAt(c,box,current),block,profiles);
  for(int i=0;i<n;++i){const float s=PlayerSpeed(c,ActionStackAt(c,box,i),block,profiles);if(s>score){score=s;best=i;}}return best;}
-inline void AutoToolStop(PlayerShared& s,const Context* c){const int p=s.toolPrevious;s.toolPrevious=-1;s.toolChosen=false;if(p>=0&&s.toolBack&&c)if(int32_t* sel=ActionSelected(c->actor))if(*sel!=p)*sel=p;}
+// Back to the slot held before, unless the player has picked another one since.
+inline void AutoToolStop(PlayerShared& s,const Context* c){const int p=s.toolPrevious;s.toolPrevious=-1;s.toolChosen=false;if(p>=0&&s.toolBack&&c)if(int32_t* sel=ActionSelected(c->actor))if(*sel==s.toolSlot)*sel=p;}
 
 // ---- level tick
 inline void PlayerTickWork(){auto& s=Players();std::lock_guard<std::mutex> l(s.guard);Context c{};const bool have=Local(&c);
@@ -139,7 +140,7 @@ inline void PlayerTickWork(){auto& s=Players();std::lock_guard<std::mutex> l(s.g
   else{if(!s.deathSeen){s.deathAt=ActionNs();s.deathSeen=true;}uint64_t id{};
    if(ActionMs(s.deathAt)>s.respawnDelay*1000.0&&(!s.sent||ActionMs(s.sentAt)>1000.0)&&RuntimeId(c.actor,&id)){GamePacket p=CreatePacket(c,0x2d);
     if(p.object){*(uint64_t*)(p.object+0x30)=0;*(int32_t*)(p.object+0x38)=0;*(uint8_t*)(p.object+0x3c)=2;*(uint64_t*)(p.object+0x40)=id;SendPacket(c,p.object);s.sent=true;s.sentAt=ActionNs();}ReleasePacket(p);}}}
- if(!have)return;
+ if(!have){AutoToolStop(s,nullptr);return;}
  // Limit the extra local draw to the first twenty ticks of the same bow.
  // Rapid Fire: once the bow has been drawn for Release After (real time, as the server counts it), the use button is
  // released for 60 ms (synthetic, menu.cpp ForceButton); the button still held draws the next arrow.
@@ -176,7 +177,7 @@ inline void AutoToolDestroyWork(uint64_t gm,const int32_t* pos){auto& s=Players(
  uint64_t player{};if(!Read(gm+8,&player)||!player)return;Context c{};if(!Client(&c))return;c.actor=player;const uint64_t region=ActorRegion(c);if(!region)return;int32_t* sel=ActionSelected(player);if(!sel)return;
  const int cur=*sel;const uint64_t block=RegionBlock(c,region,pos);const int best=PlayerBestSlot(c,player,block,cur,s.profiles);s.toolChosen=true;
  // The game announces the slot on its next tick, after this break step: announced at once, as ActionSwitch does.
- if(best>=0&&best!=cur){s.toolPrevious=cur;*sel=best;Context lc{};if(Local(&lc)&&lc.actor==player)SendMobEquipment(lc,player,best);}}
+ if(best>=0&&best!=cur){s.toolPrevious=cur;s.toolSlot=best;*sel=best;Context lc{};if(Local(&lc)&&lc.actor==player)SendMobEquipment(lc,player,best);}}
 inline void AutoToolDestroy(uint64_t gm,const int32_t* pos){static volatile long stopped_=0;if(!game::FeatureStopped(&stopped_))__try{AutoToolDestroyWork(gm,pos);}__except(game::FeatureFault("AutoToolDestroy",&stopped_,GetExceptionInformation())){game::FeatureFlush();}}
 // ---- receive
 inline bool PlayerReceiveWork(uintptr_t packet){auto& s=Players();bool noRot,debuff;std::set<int> effects;{std::lock_guard<std::mutex> l(s.guard);noRot=s.noRotation;debuff=s.debuff;if(debuff)effects=s.effects;}if(!noRot&&!debuff)return false;
@@ -222,7 +223,8 @@ inline bool ArmorSettled(const Context& c,uintptr_t actor){auto& m=InvMods();int
 inline bool ArmorChoose(const Context& c,uintptr_t actor,int* slot,int* piece){if(!ArmorSettled(c,actor))return false;const uint64_t armor=EquipmentContainer(c,actor,1);if(!armor)return false;const int pieces=ActionSize(c,armor);
  const uint64_t box=ActionContainer(actor);int32_t* sel=ActionSelected(actor);const int n=ActionSize(c,box);float bestGain=-1;int bestDur=-1;bool found=false;
  for(int i=0;i<n;++i){if(sel&&i==*sel)continue;const uint64_t st=ActionStackAt(c,box,i);std::string name;if(!ActionName(st,&name))continue;const int a=ArmorSlotOf(name);if(a<0||a>=pieces)continue;
-  const float sc=ArmorScore(c,st);const int du=ArmorDurability(c,st);const uint64_t worn=ActionStackAt(c,armor,a);const float ws=ActionItem(worn)?ArmorScore(c,worn):0;const int wd=ActionItem(worn)?ArmorDurability(c,worn):0;
+  const float sc=ArmorScore(c,st);const int du=ArmorDurability(c,st);const uint64_t worn=ActionStackAt(c,armor,a);if(ActionNameIs(worn,"elytra"))continue;   // worn on purpose
+  const float ws=ActionItem(worn)?ArmorScore(c,worn):0;const int wd=ActionItem(worn)?ArmorDurability(c,worn):0;
   if(!(ws<=sc&&(ws!=sc||wd<du)))continue;const float gain=sc-ws;if(!found||gain>bestGain||(gain==bestGain&&du>bestDur)){found=true;bestGain=gain;bestDur=du;*slot=i;*piece=a;}}
  return found;}
 inline int ArmorMove(const Context& c,uintptr_t actor){if(ActionCursorBusy(c,actor))return 2;int slot{},piece{};if(!ArmorChoose(c,actor,&slot,&piece))return 5;const uint64_t st=ActionStackAt(c,ActionContainer(actor),slot);uint8_t count{};Read(st+0x22,&count);

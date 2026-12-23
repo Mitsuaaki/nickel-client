@@ -25,6 +25,7 @@ static void SyncSchematics(const FrameOptions& frame) {
         if (sc.restock) {
             game::inventoryScreen=game::InventoryFrame;
             game::receiveUtility=game::UtilityReceive;
+            game::inventoryReceive=game::InventoryReceive;
         }
         {
             game::Context k{};
