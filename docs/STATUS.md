@@ -196,6 +196,7 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   setting, which asks for the attack button, off. Right Clicker works the same way with Only When Holding off; its panel
   keeps the hint about the two item lists, because a module shows one hint. To check in game: both clickers with a key
   in Hold mode, clicks while the key is down and none after it is released.
+- **Path Finder commands** typed while the module is off now answer in the chat that it must be turned on first. The answer only went to the log until the module had been enabled once.
 <!--end-->
 ## Local integration checks (3.0.0)
 

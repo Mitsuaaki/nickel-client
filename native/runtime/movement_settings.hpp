@@ -492,14 +492,13 @@ static void SyncNavigation(HookRequests& hooks) {
             col("thinking_color", c.thinkingColor, ImVec4(1, .8f, .3f, .6f));
             col("goal_color", c.goalColor, ImVec4(.4f, 1, .502f, 1));
         }
+        // Set even while the module is off: a typed command then answers that it must be turned on.
+        game::pfSay = [](const std::string& t) { game::ScSay(t); };
         static bool was = false;
         if (on) {
             was = true;
             hooks.wantActions = true;
             hooks.wantRotations = true;
-            game::pfSay = [](const std::string& t) {
-                game::ScSay(t);
-            };
             game::InstallMapHooks(WriteLog);
             game::utilityTick = game::UtilityTick;
             if (game::InstallFreeCameraHooks(WriteLog) == 1) {
