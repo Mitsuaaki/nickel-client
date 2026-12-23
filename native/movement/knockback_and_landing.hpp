@@ -351,7 +351,9 @@ inline void AjrTrigger(const Context& c, AjrShared& s) {
     }
     if (!(MdRandomPercent() < s.chance.load())) return;
     s.delayMs = ActionRandom(s.delayLow, s.delayHigh);
-    if (s.delayMs <= 0.f) { AjrJump(c, s); return; }
+    // A delay within one game tick is over before the next one, where the knockback has already lifted the player off the
+    // ground: that jump would come too late.
+    if (s.delayMs <= 50.f) { AjrJump(c, s); return; }
     s.pendAt = ActionNs();
     s.pendValid = true;
     s.jumpPending = true;

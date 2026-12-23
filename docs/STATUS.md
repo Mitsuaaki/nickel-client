@@ -236,6 +236,8 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   like a chest, so both asked for a content that was not open. They now look up which of the three the open window
   holds, as Inventory Tweaks does; the container functions of scripts use the same code. To check in game: both modules on
   a chest, a barrel and a shulker box.
+- Auto Jump Reset jumps at once when its delay is within one game tick (50 ms). On the next tick the knockback has already
+  lifted the player off the ground, so that jump was lost: 2 of 3 with the default delay of 0 to 50 ms, 5 of 5 with 0.
 <!--end-->
 ## Local integration checks (3.0.0)
 
