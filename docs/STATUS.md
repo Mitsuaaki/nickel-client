@@ -249,6 +249,8 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   creature). They used to aim at the body for about a second.
 - Effect Display: its icons go away with the module. The game went on drawing the last ones after it was switched off,
   because the request it reads was only written while the module was on.
+- The default places of FPS, CPS, Ping and Speedometer are a little higher: on a 16:9 window Speedometer was drawn over
+  Coordinates. An element that was moved keeps its place.
 <!--end-->
 ## Local integration checks (3.0.0)
 
