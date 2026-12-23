@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    Offline checks of the launcher's pure logic (update trust chain, version order, game build identification).
+    Offline checks of the launcher's pure logic (update trust chain, version order, game build identification, loading rules).
     A plain console program: no test framework package, nothing downloaded. The launcher sources are compiled by link,
     so the checks run against the exact code the launcher ships. Only files without a WPF dependency are linked.
     Run from the repository root: dotnet run, project tests/launcher_checks, configuration Release (see Program.cs).
@@ -18,5 +18,7 @@
     <Compile Include="../../desktop/Preferences.cs" Link="Launcher/Preferences.cs" />
     <Compile Include="../../desktop/ReleaseTrust.cs" Link="Launcher/ReleaseTrust.cs" />
     <Compile Include="../../desktop/GameBuilds.cs" Link="Launcher/GameBuilds.cs" />
+    <Compile Include="../../desktop/LoadRules.cs" Link="Launcher/LoadRules.cs" />
+    <Compile Include="../../desktop/MonitorTick.cs" Link="Launcher/MonitorTick.cs" />
   </ItemGroup>
 </Project>

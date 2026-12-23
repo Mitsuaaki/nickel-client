@@ -41,7 +41,12 @@ public static class SharedPreferences
   }
   catch { }
  }
- public static void Write(string section, string key, string value) => WritePrivateProfileString(section, key, value, File);
+ /// <summary>False when the file could not be written.</summary>
+ public static bool Write(string section, string key, string value)
+ {
+  try { return WritePrivateProfileString(section, key, value, File); }
+  catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
+ }
  public static string Read(string section, string key, string fallback)
  {
   var text = new StringBuilder(256); GetPrivateProfileString(section, key, fallback, text, (uint)text.Capacity, File); return text.ToString();

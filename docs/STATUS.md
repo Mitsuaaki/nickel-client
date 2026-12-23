@@ -265,6 +265,14 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
 - A build without the Xbox account picker says so in the account dialog and offers the Xbox app only: Refresh is gone,
   because no profile can be read. `tools/build_desktop.ps1 -Release` makes the build for the players: it takes the GDK
   from NICKEL_GDK_ROOT or downloads the pinned package, and fails when the finished Nickel.exe has no picker.
+- Launcher: Load puts Nickel into every running Minecraft of the Windows session that has none, one after the other, and
+  follows each of them. Home says in how many games it is loaded, and that Nickel is no longer drawn when a game whose
+  window can be seen had no frame for 10 s (block `Local\NickelOverlay.Frame.<pid>`). A game refused for another client
+  in it is told but holds up neither "Loaded" nor Close After Loading. Automatic loading tries a game that is still
+  starting three times, 4 s apart. Load and update errors use the language tables. The Stream Hide switch writes the
+  in-game setting itself, a load no longer does, and it is on only while both are on. The rules are in
+  `desktop/LoadRules.cs` (`tests/launcher_checks`). To check in game: two windows at once, and a visible game behind the
+  launcher that must stay "Loaded".
 <!--end-->
 ## Local integration checks (3.0.0)
 

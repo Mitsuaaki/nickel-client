@@ -17,6 +17,10 @@ public sealed record GameDirectory(int Index, uint Address, uint Size);
 /// overlay then finds its game functions itself (native/game_resolve.hpp).</summary>
 public sealed record GameBuild(string Name, int Major, int Minor, int Build, uint EntryPoint, GameDirectory[] Directories, GameSection[] Sections);
 
+/// <summary>Why a file is refused: the unsupported version of the game it holds, or null when it is not the game's
+/// program. LoadRules.Refusal has the sentence the player reads.</summary>
+public sealed record GameRefusal(string? Version);
+
 /// <summary>
 /// Identifies the game build of a Minecraft.Windows.exe. A file holds a validated build when its code (.text), constants
 /// (.rdata), initial data (.data), unwind table (.pdata) and relocations (.reloc) sit where the build has them with the
@@ -166,15 +170,15 @@ public static class GameBuilds
  /// <summary>Checks a game image file: null when Nickel can load into it, else the refusal. build is the validated build
  /// the file holds; null with a version Adaptable() means the overlay will look for Nickel's game functions itself, and
  /// note then says why the file is not a validated build.</summary>
- public static string? Check(string path, IReadOnlyList<GameBuild> builds, out GameBuild? build, out string note)
+ public static GameRefusal? Check(string path, IReadOnlyList<GameBuild> builds, out GameBuild? build, out string note)
  {
   build = null; note = "";
-  if (!IsGameImage(path)) return "This process is not Minecraft.Windows.exe.";
+  if (!IsGameImage(path)) return new(null);
   var info = FileVersionInfo.GetVersionInfo(path);
   var version = $"{info.FileMajorPart}.{info.FileMinorPart}.{info.FileBuildPart}.{info.FilePrivatePart}";
   var validated = VersionValidated(info.FileMajorPart, info.FileMinorPart, info.FileBuildPart, builds);
   if (!validated && !Adaptable(info.FileMajorPart, info.FileMinorPart, info.FileBuildPart))
-   return $"Nickel supports Minecraft {SupportedVersions}; this game is {version}.";
+   return new(version);
   var sameVersion = builds.Where(b => b.Major == info.FileMajorPart && b.Minor == info.FileMinorPart && b.Build == info.FileBuildPart).ToArray();
   using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
   build = Identify(file, sameVersion, out var reason);

@@ -4,6 +4,22 @@ Click **Xbox account** at the bottom center of the Minecraft title screen or pre
 
 The dialog requests the default Xbox profile from Gaming Runtime only when opened or refreshed. **Switch account** invokes the Microsoft account picker with XUserAddAsync and XUserAddOptions::None. Nickel compares the returned profile with the system default before displaying a result. The game owns its own player, so check the gamertag in Minecraft. If it is unchanged, switch profiles in the Xbox app and reopen the game.
 
+## Several accounts at once
+
+Every Minecraft window has its own account, and some launchers (LeviLauncher for example) can run several windows at
+once. **Load** puts Nickel into each running Minecraft that does not have it yet, one after the other. An error in one
+game is shown and does not stop the others, and Home says in how many games Nickel is loaded. Automatic loading does
+the same for each game that starts. The launcher then follows every loaded game until it closes. Each game passes the
+same checks as a single one. When several games run, one that already holds another client is left alone: close the
+others first to load Nickel into it. The games of another signed-in Windows user are left out.
+`Nickel.exe --load-pid <process id>` loads into that process only.
+
+All games of a Windows account share one settings file, `%APPDATA%\Nickel\module-preferences.ini`. A game reads its
+modules and settings when Nickel is loaded into it, or when a config is loaded in its menu, and saves each setting you
+change there. A change made in one window therefore reaches the other windows only when Nickel is loaded into them
+again, and when two windows change the same setting the last change stays. The language and the menu key are the
+exception: every window follows them within seconds.
+
 ## Optional sign-out row in Minecraft
 
 On Windows 1.26.71.1 the launcher offers an optional sign-out row in the installed

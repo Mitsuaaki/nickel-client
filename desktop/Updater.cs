@@ -42,7 +42,7 @@ public static class Updater
   var uri = new Uri(url);
   for (int hop = 0; ; ++hop)
   {
-   if (!ReleaseTrust.AllowedSource(uri)) throw new InvalidOperationException($"Refused update host {uri.Host}.");
+   if (!ReleaseTrust.AllowedSource(uri)) throw new PlayerException("Refused update host {0}.", uri.Host);
    var response = await client.GetAsync(uri, completion, cancellation);
    var code = (int)response.StatusCode;
    if (code is < 300 or > 399 || response.Headers.Location is null) return response;
@@ -63,26 +63,16 @@ public static class Updater
   catch { return null; }
  }
 
- /// <summary>The verified release newer than this launcher, or null when up to date.</summary>
+ /// <summary>The verified release newer than this launcher, or null when there is none on a channel it follows.</summary>
  public static async Task<Release?> LatestAsync(CancellationToken cancellation)
  {
   using var client = Client(16 * 1024);
-  var verified = new List<ReleaseManifest>(); bool reached = false, invalid = false;
+  var sources = new List<(byte[]?, byte[]?)>();
   foreach (var root in new[] { Site, GitHub + "latest/download/" })   // every source: a stale one cannot hide a newer release
-  {
-   var manifest = await GetBytes(client, root + ReleaseTrust.ManifestName, cancellation);
-   var signature = await GetBytes(client, root + ReleaseTrust.SignatureName, cancellation);
-   if (manifest == null || signature == null) continue;
-   reached = true;
-   if (ReleaseTrust.Verify(manifest, signature) is { } m && ReleaseTrust.ChannelAccepted(m.Channel, Version)) verified.Add(m); else invalid = true;   // never installed
-  }
-  if (verified.Count == 0)
-  {
-   if (invalid) throw new InvalidOperationException("The update could not be verified (invalid signature or channel). Nothing was installed.");
-   if (!reached) throw new InvalidOperationException("The update server could not be reached. Check your connection and try again.");
-   return null;
-  }
-  var newest = ReleaseTrust.Newest(verified, Version);   // older or equal versions are never offered (replay, downgrade)
+   sources.Add((await GetBytes(client, root + ReleaseTrust.ManifestName, cancellation), await GetBytes(client, root + ReleaseTrust.SignatureName, cancellation)));
+  var (answer, newest) = ReleaseTrust.Decide(sources, Version);
+  if (answer == UpdateAnswer.Invalid) throw new PlayerException("The update could not be verified (invalid signature). Nothing was installed.");
+  if (answer == UpdateAnswer.Unreachable) throw new PlayerException("The update server could not be reached. Check your connection and try again.");
   return newest == null ? null : new Release(newest, [Site.Replace("/release/", "/download"), $"{GitHub}download/{newest.Tag}/Nickel.exe"]);
  }
 
@@ -101,13 +91,17 @@ public static class Updater
    {
     try { ok = await DownloadAsync(url, download, release.Manifest, progress, cancellation); if (ok) break; }
     catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { throw; }
-    catch (UnauthorizedAccessException) { throw new InvalidOperationException($"Nickel cannot write to {folder}. Move Nickel.exe to a folder you own (for example Documents) and update again."); }
-    catch (IOException error) when (error.HResult is unchecked((int)0x80070070) or unchecked((int)0x80070027)) { throw new InvalidOperationException("Not enough disk space to download the update."); }
+    catch (UnauthorizedAccessException) { throw new PlayerException("Nickel cannot write to {0}. Move Nickel.exe to a folder you own (for example Documents) and update again.", folder); }
+    catch (IOException error) when (error.HResult is unchecked((int)0x80070070) or unchecked((int)0x80070027)) { throw new PlayerException("Not enough disk space to download the update."); }
     catch (Exception error) { last = error; }
    }
-   if (!ok) throw new InvalidOperationException("The update could not be downloaded or does not match the signed release. Nothing was installed." + (last != null ? $" ({last.Message})" : ""));
+   if (!ok)
+   {
+    var refused = new PlayerException("The update could not be downloaded or does not match the signed release. Nothing was installed.");
+    throw last == null ? refused : new PlayerException("{0} ({1})", refused, last);
+   }
    try { ReleaseTrust.SwapVerified(download, current, release.Manifest); }
-   catch (UnauthorizedAccessException) { throw new InvalidOperationException("Windows or your antivirus blocked the update. Close every Nickel window and try again, or download the new Nickel.exe from nickelclient.com."); }
+   catch (UnauthorizedAccessException) { throw new PlayerException("Windows or your antivirus blocked the update. Close every Nickel window and try again, or download the new Nickel.exe from nickelclient.com."); }
   }
   finally { try { if (File.Exists(download)) File.Delete(download); } catch { } }
   if (start) Restart();

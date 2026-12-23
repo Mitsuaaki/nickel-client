@@ -19,50 +19,62 @@ public sealed class MinecraftConnection : IDisposable
  /// <summary>True when the game is a tested build (file and running code); false when the overlay adapts to it.</summary>
  public bool Exact{get;}
  private MinecraftConnection(SafeProcessHandle handle,int pid,string path,bool exact){this.handle=handle;Pid=pid;ImagePath=path;Exact=exact;}
- public static Task<MinecraftConnection> OpenAsync(CancellationToken cancellation)=>Task.Run(()=>
+ /// <summary>The ids of the games a load may work on: every Minecraft of this Windows session, or only the process
+ /// NICKEL_TARGET_PID names. Windows refuses access to the games of another signed-in user.</summary>
+ public static int[] Running()
  {
-  var processes=Process.GetProcessesByName("Minecraft.Windows");
-  // With several instances running, NICKEL_TARGET_PID selects the target process.
-  if(int.TryParse(Environment.GetEnvironmentVariable("NICKEL_TARGET_PID"),out var targetPid)&&targetPid>0)
-  {var kept=processes.Where(p=>p.Id==targetPid).ToArray();foreach(var other in processes)if(!kept.Contains(other))other.Dispose();processes=kept;
-   // NICKEL_TEST_PROCESS=1: the target may be a renamed copy of the game (GameBuilds.IsGameImage)
-   if(kept.Length==0&&!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NICKEL_TEST_PROCESS")))try{processes=new[]{Process.GetProcessById(targetPid)};}catch(ArgumentException){}}
-  // With several Minecraft instances open and no NICKEL_TARGET_PID, the only one without a manually mapped client
-  // (large private executable regions) is taken, when there is exactly one; otherwise the player closes the extra
-  // instances. A single instance is used whatever else is loaded in it.
-  else if(processes.Length>1)
-  {var clean=processes.Where(p=>ForeignCode(p.Id)==0).ToArray();if(clean.Length==1){foreach(var other in processes)if(other!=clean[0])other.Dispose();processes=clean;}}
+  int[] all,mine;using var own=Process.GetCurrentProcess();var processes=Process.GetProcessesByName("Minecraft.Windows");
+  try{all=processes.Select(p=>p.Id).ToArray();mine=processes.Where(p=>p.SessionId==own.SessionId).Select(p=>p.Id).ToArray();}
+  finally{foreach(var process in processes)process.Dispose();}
+  if(!int.TryParse(Environment.GetEnvironmentVariable("NICKEL_TARGET_PID"),out var target)||target<=0)return mine;
+  if(all.Contains(target))return [target];
+  // NICKEL_TEST_PROCESS=1: the target may be a renamed copy of the game (GameBuilds.IsGameImage)
+  if(string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NICKEL_TEST_PROCESS")))return [];
+  try{using var renamed=Process.GetProcessById(target);return [target];}catch(ArgumentException){return [];}
+ }
+ /// <summary>Opens one of the running games for reading, after every check that Nickel can load into it.</summary>
+ public static Task<MinecraftConnection> OpenAsync(int pid,CancellationToken cancellation)=>Task.Run(()=>
+ {
+  var running=Running();if(!running.Contains(pid))throw new PlayerException("Start Minecraft before connecting.");
+  using var process=Attach(pid);var modules=Modules(process);if(modules.Length==0)throw LoadRules.Inspection(0);
+  var path=modules[0].FileName;   // the first module is the program itself
+  cancellation.ThrowIfCancellationRequested();
+  var opened=OpenProcess(0x410,false,pid); // QUERY_INFORMATION | VM_READ, never VM_WRITE.
+  if(opened.IsInvalid){var error=Marshal.GetLastWin32Error();opened.Dispose();throw LoadRules.Inspection(error);}
   try
   {
-   if(processes.Length!=1)throw new InvalidOperationException(processes.Length==0?"Start Minecraft before connecting.":"Close extra Minecraft instances, then try again.");
+   var actual=new StringBuilder(32768);var length=(uint)actual.Capacity;
+   if(!QueryFullProcessImageName(opened,0,actual,ref length))throw LoadRules.Inspection(Marshal.GetLastWin32Error());
+   // Same file, not same text: a Microsoft Store / Xbox app installation reports its main module under
+   // C:\Program Files\WindowsApps\... and its image under C:\XboxGames\..., two names of one file.
+   if(!SameFile(path,actual.ToString()))throw new PlayerException("Minecraft changed during connection. Try again."){Fault=LoadFault.Starting};
+   if(GameBuilds.Check(actual.ToString(),GameBuilds.Validated,out var build,out _) is { } refusal)throw LoadRules.Refusal(refusal);
+   var loaded=modules.Any(IsNickel);
+   // With several Minecraft open and no NICKEL_TARGET_PID, one that holds a manually mapped client (large private
+   // executable regions) is left alone. A single Minecraft is used whatever else is loaded in it.
+   if(!loaded&&running.Length>1&&ForeignCode(pid)>0)throw new PlayerException("Another client is running in this Minecraft. Close the other game windows to load Nickel into it."){Fault=LoadFault.OtherClient};
+   // A tested build whose running code is still that build's loads with its profile. Any other build of a supported
+   // version (a launcher's copy, code patched at start-up by another program, a game another client already hooked, a
+   // hotfix) loads too: the overlay then looks for every game function Nickel uses, shares the ones another client
+   // hooked, and keeps game features off when one differs (native/game_resolve.hpp), which the launcher shows after
+   // loading (NativeLoader.GameStatus).
+   var exact=build!=null&&(loaded||GameBuilds.MemoryCodeMatches(opened,(ulong)modules[0].BaseAddress.ToInt64(),build));
    cancellation.ThrowIfCancellationRequested();
-   var process=processes[0];var module=process.MainModule??throw new InvalidOperationException("Minecraft could not be inspected.");
-   var path=module.FileName;var pid=process.Id;
-   var opened=OpenProcess(0x410,false,pid); // QUERY_INFORMATION | VM_READ, never VM_WRITE.
-   if(opened.IsInvalid){opened.Dispose();throw new Win32Exception(Marshal.GetLastWin32Error(),"Windows refused access to Minecraft.");}
-   try
-   {
-    var actual=new StringBuilder(32768);var length=(uint)actual.Capacity;
-    if(!QueryFullProcessImageName(opened,0,actual,ref length))throw new Win32Exception(Marshal.GetLastWin32Error());
-    // Same file, not same text: a Microsoft Store / Xbox app installation reports its main module under
-    // C:\Program Files\WindowsApps\... and its image under C:\XboxGames\..., two names of one file.
-    if(!SameFile(path,actual.ToString()))throw new InvalidOperationException("Minecraft changed during connection. Try again.");
-    if(GameBuilds.Check(actual.ToString(),GameBuilds.Validated,out var build,out _) is string refusal)throw new InvalidOperationException(refusal);
-    // A tested build whose running code is still that build's loads with its profile. Any other build of a supported
-    // version (a launcher's copy, code patched at start-up by another program, a game another client already hooked, a
-    // hotfix) loads too: the overlay then looks for every game function Nickel uses, shares the ones another client
-    // hooked, and keeps game features off when one differs (native/game_resolve.hpp), which the launcher shows after
-    // loading (NativeLoader.GameStatus).
-    var loaded=false;foreach(ProcessModule m in process.Modules)if(string.Equals(m.ModuleName,"Nickel.Overlay.dll",StringComparison.OrdinalIgnoreCase))loaded=true;
-    var exact=build!=null&&(loaded||GameBuilds.MemoryCodeMatches(opened,(ulong)module.BaseAddress.ToInt64(),build));
-    cancellation.ThrowIfCancellationRequested();
-    if(!GetExitCodeProcess(opened,out var code)||code!=259)throw new InvalidOperationException("Minecraft closed during connection.");
-    return new MinecraftConnection(opened,pid,path,exact);
-   }
-   catch{opened.Dispose();throw;}
+   if(!GetExitCodeProcess(opened,out var code)||code!=259)throw Closed();
+   return new MinecraftConnection(opened,pid,path,exact);
   }
-  finally{foreach(var process in processes)process.Dispose();}
+  catch{opened.Dispose();throw;}
  },cancellation);
+ private static PlayerException Closed()=>new("Minecraft closed during connection.");
+ internal static Process Attach(int pid){try{return Process.GetProcessById(pid);}catch(ArgumentException){throw Closed();}}
+ /// <summary>The modules of a game, its program first. Windows does not list them yet while the process starts.</summary>
+ internal static ProcessModule[] Modules(Process game)
+ {
+  try{return game.Modules.Cast<ProcessModule>().ToArray();}
+  catch(Win32Exception error){throw LoadRules.Inspection(error.NativeErrorCode);}
+  catch(InvalidOperationException){throw Closed();}
+ }
+ internal static bool IsNickel(ProcessModule module)=>string.Equals(module.ModuleName,"Nickel.Overlay.dll",StringComparison.OrdinalIgnoreCase);
  public void Dispose()=>handle.Dispose();
  [StructLayout(LayoutKind.Sequential)] private struct MemoryInfo{public ulong Base,AllocationBase;public uint AllocationProtect,Pad0;public ulong Size;public uint State,Protect,Type,Pad1;}
  [DllImport("kernel32.dll")] private static extern nint VirtualQueryEx(SafeProcessHandle process,ulong address,out MemoryInfo info,nint length);

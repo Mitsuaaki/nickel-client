@@ -6,6 +6,10 @@ namespace Nickel.Desktop;
 /// <summary>Release manifest: what a signed release promises (the file, its exact size and SHA-256).</summary>
 public sealed record ReleaseManifest(string Product, string Channel, string Version, string Tag, string File, long Size, string Sha256);
 
+/// <summary>What an update check found: a newer release, nothing for this launcher, only manifests that do not verify, or no
+/// source that answered.</summary>
+public enum UpdateAnswer { Newer, UpToDate, Invalid, Unreachable }
+
 /// <summary>
 /// Chain of trust for launcher updates. Each release ships release-manifest.json and release-manifest.sig (base64 DER
 /// ECDSA P-256 / SHA-256 signature of the manifest bytes), made offline with tools/release-signer. The launcher only
@@ -68,6 +72,23 @@ nPyPtAPFFv7Bbrw0skygiWqt6xC0HMHVzYyFtKyPC7rek9TwENLS46xh3A==
   return best != null && Compare(best.Version, current) > 0 ? best : null;
  }
 
+ /// <summary>The result of an update check from the manifest and signature bytes of every source (null when a file was not
+ /// received). A manifest that does not verify is never offered, and is told only when no other source holds a release for
+ /// this launcher. An authentic release on a channel this launcher does not follow is not an error: it is no update.</summary>
+ public static (UpdateAnswer Answer, ReleaseManifest? Release) Decide(IEnumerable<(byte[]? Manifest, byte[]? Signature)> sources, string current, string publicKeyPem = PublicKeyPem)
+ {
+  var followed = new List<ReleaseManifest>(); bool reached = false, invalid = false;
+  foreach (var (manifest, signature) in sources)
+  {
+   if (manifest == null || signature == null) continue;
+   reached = true;
+   if (Verify(manifest, signature, publicKeyPem) is not { } m) invalid = true;
+   else if (ChannelAccepted(m.Channel, current)) followed.Add(m);
+  }
+  if (Newest(followed, current) is { } newest) return (UpdateAnswer.Newer, newest);   // older or equal versions are never offered (replay, downgrade)
+  return (!reached ? UpdateAnswer.Unreachable : invalid && followed.Count == 0 ? UpdateAnswer.Invalid : UpdateAnswer.UpToDate, null);
+ }
+
  /// <summary>Downloads are taken over HTTPS from the project's own hosts only (checked after redirects too).</summary>
  public static bool AllowedSource(Uri? uri) => uri != null && uri.Scheme == Uri.UriSchemeHttps && uri.UserInfo.Length == 0 && Hosts.Contains(uri.Host, StringComparer.OrdinalIgnoreCase);
 
@@ -81,6 +102,13 @@ nPyPtAPFFv7Bbrw0skygiWqt6xC0HMHVzYyFtKyPC7rek9TwENLS46xh3A==
  /// <summary>Accepted channels: "stable" always; "beta" only for a pre-release launcher (a stable launcher never moves
  /// back to a beta).</summary>
  public static bool ChannelAccepted(string channel, string launcherVersion) => channel == "stable" || (channel == "beta" && launcherVersion.Contains('-'));
+ /// <summary>The channel the signer uses when none is given: "stable" for a version without a pre-release part, else the
+ /// first word of that part ("beta" for 3.1.0-beta.2). Problem refuses every word that is not a channel.</summary>
+ public static string DefaultChannel(string version)
+ {
+  var release = version.Split('+')[0]; var dash = release.IndexOf('-');
+  return dash < 0 ? "stable" : release[(dash + 1)..].Split('.')[0];
+ }
 
  /// <summary>Puts the verified download in place of <paramref name="current"/>: the bytes are checked again through a handle
  /// that lets the rename happen but no other writer in, the current file is renamed to .old, and put back if the swap
@@ -98,7 +126,7 @@ nPyPtAPFFv7Bbrw0skygiWqt6xC0HMHVzYyFtKyPC7rek9TwENLS46xh3A==
   catch (Exception swap)
   {
    try { File.Move(old, current, overwrite: true); }
-   catch (Exception restore) { throw new AggregateException("The update failed and the previous launcher could not be put back; rename Nickel.exe.old to Nickel.exe.", swap, restore); }
+   catch (Exception restore) { throw new InvalidOperationException("The update failed and the previous launcher could not be put back; rename Nickel.exe.old to Nickel.exe.", new AggregateException(swap, restore)); }
    throw;
   }
  }
@@ -169,6 +197,7 @@ nPyPtAPFFv7Bbrw0skygiWqt6xC0HMHVzYyFtKyPC7rek9TwENLS46xh3A==
    using (var p384 = ECDsa.Create(ECCurve.NamedCurves.nistP384)) if (Verify(bytes, Sig(p384, bytes), p384.ExportSubjectPublicKeyInfoPem()) != null) return "a key on another curve is accepted";
    { var b = Serialize(m with { Channel = "nightly" }); if (Verify(b, Sig(key, b), pub) != null) return "an unknown channel is accepted"; }
    if (!ChannelAccepted("beta", "1.0.0-beta") || !ChannelAccepted("stable", "1.0.0-beta") || ChannelAccepted("beta", "1.0.0") || !ChannelAccepted("stable", "1.0.0")) return "the channel rule is wrong";
+   if (DefaultChannel("3.0.0") != "stable" || DefaultChannel("3.1.0-beta.2") != "beta" || DefaultChannel("3.1.0+build-5") != "stable" || Problem(m with { Channel = DefaultChannel("3.1.0-rc.1") }) == null) return "the default channel is wrong";
    // swap: a wrong file changes nothing; a right one is swapped in and the previous file kept as .old
    var dir = Path.Combine(Path.GetTempPath(), $"nickel-swap-{Guid.NewGuid():N}"); Directory.CreateDirectory(dir);
    try
@@ -196,6 +225,12 @@ nPyPtAPFFv7Bbrw0skygiWqt6xC0HMHVzYyFtKyPC7rek9TwENLS46xh3A==
    // the newest of all sources wins; nothing older or equal is offered (replay / downgrade)
    var older = m with { Version = "1.0.0-beta", Tag = "v1.0.0-beta" }; var newer = m with { Version = "1.0.2", Tag = "v1.0.2" };
    if (Newest([older, newer], "1.0.1-beta") != newer || Newest([older], "1.0.1-beta") != null || Newest([m], "1.0.1-beta") != null) return "the newest-release choice is wrong";
+   // the answer of a whole check: a refused channel is no update, a bad signature is an error unless another source is good
+   (byte[]?, byte[]?) beta = (bytes, Sig(key, bytes)), wrong = (bytes, Sig(other, bytes)), silent = (null, null), half = (bytes, null);
+   if (Decide([silent, beta], "1.0.0-beta", pub) != (UpdateAnswer.Newer, m) || Decide([wrong, beta], "1.0.0-beta", pub) != (UpdateAnswer.Newer, m)) return "a newer release is not offered";
+   if (Decide([beta, beta], "1.0.0", pub) != (UpdateAnswer.UpToDate, null) || Decide([wrong, beta], "1.0.1-beta", pub) != (UpdateAnswer.UpToDate, null)) return "a refused channel or an old release is not \"up to date\"";
+   if (Decide([silent, wrong], "1.0.0-beta", pub) != (UpdateAnswer.Invalid, null) || Decide([wrong, beta], "1.0.0", pub) != (UpdateAnswer.Invalid, null)) return "a bad signature is not told";
+   if (Decide([silent, half], "1.0.0-beta", pub) != (UpdateAnswer.Unreachable, null) || Decide([], "1.0.0-beta", pub) != (UpdateAnswer.Unreachable, null)) return "a silent server is not told";
    return null;
   }
   finally { try { File.Delete(path); } catch { } }

@@ -12,19 +12,24 @@ public static class MonitorTick
   catch (Exception error) { return error; }
  }
 
- /// <summary>Text of the notice under Load: nothing while loading, the game warning while loaded (game features off),
- /// the load error after a failed load, else the error of the last Minecraft check ("" when it worked).</summary>
- public static string Notice(bool waiting, bool loaded, bool failed, string message, string monitorError, string loadedWarning = "") =>
-  loaded ? loadedWarning : waiting ? "" : failed ? message : monitorError;
+ /// <summary>Text of the notice under Load: one line for each different thing to tell about the games (load errors, a game
+ /// that does not draw Nickel, game features off). Without any, the error of the last Minecraft check ("" when it worked),
+ /// but not while a game is loading or loaded.</summary>
+ public static string Notice(IEnumerable<string> lines, bool loadingOrLoaded, string monitorError)
+ {
+  var text = string.Join("\n", lines.Where(line => line != "").Distinct());
+  return text != "" || loadingOrLoaded ? text : monitorError;
+ }
 
  public static string? SelfTest()
  {
   const string check = "Nickel could not check for Minecraft (x). Retrying.";
-  if (Notice(false, false, false, "", check) != check) return "a failed check is not shown";
-  if (Notice(false, false, false, "", "") != "") return "a notice is shown after a good check";
-  if (Notice(false, false, true, "Load error", check) != "Load error") return "a load error is not shown first";
-  if (Notice(true, false, false, "", check) != "" || Notice(false, true, false, "Press Right Shift", check) != "") return "a notice is shown while loading or loaded";
-  if (Notice(false, true, false, "Press Right Shift", check, "game modules are off") != "game modules are off") return "the warning of a loaded game is not shown";
+  if (Notice([], false, check) != check) return "a failed check is not shown";
+  if (Notice([], false, "") != "") return "a notice is shown after a good check";
+  if (Notice(["Load error"], false, check) != "Load error") return "a load error is not shown first";
+  if (Notice([], true, check) != "" || Notice([""], true, check) != "") return "a notice is shown while loading or loaded";
+  // several games: every different line once
+  if (Notice(["Load error", "", "game modules are off", "game modules are off"], true, check) != "Load error\ngame modules are off") return "the warning of a loaded game is not shown";
   // Task.Run: no UI synchronization context, so waiting here cannot block a continuation.
   static Exception? Check(Func<Task> tick) => Task.Run(() => Run(tick)).GetAwaiter().GetResult();
   try

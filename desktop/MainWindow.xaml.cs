@@ -29,10 +29,8 @@ public partial class MainWindow : Window
  private readonly Preferences preferences = Preferences.Load();
  private readonly CancellationTokenSource lifetime = new();
  private readonly DispatcherTimer monitor = new() { Interval = TimeSpan.FromSeconds(1) };
- private MinecraftConnection? connection;
- private bool busy, closed, loaded, failed;
- private int autoAttemptPid;
- private string message = "", page = "";
+ private bool busy, closed;
+ private string page = "";
 
  private readonly Dictionary<string, FrameworkElement> pages = new();
  private readonly Dictionary<string, NavItem> navigation = new();
@@ -66,7 +64,7 @@ public partial class MainWindow : Window
   BuildPages();
   BuildWindowControls();
   Navigate("Home", false);
-  if (!review) minecraftRunning = MinecraftIsRunning();
+  if (!review) minecraftRunning = (running = GameProbe.Running()).Length > 0;
   Refresh();
   monitor.Tick += Monitor_Tick;
   if (!review) monitor.Start();
@@ -77,12 +75,13 @@ public partial class MainWindow : Window
    UsagePing.SetEnabled(preferences.UsageStatistics && !saveFailed, preferences.InstallId);
   }
   if (!review && PreferenceWarning() != "") ShowSettingsError(PreferenceWarning());
+  Activated += (_, _) => showStreamHide();
   SourceInitialized += (_, _) => { ApplyWindowFrame(); if (!review) ApplyStreamHide(); if (PresentationSource.FromVisual(this) is HwndSource source) source.AddHook(MoveHook); };
   if (!review) ContentRendered += async (_, _) => await OfferUpdateAtStartAsync();
   else if (Environment.GetEnvironmentVariable("NICKEL_REVIEW_UPDATE") is { Length: > 0 } reviewTag)   // review export: the update pop-up for that version
    ShowUpdatePopup(new Updater.Release(new ReleaseManifest("Nickel", "beta", reviewTag, "v" + reviewTag, "Nickel.exe", 0, ""), []));
   Root.MouseLeftButtonDown += (_, e) => { if (e.GetPosition(Root).Y < 40 && e.ButtonState == MouseButtonState.Pressed) DragMove(); };
-  Closed += (_, _) => { closed = true; if (!review) UsagePing.SetEnabled(false, ""); lifetime.Cancel(); monitor.Stop(); connection?.Dispose(); connection = null; lifetime.Dispose(); };
+  Closed += (_, _) => { closed = true; if (!review) UsagePing.SetEnabled(false, ""); lifetime.Cancel(); monitor.Stop(); foreach (var game in games) game.Connection.Dispose(); lifetime.Dispose(); };
  }
 
  // ---------------------------------------------------------------- helpers
@@ -289,6 +288,7 @@ public partial class MainWindow : Window
 
  private void Navigate(string name, bool animate = true)
  {
+  if (name == "Settings") showStreamHide();
   if (page == name) return;
   page = name;
   foreach (var key in PageNames)
@@ -557,7 +557,15 @@ public partial class MainWindow : Window
   list.Children.Add(Section("Privacy"));
   list.Children.Add(Row("Discord Presence", "Show Nickel on your Discord profile: in the launcher, then in game.", Switch(preferences.DiscordPresence, value => { preferences.DiscordPresence = value; Save(); if (saveFailed) preferences.DiscordPresence = false; LauncherPresence.SetEnabled(preferences.DiscordPresence); return preferences.DiscordPresence; })));
   list.Children.Add(Row("Usage statistics", "Send a random install ID and version every two minutes while the launcher is open.", Switch(preferences.UsageStatistics, value => { preferences.UsageStatistics = value; Save(); if (saveFailed) preferences.UsageStatistics = false; UsagePing.SetEnabled(preferences.UsageStatistics, preferences.InstallId); return preferences.UsageStatistics; })));
-  list.Children.Add(Row("Stream Hide", "Hide the launcher, menu and module list in supported captures. Other HUD elements may remain visible.", Switch(preferences.StreamHide, value => { preferences.StreamHide = value; ApplyStreamHide(); Save(); return preferences.StreamHide; }), true));
+  list.Children.Add(Row("Stream Hide", "Hide the launcher, menu and module list in supported captures. Other HUD elements may remain visible.", Switch(StreamHideOn, value =>
+  {
+   preferences.StreamHide = value; ApplyStreamHide();   // back to off when Windows refuses: the in-game module then keeps its state
+   var refused = !review && preferences.StreamHide == value && !SharedPreferences.Write("stream_hide", "enabled", value ? "1" : "0");   // read by the overlay when it is loaded
+   if (refused && value) { preferences.StreamHide = false; ApplyStreamHide(); }
+   Save(); if (refused) ShowSettingsError(Lang.T("Settings unavailable or changed. Reopen Nickel before saving."));
+   return StreamHideOn;
+  }, out var show), true));
+  showStreamHide = () => show(StreamHideOn);
   (settingsNotice, settingsNoticeText) = Notice(); settingsNotice.Visibility = Visibility.Collapsed; settingsNotice.Margin = new Thickness(18, 8, 18, 4);
   list.Children.Add(settingsNotice);
   list.Children.Add(Section("About"));
@@ -640,7 +648,7 @@ public partial class MainWindow : Window
     installed = true; label.Text = "Restart to finish"; button.BorderBrush = B(Accent);
    }
    catch (OperationCanceledException) { }
-   catch (Exception error) { label.Text = "Check for updates"; found = null; button.BorderBrush = B("#2d2d39"); ShowSettingsError(error.Message); }
+   catch (Exception error) { label.Text = "Check for updates"; found = null; button.BorderBrush = B("#2d2d39"); ShowSettingsError(Lang.Error(error)); }
    finally { working = false; }
   });
   return button;
@@ -659,7 +667,9 @@ public partial class MainWindow : Window
   return button;
  }
 
- private FrameworkElement Switch(bool value, Func<bool, bool> changed)
+ private FrameworkElement Switch(bool value, Func<bool, bool> changed) => Switch(value, changed, out _);
+ /// <param name="show">Shows another state, as a click does, without calling <paramref name="changed"/>.</param>
+ private FrameworkElement Switch(bool value, Func<bool, bool> changed, out Action<bool> show)
  {
   var on = value; var track = B(on ? AccentDeep : "#2d2d39"); var shift = new TranslateTransform(on ? 16 : 0, 0);
   var knob = At(new Shapes.Rectangle { Width = 14, Height = 14, Fill = B("#f5f5f8"), RenderTransform = shift }, 2, 2);
@@ -670,7 +680,9 @@ public partial class MainWindow : Window
    control.BorderThickness = new Thickness(control.IsKeyboardFocused ? 1 : 0);
   };
   switches.Add((track, () => on));
-  OnClick(control, () => { on = changed(!on); Fade(track, on ? AccentDeep : "#2d2d39", .2); Slide(shift, TranslateTransform.XProperty, on ? 16 : 0, .2); });
+  void Show(bool state) { on = state; Fade(track, on ? AccentDeep : "#2d2d39", .2); Slide(shift, TranslateTransform.XProperty, on ? 16 : 0, .2); }
+  OnClick(control, () => Show(changed(!on)));
+  show = Show;
   return control;
  }
 
@@ -726,7 +738,7 @@ public partial class MainWindow : Window
     Close();   // the new version is starting
    }
    catch (OperationCanceledException) { working = false; }
-   catch (Exception failure) { working = false; updateLabel.Text = "Try again"; error.Text = failure.Message; error.Visibility = Visibility.Visible; }
+   catch (Exception failure) { working = false; updateLabel.Text = "Try again"; error.Text = Lang.Error(failure); error.Visibility = Visibility.Visible; }
   });
  }
 
@@ -754,6 +766,17 @@ public partial class MainWindow : Window
   var handle = new WindowInteropHelper(this).Handle; var round = 1;   // DWMWCP_DONOTROUND: square window corners like the in-game menu
   if (handle != IntPtr.Zero) DwmSetWindowAttribute(handle, 33, ref round, sizeof(int));
  }
+ /// <summary>The launcher's windows are hidden from captures and the module is on too: the game's menu and its configs can
+ /// switch it off.</summary>
+ private bool StreamHideOn
+ {
+  get
+  {
+   try { return preferences.StreamHide && (review || SharedPreferences.Read("stream_hide", "enabled", "0") == "1"); }
+   catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
+  }
+ }
+ private Action showStreamHide = () => { };   // brings the switch of the Settings page up to date
  private static bool tooltipHook;
  private void ApplyStreamHide()
  {
@@ -772,11 +795,10 @@ public partial class MainWindow : Window
   bool ok = handle != IntPtr.Zero && SetWindowDisplayAffinity(handle, preferences.StreamHide ? 0x11u : 0u);
   if (!ok && preferences.StreamHide)
   {
-   preferences.StreamHide = NativeLoader.StreamHide = false;
+   preferences.StreamHide = false;
    Dispatcher.BeginInvoke(new Action(() => { if (!closed) { Rebuild(); ShowSettingsError("Stream Hide is unavailable on this Windows session."); } }));
    return;
   }
-  NativeLoader.StreamHide = preferences.StreamHide;
   ShowSettingsError(PreferenceWarning());
  }
  private void ShowSettingsError(string text) { if (settingsNotice == null) return; settingsNoticeText.Text = text; settingsNotice.Visibility = text == "" ? Visibility.Collapsed : Visibility.Visible; }
@@ -797,67 +819,96 @@ public partial class MainWindow : Window
  }
 
  // ---------------------------------------------------------------- loading
- private bool LoadIsClickable => !loaded && !busy && connection == null && (minecraftRunning || !review);
- private bool minecraftRunning = true;
- private FrameworkElement hero = null!;
- private bool IdleMode => !minecraftRunning && !loaded && !busy && connection == null;
- private static bool MinecraftIsRunning()
+ /// <summary>A game this launcher loaded Nickel into (or found it in), followed until it closes.</summary>
+ private sealed class FollowedGame(MinecraftConnection connection)
  {
-  var processes = Process.GetProcessesByName("Minecraft.Windows");
-  try { return processes.Length > 0; } finally { foreach (var process in processes) process.Dispose(); }
- }
- private void Primary_Click()
- {
-  if (!minecraftRunning) { OpenLink("minecraft:"); statusText.Text = "Starting Minecraft"; return; }   // the monitor switches back to "Load" once the game is running
-  Load_Click(this, new RoutedEventArgs());
- }
- private void Refresh()
- {
-  var waiting = busy || connection != null;
-  LauncherPresence.SetDetails(loaded ? null : "In the launcher");   // once Nickel is loaded the game shows its own activity
-  var idle = IdleMode;
-  var (icon, label) = loaded ? ("check", "Loaded") : waiting ? ("spinner", "Loading") : idle ? ("play", "Start Minecraft") : failed ? ("retry", "Retry") : ("play", "Load");
-  Slide(hero, OpacityProperty, minecraftRunning || loaded ? 1 : .5, .3);
-  if (statusText != null) statusText.Text = loaded ? "Loaded" : waiting ? "Loading" : idle ? "Start Minecraft" : failed ? "Load failed" : "Ready";
-  if (gameDot != null) { Fade(gameDot, loaded ? "#34d399" : minecraftRunning ? Accent : "#60606a", .25); gameText.Text = minecraftRunning ? "Minecraft running" : "Minecraft closed"; }
-  load.Content.Children.Clear();
-  Fade(load.Label, loaded ? "#34d399" : idle ? "#ffffff" : "#0d0d0f", .25);
-  Fade(load.Back, loaded ? "#0f2a20" : idle ? (load.Surface.IsMouseOver ? "#2d2d39" : "#23232c") : load.Surface.IsMouseOver && LoadIsClickable ? "#ebebf0" : "#ffffff", .25);
-  Fade(load.Outline, loaded ? "#34d39966" : "#ffffff00", .25);
-  Slide(load.Glow, OpacityProperty, loaded || idle ? 0 : 1, .3);
-  Slide(load.Fill, WidthProperty, loaded ? 0 : connection != null ? 118 : busy ? 60 : 0, .35);
-  if (icon != "")
-  {
-   var glyph = Icon(icon, 16, loaded ? B("#34d399") : idle ? B("#ffffff") : B("#0d0d0f")); glyph.Margin = new Thickness(0, 0, 8, 0);
-   if (icon == "spinner" && !Still)
-   {
-    var spin = new RotateTransform(0, 8, 8); glyph.RenderTransform = spin;
-    spin.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromSeconds(.8)) { RepeatBehavior = RepeatBehavior.Forever });
-   }
-   load.Content.Children.Add(glyph);
-  }
-  var text = T(label, 14.5, SemiBold, "#0d0d0f"); text.Foreground = load.Label; load.Content.Children.Add(text);
-  load.Surface.Cursor = LoadIsClickable ? Cursors.Hand : Cursors.Arrow;
-  load.Surface.ToolTip = loaded && message != "" ? message : null;
-  var error = MonitorTick.Notice(waiting, loaded, failed, message, monitorError, loaded ? gameWarning : "");
-  if (error == "") error = PreferenceWarning();
-  homeNoticeText.Text = error; homeNotice.Visibility = error == "" ? Visibility.Collapsed : Visibility.Visible;
- }
- private string gameWarning = "";   // keep compatibility notices visible after loading
- private void FinishLoaded()
- {
-  loaded = true; failed = false; message = Lang.F("Press {0} in Minecraft to open the menu.", SharedPreferences.MenuKey.Name);
-  var status = connection != null ? NativeLoader.GameStatus(connection.Pid) : null;
-  var compatibility = GameBuilds.Classify(connection?.Exact == true, status?.On);
-  gameWarning = compatibility switch
+  public readonly MinecraftConnection Connection = connection;
+  public readonly FrameWatch Watch = new(Environment.TickCount64);
+  public Drawing Drawing; public GameBuildStatus? Build;
+  public GameBuilds.Compatibility Compatibility => GameBuilds.Classify(Connection.Exact, Build?.On);
+  /// <summary>What the player should know about the build of the game ("" for a tested one).</summary>
+  public string Notice => Compatibility switch
   {
    GameBuilds.Compatibility.Validated => "",
    GameBuilds.Compatibility.Adapted => Lang.T("Game modules are on. This build passed compatibility checks without an exact profile."),
-   GameBuilds.Compatibility.Suspended => Lang.F("Nickel is loaded, but its game modules are off: {0}. The menu, HUD and scripts work.", status!.Detail),
+   GameBuilds.Compatibility.Suspended => Lang.F("Nickel is loaded, but its game modules are off: {0}. The menu, HUD and scripts work.", Build!.Detail),
    _ => Lang.T("The menu loaded. The game modules have not reported their status.")
   };
-  // Only switched-off game modules need the launcher to stay open; the other notices are informational.
-  Refresh(); if (preferences.CloseAfterLoading && compatibility != GameBuilds.Compatibility.Suspended) Close();
+ }
+ private readonly List<FollowedGame> games = new();
+ private readonly Dictionary<int, Exception> failures = new();   // last load error of each game, by process id
+ private readonly AutoLoadPlan automatic = new();
+ private RunningGame[] running = [];   // as the monitor saw them last
+ private bool minecraftRunning = true, minecraftGone;   // gone: a followed game closed
+ private int[] Followed => games.Select(game => game.Connection.Pid).ToArray();
+ private FrameworkElement hero = null!;
+
+ /// <summary>Everything the Home page says about the games. Complete: "Close after loading" may close the launcher.</summary>
+ private sealed record HomeView(LoadStep Step, string Status, string Notice, double Fill, int Loaded, bool Running, bool Complete);
+ private HomeView? shown;
+ private HomeView View()
+ {
+  var drawings = games.Select(game => game.Drawing).ToArray(); var unloaded = LoadRules.Unloaded(running, Followed);
+  bool Pending(int pid) => preferences.AutomaticLoad && automatic.Pending(pid);   // tried again soon: its error is not told yet
+  var errors = LoadRules.Told(failures.Where(failure => !Pending(failure.Key)).Select(failure => failure.Value), games.Count > 0);
+  var loading = busy || failures.Keys.Any(Pending);
+  var (waiting, failed) = (LoadRules.Waiting(running, Followed, failures) > 0, LoadRules.Failed(errors, games.Count > 0));
+  var step = LoadRules.Step(loading, minecraftRunning, waiting, failed, drawings);
+  var (loaded, total) = (drawings.Count(drawing => drawing == Drawing.Drawn), games.Count + unloaded);
+  var status = loaded > 0 && total > 1 ? Lang.F("Loaded in {0} of {1} games", loaded, total) : step switch
+  {
+   LoadStep.StartGame => "Start Minecraft", LoadStep.Retry => "Load failed", LoadStep.Loading => "Loading", LoadStep.Loaded => "Loaded", LoadStep.Stopped => "Stopped", _ => "Ready"
+  };
+  var lines = errors.Select(Lang.Error).ToList();
+  if (drawings.Contains(Drawing.Stopped)) lines.Add(Lang.T("Nickel is no longer drawn in Minecraft. Restart the game, then load Nickel again."));
+  if (drawings.Contains(Drawing.Late)) lines.Add(Lang.F("Nickel is not drawn yet. Open the Minecraft window and press {0}; if no menu appears, restart the game and load again.", MenuKeyName));
+  lines.AddRange(games.Where(game => game.Drawing == Drawing.Drawn).Select(game => game.Notice));
+  if (minecraftGone && !minecraftRunning) lines.Add(Lang.T("Minecraft closed. Start it again to load Nickel."));
+  var notice = MonitorTick.Notice(lines, busy || games.Count > 0, monitorError);
+  return new(step, status, notice == "" ? PreferenceWarning() : notice, step != LoadStep.Loading ? 0 : loading ? 60 : 118, loaded, minecraftRunning,
+   LoadRules.MayClose(drawings, waiting, failed, games.Any(game => game.Compatibility == GameBuilds.Compatibility.Suspended)));
+ }
+ private static string MenuKeyName { get { try { return SharedPreferences.MenuKey.Name; } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return "Right Shift"; } } }
+
+ private bool LoadIsClickable => shown?.Step is LoadStep.StartGame or LoadStep.Load or LoadStep.Retry && (minecraftRunning || !review);
+ private void Primary_Click()
+ {
+  if (!minecraftRunning) { OpenLink("minecraft:"); statusText.Text = "Starting Minecraft"; return; }   // the monitor switches back to "Load" once the game is running
+  var targets = LoadRules.Targets(running, Followed);
+  if (busy || targets.Length == 0) return;
+  failures.Clear(); LoadGames(targets, true);
+ }
+ /// <summary>Draws the Home page again if it has something new to say: drawing it starts its animations again.</summary>
+ private void Update() { if (View() != shown) Refresh(); }
+ private void Refresh()
+ {
+  var view = shown = View(); var step = view.Step; var hover = load.Surface.IsMouseOver;
+  LauncherPresence.SetDetails(games.Any(game => game.Drawing is Drawing.Drawn or Drawing.Stopped) ? null : "In the launcher");   // once Nickel is loaded the game shows its own activity
+  var (icon, label, ink) = step switch
+  {
+   LoadStep.Loaded => ("check", "Loaded", "#34d399"), LoadStep.Stopped => ("alert", "Stopped", "#f87171"), LoadStep.StartGame => ("play", "Start Minecraft", "#ffffff"),
+   LoadStep.Loading => ("spinner", "Loading", "#0d0d0f"), LoadStep.Retry => ("retry", "Retry", "#0d0d0f"), _ => ("play", "Load", "#0d0d0f")
+  };
+  Slide(hero, OpacityProperty, view.Running || view.Loaded > 0 ? 1 : .5, .3);
+  if (statusText != null) statusText.Text = view.Status;
+  if (gameDot != null) { Fade(gameDot, view.Loaded > 0 ? "#34d399" : view.Running ? Accent : "#60606a", .25); gameText.Text = view.Running ? "Minecraft running" : "Minecraft closed"; }
+  load.Content.Children.Clear();
+  Fade(load.Label, ink, .25);
+  Fade(load.Back, step switch { LoadStep.Loaded => "#0f2a20", LoadStep.Stopped => "#2a1518", LoadStep.StartGame => hover ? "#2d2d39" : "#23232c", _ => hover && LoadIsClickable ? "#ebebf0" : "#ffffff" }, .25);
+  Fade(load.Outline, step switch { LoadStep.Loaded => "#34d39966", LoadStep.Stopped => "#f8717166", _ => "#ffffff00" }, .25);
+  Slide(load.Glow, OpacityProperty, step is LoadStep.Loaded or LoadStep.Stopped or LoadStep.StartGame ? 0 : 1, .3);
+  Slide(load.Fill, WidthProperty, view.Fill, .35);
+  var glyph = Icon(icon, 16, B(ink)); glyph.Margin = new Thickness(0, 0, 8, 0);
+  if (icon == "spinner" && !Still)
+  {
+   var spin = new RotateTransform(0, 8, 8); glyph.RenderTransform = spin;
+   spin.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromSeconds(.8)) { RepeatBehavior = RepeatBehavior.Forever });
+  }
+  load.Content.Children.Add(glyph);
+  var text = T(label, 14.5, SemiBold, "#0d0d0f"); text.Foreground = load.Label; load.Content.Children.Add(text);
+  load.Surface.Cursor = LoadIsClickable ? Cursors.Hand : Cursors.Arrow;
+  load.Surface.ToolTip = step == LoadStep.Loaded ? Lang.F("Press {0} in Minecraft to open the menu.", MenuKeyName) : null;
+  homeNoticeText.Text = view.Notice; homeNotice.Visibility = view.Notice == "" ? Visibility.Collapsed : Visibility.Visible;
  }
  private TextBlock? menuKeyValue, loadDescription; private bool listeningKey;
  private void ShowMenuKey() { if (loadDescription != null) loadDescription.Text = Lang.F("Injects Nickel into the running game. Press {0} in game to open the menu.", SharedPreferences.MenuKey.Name); }
@@ -874,20 +925,29 @@ public partial class MainWindow : Window
   }
   menuKeyValue.Text = SharedPreferences.MenuKey.Name + "  ·  " + Lang.T("change"); menuKeyValue.Foreground = B("#ffffff"); ShowMenuKey();
  }
- private async void Load_Click(object sender, RoutedEventArgs e)
+ /// <summary>Loads Nickel into the games, one after the other. An error in one is kept for the notice and does not stop the
+ /// others. The monitor then follows every loaded game. After a load by hand, automatic loading leaves these games alone.</summary>
+ private async void LoadGames(RunningGame[] targets, bool byHand)
  {
-  if (busy || connection != null) return;
-  busy = true; failed = false; message = ""; Refresh(); NativeLoadResult? result = null;
-  try
+  busy = true; var stop = lifetime.Token; Refresh();
+  foreach (var target in targets)
   {
-   result = await NativeLoader.LoadAsync(lifetime.Token);
-   if (closed) { result.Connection.Dispose(); return; }
-   connection = result.Connection;
-   if (result.RendererReady) FinishLoaded();
+   Exception? failure = null;
+   try
+   {
+    var loaded = await NativeLoader.LoadAsync(target.Pid, 0, stop);
+    if (closed) { loaded.Connection.Dispose(); return; }
+    games.Add(new(loaded.Connection)); failures.Remove(target.Pid);
+   }
+   catch (Exception error)
+   {
+    if (closed) return;
+    failures[target.Pid] = failure = error;
+   }
+   automatic.Tried(target.Pid, Environment.TickCount64, byHand ? null : failure);
+   Update();
   }
-  catch (OperationCanceledException) { }
-  catch (Exception error) { if (!closed) { failed = true; message = error.Message; } }
-  finally { busy = false; if (!closed) Refresh(); }
+  busy = false; Refresh();
  }
  /// <summary>Freezes the animated backdrop between WM_ENTERSIZEMOVE and WM_EXITSIZEMOVE so dragging the window is smooth.</summary>
  private static IntPtr MoveHook(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -897,10 +957,10 @@ public partial class MainWindow : Window
   return IntPtr.Zero;
  }
 
- private bool polling;
+ private bool polling, arrived;   // arrived: a game drew its first frame and "Close after loading" was not decided yet
  private string monitorError = "";   // error of the last Minecraft check ("" when it worked)
- /// <summary>Looks for Minecraft on a worker thread once per second, then updates the window on the UI thread. A check
- /// that throws never closes the launcher (MonitorTick): its error is shown and the next tick checks again.</summary>
+ /// <summary>Looks at the running games on a worker thread once per second, then updates the window on the UI thread. A
+ /// check that throws never closes the launcher (MonitorTick): its error is shown and the next tick checks again.</summary>
  private async void Monitor_Tick(object? sender, EventArgs e)
  {
   if (polling) return;
@@ -908,25 +968,34 @@ public partial class MainWindow : Window
   var error = await MonitorTick.Run(MonitorOnce);
   polling = false;
   if (closed) return;
-  var text = error == null ? "" : Lang.F("Nickel could not check for Minecraft ({0}). Retrying.", error.Message);
-  if (text != monitorError) { monitorError = text; Refresh(); }   // shown under Load while nothing is loading (Refresh)
+  var text = error == null ? "" : Lang.F("Nickel could not check for Minecraft ({0}). Retrying.", Lang.Error(error));
+  if (text != monitorError) { monitorError = text; Refresh(); }   // shown under Load while nothing is loading (View)
  }
  private async Task MonitorOnce()
  {
-  var (running, single) = await Task.Run(() =>
-  {
-   var processes = Process.GetProcessesByName("Minecraft.Windows");
-   try { return (processes.Length > 0, processes.Length == 1 ? processes[0].Id : 0); }
-   finally { foreach (var process in processes) process.Dispose(); }
-  });
+  var followed = games.ToArray();   // a load may add one meanwhile: the next tick looks at it
+  var (found, looks) = await Task.Run(() => (GameProbe.Running(), followed.Select(game => GameProbe.Look(game.Connection)).ToArray()));
   if (closed) return;
-  if (running != minecraftRunning) { minecraftRunning = running; if (running && failed && connection == null) { failed = false; message = ""; } Refresh(); }
-  if (connection != null && !connection.IsAlive) { connection.Dispose(); connection = null; loaded = false; failed = true; message = "Minecraft closed. Start it again to load Nickel."; Refresh(); }
-  if (connection != null && !loaded && NativeLoader.WaitForRenderer(connection.Pid, 0)) FinishLoaded();
-  if (preferences.AutomaticLoad && !busy && connection == null)
+  var lost = false;
+  foreach (var (game, look) in followed.Zip(looks))
   {
-   if (single != 0 && single != autoAttemptPid) { autoAttemptPid = single; Load_Click(this, new RoutedEventArgs()); }
+   if (!look.Alive) { game.Connection.Dispose(); games.Remove(game); lost = true; continue; }
+   var waiting = game.Drawing is Drawing.Starting or Drawing.Late;
+   game.Drawing = game.Watch.Look(look.At, look.Ready, look.LastFrame, look.OnScreen); game.Build = look.Build;
+   if (waiting && game.Drawing == Drawing.Drawn) arrived = true;
   }
+  running = found; minecraftRunning = found.Length > 0;
+  if (lost) minecraftGone = true; else if (minecraftRunning) minecraftGone = false;
+  var pids = found.Select(game => game.Pid).ToArray(); automatic.Keep(pids);
+  // the error of a closed game stays until Minecraft runs again, unless that game was only starting
+  foreach (var pid in failures.Keys.Except(pids).ToArray()) if (minecraftRunning || failures[pid] is PlayerException { Fault: LoadFault.Starting }) failures.Remove(pid);
+  if (preferences.AutomaticLoad && !busy)
+  {
+   var due = LoadRules.Targets(running, Followed).Where(game => automatic.Due(game.Pid, Environment.TickCount64)).ToArray();
+   if (due.Length > 0) LoadGames(due, false);
+  }
+  Update();
+  if (arrived && !busy) { arrived = false; if (preferences.CloseAfterLoading && shown is { Complete: true }) Close(); }
  }
 
  // ---------------------------------------------------------------- review export

@@ -55,6 +55,10 @@ internal static class Lang
  public static string T(string text) => text != null && table.TryGetValue(text, out var found) ? found : text ?? "";
  /// <summary>A translated sentence with values: F("Update to {0}", version).</summary>
  public static string F(string format, params object[] values) => string.Format(CultureInfo.InvariantCulture, T(format), values);
+ /// <summary>An error as the player reads it: its sentence translated with its values (PlayerException), or its own text
+ /// when Windows or .NET wrote it. Called when the text is shown: errors are made on worker threads.</summary>
+ public static string Error(Exception error) => error is PlayerException told
+  ? F(told.Sentence, told.Values.Select(value => value is Exception inner ? Error(inner) : value).ToArray()) : T(error.Message);
 }
 
 /// <summary>A text block that shows the translation of the text it is given.</summary>

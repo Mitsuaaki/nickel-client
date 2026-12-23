@@ -13,7 +13,7 @@ public partial class App : Application
    // adapts to in game ("adapted", message says why it is not a tested build), or "refused". Writes data/check-game.json.
    object outcome;var code=1;
    try{var refusal=GameBuilds.Check(e.Args[1],GameBuilds.Validated,out var build,out var note);code=refusal==null?0:3;
-    outcome=new{status=refusal!=null?"refused":build!=null?"validated":"adapted",file=e.Args[1],message=refusal??(note==""?null:note)};}
+    outcome=new{status=refusal!=null?"refused":build!=null?"validated":"adapted",file=e.Args[1],message=refusal!=null?LoadRules.Refusal(refusal).Message:note==""?null:note};}
    catch(Exception error){outcome=new{status="error",file=e.Args[1],message=error.Message};}
    try{var at=System.IO.Path.Combine(AppContext.BaseDirectory,"data","check-game.json");System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(at)!);System.IO.File.WriteAllText(at,System.Text.Json.JsonSerializer.Serialize(outcome));}
    catch{code=1;}
@@ -31,7 +31,7 @@ public partial class App : Application
     if(e.Args.Length!=2||at!=0||!int.TryParse(e.Args[1],out var pid)||pid<=0)
      throw new ArgumentException("Usage: Nickel.exe --load-pid <positive Minecraft PID>");
     Environment.SetEnvironmentVariable("NICKEL_TARGET_PID",pid.ToString());
-    var loaded=await NativeLoader.LoadAsync(CancellationToken.None);
+    var loaded=await NativeLoader.LoadAsync(pid,8000,CancellationToken.None);
     using var connection=loaded.Connection;
     exit=loaded.RendererReady?0:2;
     result=new{status=loaded.RendererReady?"ready":"loaded_waiting_renderer",pid=connection.Pid,renderer_ready=loaded.RendererReady,time=DateTimeOffset.UtcNow};

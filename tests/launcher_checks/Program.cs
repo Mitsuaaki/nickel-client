@@ -92,6 +92,15 @@ Check("channel: beta is refused by a stable launcher", () => !ReleaseTrust.Chann
 Check("channel: unknown or differently cased channels are refused", () =>
  !new[] { "", "nightly", "Stable", "BETA", "stable " }.Any(c => ReleaseTrust.ChannelAccepted(c, "1.1.0-beta")));
 
+// ---- the signer's channel when none is given
+Check("channel default: stable without a pre-release part, else the first word of it", () =>
+ ReleaseTrust.DefaultChannel("3.0.0") == "stable" && ReleaseTrust.DefaultChannel("3.1.0-beta") == "beta" && ReleaseTrust.DefaultChannel("3.1.0-beta.2") == "beta" &&
+ ReleaseTrust.DefaultChannel("3.0.0+build-7") == "stable" && ReleaseTrust.DefaultChannel("3.1.0-beta+build-7") == "beta");
+Check("channel default: the manifest of a release or a beta is well formed", () =>
+ new[] { "3.0.0", "3.1.0-beta", "3.1.0-beta.2" }.All(v => ReleaseTrust.Problem(At(v) with { Channel = ReleaseTrust.DefaultChannel(v) }) == null));
+Check("channel default: any other word is refused", () =>
+ new[] { "3.1.0-rc.1", "3.1.0-nightly", "3.1.0-Beta", "3.1.0-1", "3.1.0-", "3.1.0-stable-beta" }.All(v => ReleaseTrust.Problem(At(v) with { Channel = ReleaseTrust.DefaultChannel(v) }) != null));
+
 // ---- download sources: HTTPS, the project's hosts, no user info
 Check("source: the project's HTTPS hosts are allowed", () => new[] {
  "https://nickelclient.com/release/release-manifest.json", "https://nickelclient.com/download",
@@ -135,6 +144,19 @@ Check("verify: the published signature checked with another key is refused", () 
  return ReleaseTrust.Verify(Utf8(PublishedManifest), Ascii(PublishedSignature), other.ExportSubjectPublicKeyInfoPem()) == null;
 });
 
+// ---- the answer of a whole update check, with the published beta manifest and its real signature
+(byte[]?, byte[]?) authentic = (Utf8(PublishedManifest), Ascii(PublishedSignature)), forged = (Utf8(PublishedManifest.Replace("1.1.0-beta", "1.1.1-beta")), Ascii(PublishedSignature)), silent = (null, null);
+Check("update: a newer release on a followed channel is offered", () => ReleaseTrust.Decide([silent, authentic], "1.0.0-beta") == (UpdateAnswer.Newer, published));
+Check("update: a right signature on a refused channel is no update, not a bad signature", () =>
+ ReleaseTrust.Decide([authentic], "1.0.0") == (UpdateAnswer.UpToDate, null) && ReleaseTrust.Decide([authentic, silent], "3.0.0") == (UpdateAnswer.UpToDate, null));
+Check("update: the running release is up to date", () => ReleaseTrust.Decide([authentic, authentic], "1.1.0-beta") == (UpdateAnswer.UpToDate, null));
+Check("update: a bad signature is told, also beside a release on a refused channel", () =>
+ ReleaseTrust.Decide([forged, silent], "1.0.0-beta") == (UpdateAnswer.Invalid, null) && ReleaseTrust.Decide([forged, authentic], "1.0.0") == (UpdateAnswer.Invalid, null));
+Check("update: a bad source does not hide a good one", () =>
+ ReleaseTrust.Decide([forged, authentic], "1.0.0-beta") == (UpdateAnswer.Newer, published) && ReleaseTrust.Decide([forged, authentic], "1.1.0-beta") == (UpdateAnswer.UpToDate, null));
+Check("update: a server that does not answer, or half answers, is told", () =>
+ ReleaseTrust.Decide([silent, silent], "1.0.0-beta") == (UpdateAnswer.Unreachable, null) && ReleaseTrust.Decide([(authentic.Item1, null)], "1.0.0-beta") == (UpdateAnswer.Unreachable, null));
+
 // ---- manifest fields
 Check("problem: the published manifest is well formed", () => ReleaseTrust.Problem(published) == null);
 Check("problem: an empty sha256 is refused", () => ReleaseTrust.Problem(published with { Sha256 = "" }) is { } p && p.Contains("sha256"));
@@ -163,7 +185,148 @@ Check("hash: a matching SHA-256 is accepted whatever the case of the manifest", 
 Check("hash: a different SHA-256 is refused", () => !ReleaseTrust.HashMatches(SHA256.HashData(Utf8("Nickel!")), published with { Sha256 = Convert.ToHexString(SHA256.HashData(Utf8("Nickel"))) }));
 Check("hash: a truncated hash is refused", () => !ReleaseTrust.HashMatches(SHA256.HashData(Utf8("Nickel"))[..31], published with { Sha256 = Convert.ToHexString(SHA256.HashData(Utf8("Nickel"))) }));
 
+// ---- several games: which ones a load works on
+RunningGame first = new(10, false), second = new(20, false), holding = new(30, true);
+Check("games: a load works on every game without Nickel, then follows the ones that hold it", () =>
+ LoadRules.Targets([holding, first, second], []).SequenceEqual([first, second, holding]) && LoadRules.Targets([], []).Length == 0);
+Check("games: a game that holds Nickel is no obstacle to the only one without it", () => LoadRules.Targets([holding, first], [30]).SequenceEqual([first]));
+Check("games: a followed game is not loaded again", () => LoadRules.Targets([first, second], [10]).SequenceEqual([second]) && LoadRules.Targets([first, second], [10, 20]).Length == 0);
+Check("games: only games without Nickel are left to load", () =>
+ LoadRules.Unloaded([holding, first, second], [10]) == 1 && LoadRules.Unloaded([holding], []) == 0 && LoadRules.Unloaded([first], [10]) == 0);
+
+// ---- the Load button and "Close after loading"
+LoadStep Step(bool unloaded, bool failed, params Drawing[] games) => LoadRules.Step(false, true, unloaded, failed, games);
+Check("button: no game starts Minecraft, a game without Nickel loads, an error offers to retry", () =>
+ LoadRules.Step(false, false, false, false, []) == LoadStep.StartGame && LoadRules.Step(false, false, false, true, []) == LoadStep.StartGame &&
+ Step(true, false) == LoadStep.Load && Step(false, false) == LoadStep.Load && Step(true, true) == LoadStep.Retry);
+Check("button: a second game can be loaded while the first one draws Nickel", () => Step(true, false, Drawing.Drawn) == LoadStep.Load && Step(true, true, Drawing.Drawn) == LoadStep.Retry);
+Check("button: loading until every loaded game has drawn", () =>
+ LoadRules.Step(true, true, true, true, []) == LoadStep.Loading && Step(false, false, Drawing.Drawn, Drawing.Starting) == LoadStep.Loading && Step(false, false, Drawing.Late) == LoadStep.Loading);
+Check("button: loaded while a game draws, stopped when none does any more", () =>
+ Step(false, false, Drawing.Drawn) == LoadStep.Loaded && Step(false, false, Drawing.Stopped, Drawing.Drawn) == LoadStep.Loaded && Step(false, false, Drawing.Stopped) == LoadStep.Stopped);
+Check("close after loading: only when every game draws and nothing is left to load or to tell", () =>
+ LoadRules.MayClose([Drawing.Drawn, Drawing.Drawn], false, false, false) && !LoadRules.MayClose([], false, false, false) &&
+ !LoadRules.MayClose([Drawing.Drawn, Drawing.Starting], false, false, false) && !LoadRules.MayClose([Drawing.Drawn, Drawing.Stopped], false, false, false) &&
+ !LoadRules.MayClose([Drawing.Drawn], true, false, false) && !LoadRules.MayClose([Drawing.Drawn], false, true, false) && !LoadRules.MayClose([Drawing.Drawn], false, false, true));
+
+// ---- load errors: what they mean for the next attempt, which ones are told, their English text
+PlayerException starting = LoadRules.Inspection(299), denied = LoadRules.Inspection(5), version = LoadRules.Refusal(new("1.26.52.0")), otherBuild = new("Other build") { Fault = LoadFault.OtherBuild };
+Check("errors: only a game that is still starting is worth another attempt", () =>
+ starting.Fault == LoadFault.Starting && LoadRules.Inspection(0).Fault == LoadFault.Starting && denied.Fault == LoadFault.Final && version.Fault == LoadFault.Final);
+Check("errors: a refused game file is explained with its version", () =>
+ version.Message == "Nickel supports Minecraft 1.26.60 - 1.26.71; this game is 1.26.52.0." && LoadRules.Refusal(new(null)).Message == "This process is not Minecraft.Windows.exe.");
+Check("errors: an error inside another one keeps its text", () =>
+{
+ var cause = new TimeoutException("stalled"); var both = new PlayerException("{0} ({1})", new PlayerException("Not from {0}.", "here"), cause);
+ return both.Message == "Not from here. (stalled)" && both.InnerException == cause;
+});
+Check("errors: one game's error is told beside the others, another Nickel build only when nothing is loaded", () =>
+ LoadRules.Told([denied, otherBuild], true).SequenceEqual([denied]) && LoadRules.Told([denied, otherBuild], false).SequenceEqual([denied]) &&
+ LoadRules.Told([otherBuild], true).Length == 0 && LoadRules.Told([otherBuild], false).SequenceEqual([otherBuild]));
+PlayerException otherClient = new("Other client") { Fault = LoadFault.OtherClient };
+Check("errors: a game with another client is told, but holds up neither the loaded games nor the closing", () =>
+{
+ var refused = new Dictionary<int, Exception> { [10] = otherClient };
+ return LoadRules.Told([otherClient], true).SequenceEqual([otherClient]) && LoadRules.Failed([otherClient], false) && !LoadRules.Failed([otherClient], true) &&
+  LoadRules.Failed([otherClient, denied], true) && !LoadRules.Failed([], false) && LoadRules.Waiting([first], [], refused) == 0 &&
+  LoadRules.Waiting([first, second], [], refused) == 1 && LoadRules.Waiting([first, second], [20], refused) == 0 &&
+  LoadRules.Waiting([first, second], [20], new Dictionary<int, Exception> { [10] = denied }) == 1;
+});
+
+// ---- automatic loading: three attempts, 4 s apart, only while the game is starting
+Check("automatic: a new game is tried at once, a starting one again after 4 s", () =>
+{
+ var plan = new AutoLoadPlan(); if (!plan.Due(1, 1000)) return false;
+ plan.Tried(1, 1000, starting);
+ return !plan.Due(1, 4999) && plan.Due(1, 5000) && plan.Pending(1);
+});
+Check("automatic: three attempts in all", () =>
+{
+ var plan = new AutoLoadPlan(); var attempts = 0;
+ for (long now = 0; now < 60000; now += 1000) if (plan.Due(1, now)) { ++attempts; plan.Tried(1, now, starting); }
+ return attempts == 3 && !plan.Pending(1);
+});
+Check("automatic: no second attempt after a success, a refusal, another version or another Nickel build", () =>
+ new Exception?[] { null, denied, version, otherBuild, new IOException("disk") }.All(error => { var plan = new AutoLoadPlan(); plan.Tried(1, 0, error); return !plan.Due(1, 60000) && !plan.Pending(1); }));
+Check("automatic: a starting game that then refuses is not tried a third time", () =>
+{
+ var plan = new AutoLoadPlan(); plan.Tried(1, 0, starting); plan.Tried(1, 4000, denied);
+ return !plan.Due(1, 60000) && !plan.Pending(1);
+});
+Check("automatic: each game has its own attempts, and a closed one is forgotten", () =>
+{
+ var plan = new AutoLoadPlan(); plan.Tried(1, 0, null); plan.Tried(2, 0, null);
+ var others = plan.Due(3, 0); plan.Keep([2, 3]);
+ return others && plan.Due(1, 0) && !plan.Due(2, 60000);
+});
+
+// ---- does a loaded game still draw Nickel: one look per second, counted from the load
+const long NoFrame = 0;   // what the overlay's block says before the first frame
+long Second(int second) => 5_000_000 + second * 1000L;   // Environment.TickCount64, that many seconds after the load
+FrameWatch AtLoad() => new(Second(0));
+// The answer of the last look, after looking every second from "from" to "to". frame: time of the last frame as the overlay
+// tells it in that second (null: an overlay without the block).
+Drawing Watch(FrameWatch watch, int from, int to, bool ready, Func<int, long?> frame, bool shown = true)
+{
+ var state = Drawing.Starting;
+ for (var second = from; second <= to; ++second) state = watch.Look(Second(second), ready, frame(second), shown);
+ return state;
+}
+long? Now(int second) => Second(second);
+Check("frames: nothing drawn is loading, then a hint after 20 s, then loaded with the first frame", () =>
+{
+ var watch = AtLoad();
+ return Watch(watch, 1, 19, false, _ => NoFrame) == Drawing.Starting && Watch(watch, 20, 40, false, _ => NoFrame) == Drawing.Late && Watch(watch, 41, 41, true, Now) == Drawing.Drawn;
+});
+Check("frames: an overlay without the block is loaded by its event and never judged", () =>
+{
+ var watch = AtLoad();
+ return Watch(watch, 1, 5, false, _ => null) == Drawing.Starting && Watch(watch, 6, 600, true, _ => null) == Drawing.Drawn && Watch(watch, 601, 700, false, _ => null) == Drawing.Drawn;
+});
+Check("frames: a visible game without a frame for 10 s has stopped, and draws again with the next one", () =>
+{
+ var watch = AtLoad();
+ return Watch(watch, 1, 60, true, Now) == Drawing.Drawn && Watch(watch, 61, 69, true, _ => Second(60)) == Drawing.Drawn &&
+  Watch(watch, 70, 90, true, _ => Second(60)) == Drawing.Stopped && Watch(watch, 91, 91, true, Now) == Drawing.Drawn;
+});
+Check("frames: a minimized or hidden game is never judged, and gets its full 10 s when it is back", () =>
+{
+ var watch = AtLoad();
+ return Watch(watch, 1, 60, true, Now) == Drawing.Drawn && Watch(watch, 61, 600, true, _ => Second(60), shown: false) == Drawing.Drawn &&
+  Watch(watch, 601, 609, true, _ => Second(60)) == Drawing.Drawn && Watch(watch, 610, 610, true, _ => Second(60)) == Drawing.Stopped;
+});
+Check("frames: a game found stopped stays so when it is minimized, until it draws", () =>
+{
+ var watch = AtLoad();
+ return Watch(watch, 1, 30, true, _ => Second(1)) == Drawing.Stopped && Watch(watch, 31, 40, true, _ => Second(1), shown: false) == Drawing.Stopped &&
+  Watch(watch, 41, 41, true, Now, shown: false) == Drawing.Drawn;
+});
+Check("frames: a PC that slept does not make a game stopped at once", () =>
+{
+ var watch = AtLoad();
+ return Watch(watch, 1, 60, true, Now) == Drawing.Drawn && Watch(watch, 3600, 3609, true, _ => Second(60)) == Drawing.Drawn && Watch(watch, 3610, 3610, true, _ => Second(60)) == Drawing.Stopped;
+});
+Check("frames: a game that stopped before this launcher found it is never shown as loaded", () =>
+{
+ var watch = AtLoad();   // its last frame is 30 s old, its "renderer ready" event is still set
+ return Enumerable.Range(1, 9).All(second => Watch(watch, second, second, true, _ => Second(-30)) == Drawing.Starting) &&
+  Enumerable.Range(10, 20).All(second => Watch(watch, second, second, true, _ => Second(-30)) == Drawing.Stopped);
+});
+Check("frames: a minimized game that drew before this launcher found it is loaded", () => Watch(AtLoad(), 1, 60, true, _ => Second(-30), shown: false) == Drawing.Drawn);
+Check("frames: frames without a ready renderer are still loading", () => Watch(AtLoad(), 1, 19, false, Now) == Drawing.Starting && Watch(AtLoad(), 1, 25, false, Now) == Drawing.Late);
+byte[] Block(uint size, uint layout, ulong frame) => [.. BitConverter.GetBytes(size), .. BitConverter.GetBytes(layout), .. BitConverter.GetBytes(frame), .. new byte[8]];
+Check("frames: the overlay's block is read as size, version, last frame", () =>
+ FrameWatch.LastFrame(Block(24, 1, 123456789012)) == 123456789012 && FrameWatch.LastFrame(Block(24, 1, 0)) == 0);
+Check("frames: a block that is too short, not filled yet or of another version says nothing", () =>
+ FrameWatch.LastFrame(Block(24, 1, 5).AsSpan(0, 23)) == null && FrameWatch.LastFrame(Block(0, 0, 0)) == null && FrameWatch.LastFrame(Block(24, 2, 5)) == null && FrameWatch.LastFrame(Block(16, 1, 5)) == null);
+GameWindow window = new(1040, 736, true, false, false, false), helper = new(16, 16, false, false, false, true), console = new(990, 510, true, false, false, false);
+Check("window: on the screen when every large window of the game is", () =>
+ LoadRules.OnScreen([helper, window]) && LoadRules.OnScreen([window, console]) && !LoadRules.OnScreen([]) && !LoadRules.OnScreen([helper]));
+Check("window: a minimized, hidden, cloaked or covered one is not, whatever else the game shows", () =>
+ new[] { window with { Minimized = true }, window with { Visible = false }, window with { Cloaked = true }, window with { Covered = true } }.All(away => !LoadRules.OnScreen([away]) && !LoadRules.OnScreen([away, console])));
+
 // ---- the launcher's own self-tests (also run by "Nickel.exe --self-test")
+Check("MonitorTick.SelfTest passes", () => Report(MonitorTick.SelfTest()));
 Check("ReleaseTrust.SelfTest passes", () => Report(ReleaseTrust.SelfTest()));
 Check("GameBuilds.SelfTest passes", () => Report(GameBuilds.SelfTest()));
 Check("exact and adapted builds have distinct notices", () =>
