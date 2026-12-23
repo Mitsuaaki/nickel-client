@@ -1,6 +1,9 @@
 param(
     [string]$OutputFolder = 'dist/Nickel',
-    [string]$BuildDirectory = 'build'
+    [string]$BuildDirectory = 'build',
+    # The build players get: with the in-game Xbox account picker, from the GDK folder in NICKEL_GDK_ROOT or else from the
+    # pinned public package (cmake/NickelAccounts.cmake downloads it). Fails when the finished EXE has no picker.
+    [switch]$Release
 )
 $ErrorActionPreference = 'Stop'
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
@@ -9,7 +12,11 @@ function Check-BuildExit { if ($LASTEXITCODE -ne 0) { throw "Build failed with e
 # native/generated_catalog.hpp is the module catalog; ui/catalog.js must match it (python tools/sync_catalog.py).
 python tools/sync_catalog.py --check
 Check-BuildExit
-cmake -S . -B $BuildDirectory -DCMAKE_BUILD_TYPE=Release
+$Options = @('-DCMAKE_BUILD_TYPE=Release')
+if ($Release) {
+    if ($env:NICKEL_GDK_ROOT) { $Options += '-DNICKEL_GDK_ROOT=' + $env:NICKEL_GDK_ROOT.Replace('\', '/') } else { $Options += '-DNICKEL_FETCH_GDK=ON' }
+}
+cmake -S . -B $BuildDirectory @Options
 Check-BuildExit
 cmake --build $BuildDirectory --config Release --target nickel_overlay nickel_overlay_probe
 Check-BuildExit
@@ -27,6 +34,15 @@ if ($CheckProcess.ExitCode -ne 0) { throw 'The bundled EXE self-check failed.' }
 $Check = Get-Content -LiteralPath (Join-Path $OutputFolder 'self-check.json') -Raw | ConvertFrom-Json
 if ($Check.status -ne 'passed' -or $Check.native_sha256 -ne $NativeHash) {
     throw 'The launcher contains a different overlay than the DLL produced by this build.'
+}
+if ($Release) {
+    # The picker's library loads the Gaming Runtime by this UTF-16 name, which no other part of the EXE contains.
+    $Latin1 = [System.Text.Encoding]::GetEncoding(28591)   # one character per byte
+    $RuntimeName = $Latin1.GetString([System.Text.Encoding]::Unicode.GetBytes('xgameruntime'))
+    $Content = $Latin1.GetString([System.IO.File]::ReadAllBytes($ApplicationPath))
+    if ($Content.IndexOf($RuntimeName, [System.StringComparison]::OrdinalIgnoreCase) -lt 0) {
+        throw "$ApplicationPath was built without the in-game Xbox account picker."
+    }
 }
 Copy-Item -LiteralPath 'THIRD_PARTY_NOTICES.md' -Destination (Join-Path $OutputFolder 'THIRD_PARTY_NOTICES.txt')
 $Report = @{

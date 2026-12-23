@@ -262,6 +262,9 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   they were cut at their last colon.
 - Colour codes a server puts in the name it gives to a player are no longer drawn as text ("§aSteve") by Nametags without
   Use Displayname, by Nickel Users, Sound ESP and Debug Overlay, and `.follow` finds such a player by the plain name.
+- A build without the Xbox account picker says so in the account dialog and offers the Xbox app only: Refresh is gone,
+  because no profile can be read. `tools/build_desktop.ps1 -Release` makes the build for the players: it takes the GDK
+  from NICKEL_GDK_ROOT or downloads the pinned package, and fails when the finished Nickel.exe has no picker.
 <!--end-->
 ## Local integration checks (3.0.0)
 

@@ -18,6 +18,7 @@ struct Snapshot {
     Action action=Action::Refresh;
     Report result;
     uint64_t revision=0;
+    bool picker=false; // This build contains the in-game account picker. Without it no profile can be read either.
 };
 Snapshot snapshot();
 bool start(HWND window,Action action,const Profile& confirmed={});

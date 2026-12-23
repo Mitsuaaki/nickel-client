@@ -34,7 +34,7 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ~~~
 
-The download is pinned by version and SHA-256. For an offline build with an installed public GDK, pass NICKEL_GDK_ROOT pointing at the folder containing include/XUser.h and lib/x64/xgameruntime.lib. Builds without either option delegate to the Xbox app.
+The download is pinned by version and SHA-256. For an offline build with an installed public GDK, pass NICKEL_GDK_ROOT pointing at the folder containing include/XUser.h and lib/x64/xgameruntime.lib. Builds without either option delegate to the Xbox app: the dialog says that the build has no picker, **Switch account** and **Sign out** open the Xbox app, and there is no **Refresh** because no profile can be read. `tools/build_desktop.ps1 -Release` builds with the picker and fails when the finished `Nickel.exe` does not contain it.
 
 The account tests use synthetic profiles, including cancelled selection, stale identity and loss of focus. The renderer probe options --xbox-entry-preview, --account-preview and --signout-preview render only synthetic data in a hidden window. They make no Xbox calls. Interactive validation must be done by the account owner. Keep worlds closed during account changes.
 

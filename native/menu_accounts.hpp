@@ -63,7 +63,7 @@ static bool key(unsigned vk,long long param){
     open(true);
     return showing;
 }
-static void blurb(const api::Report& r,bool allowed,bool busy,A action,const char*& one,const char*& two){
+static void blurb(const api::Report& r,bool allowed,bool busy,bool picker,A action,const char*& one,const char*& two){
     one="Choose an Xbox profile for Minecraft.";
     two="You can sign out from the profile menu in Xbox.";
     if(!allowed){
@@ -85,6 +85,9 @@ static void blurb(const api::Report& r,bool allowed,bool busy,A action,const cha
         }
         return;
     }
+    if(!picker&&(r.state==S::Idle||r.state==S::Unavailable)){
+        one="This build has no in-game account picker.";two="Switch account or sign out in the Xbox app.";return;
+    }
     switch(r.state){
     case S::ConfirmedSignOut:one="Xbox confirmed sign-out.";two="Choose a profile to play online again.";break;
     case S::NoProfile:one="No default Xbox profile.";two="Select a profile or sign in with Microsoft.";break;
@@ -92,7 +95,9 @@ static void blurb(const api::Report& r,bool allowed,bool busy,A action,const cha
     case S::OtherDefault:case S::PickUnconfirmed:
         one="Xbox has not confirmed the new default profile.";two="Switch in Xbox, then reopen Minecraft.";break;
     case S::Cancelled:one="Account selection cancelled.";two="";break;
-    case S::SignOutInXbox:one="In Xbox, open your profile and select Sign out.";two="Return here and refresh the profile.";break;
+    case S::SignOutInXbox:
+        one="In Xbox, open your profile and select Sign out.";
+        two=picker?"Return here and refresh the profile.":"If the old name is still shown, restart Minecraft.";break;
     case S::XboxOpened:one="Finish switching accounts in Xbox.";two="If the old name is still shown, restart Minecraft.";break;
     case S::XboxUnavailable:one="The Xbox app could not be opened.";two="Open Xbox from the Windows Start menu.";break;
     case S::Changed:one="The profile changed. Sign-out was cancelled.";two="Refresh and check the gamertag.";break;
@@ -156,7 +161,7 @@ static void draw(){
     if(dialog.shortcut&&!safe&&!preview){back();return;}
     if(dialog.confirm&&!safe&&!preview)dialog.cancelConfirm();
     auto snap=api::snapshot();
-    if(preview)snap.result={S::Ready,{"Alex",1,false}};
+    if(preview){snap.picker=true;snap.result={S::Ready,{"Alex",1,false}};}
     const auto& r=snap.result;
     const bool resolved=r.state==S::Ready||r.state==S::Picked||r.state==S::OtherDefault||r.state==S::Cancelled;
     const bool enabled=(safe||preview)&&!snap.busy;
@@ -203,7 +208,7 @@ static void draw(){
                         showSignOut?"Check profile in Xbox":"No default Xbox profile.";
     text(heading,90,89,18,335,primary,semibold,showTag||otherChoice);
     const char* first=nullptr;const char* second=nullptr;
-    blurb(r,safe||preview,snap.busy,snap.action,first,second);
+    blurb(r,safe||preview,snap.busy,snap.picker,snap.action,first,second);
     text(first,24,142,15,424,dialog.confirm?Rgba(255,204,173):primary,semibold);
     text(second,24,165,14,424,muted,regular);
     auto button=[&](const char* id,const char* caption,float left,float top,float span,float height,int style,bool interactive){
@@ -227,8 +232,9 @@ static void draw(){
                            264,202,186,41,2,enabled&&showSignOut);
     bool refresh=false,external=false;
     if(!dialog.confirm){
-        refresh=button("##accountRefresh","Refresh",22,257,112,29,0,enabled);
-        external=button("##accountApp","Xbox app",142,257,151,29,0,enabled);
+        // a build without the picker has no profile to read again
+        if(snap.picker)refresh=button("##accountRefresh","Refresh",22,257,112,29,0,enabled);
+        external=button("##accountApp","Xbox app",snap.picker?142.f:22.f,257,151,29,0,enabled);
     }
     text("Esc  /  Back",354,265,13,94,muted,regular);
     ImGui::End();

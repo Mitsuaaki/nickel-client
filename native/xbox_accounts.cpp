@@ -21,9 +21,14 @@
 
 namespace nickel::accounts {
 namespace {
+#ifdef NICKEL_ACCOUNT_GDK
+constexpr bool pickerBuilt=true;
+#else
+constexpr bool pickerBuilt=false;
+#endif
 struct Shared {
     std::mutex guard;
-    Snapshot data{};
+    Snapshot data{false,Action::Refresh,{},0,pickerBuilt};
     std::atomic<ULONGLONG> allowedUntil{0};
     std::atomic<bool> fault{false};
     uint64_t generation=0;
