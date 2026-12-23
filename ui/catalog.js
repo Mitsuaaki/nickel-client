@@ -17007,7 +17007,7 @@ window.NICKEL_CATALOG = {
     {
      "id": "flat_chunks",
      "name": "Ground outlines",
-     "description": "Show only colored chunk outlines at your feet",
+     "description": "Show only a flat colored outline of each flagged chunk",
      "kind": "bool",
      "minimum": 0,
      "maximum": 1,
@@ -17019,6 +17019,25 @@ window.NICKEL_CATALOG = {
      "dependsOn": -1,
      "dependsEqual": true,
      "dependsValue": 0
+    },
+    {
+     "id": "outline_height",
+     "name": "Outline Height",
+     "description": "Draw the outlines on the surface of each chunk or at your feet",
+     "kind": "enum",
+     "minimum": 0,
+     "maximum": 1,
+     "step": 0.01,
+     "number": 0,
+     "text": "Surface",
+     "options": [
+      "Surface",
+      "Your Feet"
+     ],
+     "unit": "",
+     "dependsOn": 21,
+     "dependsEqual": true,
+     "dependsValue": 1
     }
    ]
   },

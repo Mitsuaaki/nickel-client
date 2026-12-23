@@ -197,6 +197,12 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   keeps the hint about the two item lists, because a module shows one hint. To check in game: both clickers with a key
   in Hold mode, clicks while the key is down and none after it is released.
 - **Path Finder commands** typed while the module is off now answer in the chat that it must be turned on first. The answer only went to the log until the module had been enabled once.
+- Base Finder > Ground outlines draws each flagged chunk as a flat square on its surface, which stays where it is, with
+  a light fill, both visible through the ground. The surface is the median height of the highest ground block of 16
+  columns, noted while the subchunks are scanned (leaves and barriers do not count, water and lava do). In the Nether,
+  which has a ceiling, it is the height of the find. A chunk whose surface is not known is drawn at your feet, as
+  before, and Outline Height > Your Feet does that for all of them. To check in game: flat land, a hill and an ocean,
+  the Nether, an underground base seen from above, both choices of Outline Height, no hitch while chunks load.
 <!--end-->
 ## Local integration checks (3.0.0)
 

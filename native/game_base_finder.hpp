@@ -3,8 +3,9 @@
 // budget (changed subchunks, unscanned chunks, then round-robin), layer 0 only. Palette entries are
 // classified (Custom list, placed deepslate, a 108-entry table and suffixes, Out Of Place outside the
 // Overworld, natural structures, trail blocks, solidity, flowing liquid), giving per-signal counts, up to
-// 64 positions, natural counters, dug corridors / flat rooms (y < 50 / <= 19) and trails (runs >= 12,
-// Nether tunnels). Aggregation (0.5 ms), scoring and verdict, 1 s purge, trail merging, chunk ages, and a
+// 64 positions, natural counters, dug corridors / flat rooms (y < 50 / <= 19), trails (runs >= 12, Nether
+// tunnels) and the highest ground block of 16 columns, whose median is the surface of the chunk (Ground
+// outlines). Aggregation (0.5 ms), scoring and verdict, 1 s purge, trail merging, chunk ages, and a
 // global database (finds + trails + ages per dimension, also read by MiniMap "Show Finds"), Notify and Auto
 // Waypoint. Drawing is in menu.cpp. The global database is not saved to disk.
 // 1.26.70: as game_sus.hpp (getChunk region vtable +0x150, subchunks [chunk+0x228,+0x230), name legacy+0xf0, tag
@@ -28,7 +29,8 @@ struct BfConfig{bool enabled=false;bool signals[12]={true,true,true,true,true,tr
  bool notify=true,autoWaypoint=false,chunkAges=false,trails=true;int trailLength=48;};
 struct BfSeg{uint8_t type=0,axis=0;int32_t perp=0,y=0,begin=0,end=0;};
 struct BfLine{std::string name;int signal=0;int count=0;int points=0;};
-struct BfFindView{uint64_t key=0,id=0;int type=0;int score=0,storage=0,ymin=0,ymax=0,x=0,y=0,z=0,cx=0,cz=0;std::vector<BfLine> lines;std::vector<std::array<int,3>> spots;};
+constexpr int kBfNoSurface=(int)0x80000000;   // no ground block was found in the chunk
+struct BfFindView{uint64_t key=0,id=0;int type=0;int score=0,storage=0,ymin=0,ymax=0,x=0,y=0,z=0,cx=0,cz=0,surface=kBfNoSurface;std::vector<BfLine> lines;std::vector<std::array<int,3>> spots;};
 struct BfTrailView{BfSeg seg;uint64_t id=0;};
 struct BfDbEntry{uint64_t id=0;int type=0,dim=0,cx=0,cz=0,x=0,y=0,z=0,state=0;int x2=0,z2=0;double time=0;};
 struct BfShared{std::mutex guard;BfConfig cfg;std::vector<BfFindView> finds;std::vector<BfTrailView> trails;std::vector<std::pair<uint64_t,uint8_t>> ages;uint64_t region=0;int dimension=0;
@@ -84,13 +86,14 @@ inline bool BfNatural(const std::string& n,uint8_t* cat,uint8_t* weight){
  for(auto& e:exact)if(n.size()==10+strlen(e.name)&&n.compare(10,std::string::npos,e.name)==0&&n.compare(0,10,"minecraft:")==0){*cat=e.c;*weight=e.w;return true;}
  struct P{const char* part;uint8_t c;};static const P parts[]={{"tuff_brick",4},{"minecraft:waxed_",4},{"deepslate_tiles",5},{"deepslate_bricks",5},{"sculk",5},{"prismarine",6},{"polished_blackstone_bricks",7},{"purpur",8},{"minecraft:infested_",3}};
  for(auto& p:parts)if(n.find(p.part)!=std::string::npos){*cat=p.c;*weight=1;return true;}return false;}
-struct BfEntry{uint16_t id=0;bool sig=false;uint8_t nat=0,natW=0;bool natOk=false;uint8_t trail=0;bool isTrail=false;uint8_t solid=2;bool flowing=false;};
+struct BfEntry{uint16_t id=0;bool sig=false;uint8_t nat=0,natW=0;bool natOk=false;uint8_t trail=0;bool isTrail=false;uint8_t solid=2;bool flowing=false,ground=false;};
 struct BfSignal{std::string name;uint8_t signal=0,weight=0;uint16_t mask=0;};
 struct BfPos{int32_t x,y,z;uint16_t id;};
-struct BfSubRec{uint64_t l0=0,l1=0,s0=0,s1=0;std::vector<std::pair<uint16_t,int>> counts;std::vector<BfPos> pos;int nat[11]{};std::vector<BfSeg> segs;int flowing=0;int ymin=0x7fffffff,ymax=(int)0x80000000;};
+struct BfSubRec{uint64_t l0=0,l1=0,s0=0,s1=0;std::vector<std::pair<uint16_t,int>> counts;std::vector<BfPos> pos;int nat[11]{};std::vector<BfSeg> segs;int flowing=0;int ymin=0x7fffffff,ymax=(int)0x80000000;
+ uint8_t ground[16]{};};   // per sampled column: 1 + local y of its highest ground block, 0 = none
 struct BfChunk{uint64_t chunk=0,begin=0;uint32_t count=0;bool read=false;uint64_t gen=0;int x=0,z=0;std::vector<BfSubRec> subs;};
-struct BfResult{std::map<uint16_t,int> counts;std::vector<BfPos> pos;int nat[11]{};uint16_t flags=0;bool liquid=false;int ymin=0x7fffffff,ymax=(int)0x80000000;};
-struct BfFind{uint64_t id=0;int type=0,state=0,score=0,storage=0,ymin=0,ymax=0,x=0,y=0,z=0;std::vector<BfLine> lines;std::vector<std::array<int,3>> spots;};
+struct BfResult{std::map<uint16_t,int> counts;std::vector<BfPos> pos;int nat[11]{};uint16_t flags=0;bool liquid=false;int ymin=0x7fffffff,ymax=(int)0x80000000,surface=kBfNoSurface;};
+struct BfFind{uint64_t id=0;int type=0,state=0,score=0,storage=0,ymin=0,ymax=0,x=0,y=0,z=0,surface=kBfNoSurface;std::vector<BfLine> lines;std::vector<std::array<int,3>> spots;};
 struct BfTrail{BfSeg seg;uint64_t id=0;bool recorded=false,hidden=false;};
 struct BfState{uint64_t level=0,region=0;int dim=0,radius=-1;std::vector<std::string> custom;bool agesOn=false,trailsOn=false;std::unordered_map<uint64_t,BfEntry> entries;std::vector<BfSignal> signals;
  std::vector<std::pair<int,int>> offsets;uint64_t gen=0;std::unordered_map<uint64_t,BfChunk> chunks;std::vector<uint64_t> inRange;size_t robin=0;int period=1,countdown=0;
@@ -102,6 +105,8 @@ inline uint16_t BfSignalId(BfState& st,const std::string& name,uint8_t signal,ui
 inline int BfIntState(const Context& c,uint64_t block,const char* key){const uint64_t states=SusTag(c,block+F_BLOCK(0xf0),"states",10);const uint64_t t=states?SusTag(c,states,key,3):0;int32_t v=0;if(t)Read(t+8,&v);return v;}
 inline BfEntry BfClassify(const Context& c,BfState& st,uint64_t block){BfEntry e{};uint64_t legacy{};char raw[96]{};if(!block||!Read(block+0x68,&legacy)||!legacy||!Text(legacy+F_BLOCKLEGACY(0xe8),raw,sizeof(raw)))return e;const std::string n=raw;
  uint8_t material{},bits{};Read(legacy+0x28,&material);Read(legacy+0x29,&bits);e.solid=material==0?0:((bits&0x17)==0x14?1:2);if((bits&2)&&BfIntState(c,block,"liquid_depth")!=0)e.flowing=true;
+ // ground: full blocks other than leaves and barriers, liquids, and the full-width blocks that are a little lower
+ e.ground=(e.solid==1&&n.find("leaves")==std::string::npos&&n!="minecraft:barrier")||BfEnds(n,"water")||BfEnds(n,"lava")||n=="minecraft:farmland"||n=="minecraft:dirt_path"||n=="minecraft:grass_path";
  // signal
  if(std::binary_search(st.custom.begin(),st.custom.end(),n)){e.id=BfSignalId(st,n,11,2,0);e.sig=true;}
  else if(n=="minecraft:deepslate"){const uint64_t states=SusTag(c,block+F_BLOCK(0xf0),"states",10);const uint64_t axis=states?SusTag(c,states,"pillar_axis",8):0;std::string v;
@@ -135,7 +140,9 @@ inline void BfFillGrid(const Context& c,BfState& st,uint8_t* grid,uint64_t sub,i
 inline void BfScanSub(const Context& c,BfState& st,BfChunk& ch,uint32_t i,int minY){BfSubRec& r=ch.subs[i];r=BfSubRec{};const uint64_t address=ch.begin+0x68ull*i;
  if(!Read(address+0x30,&r.l0)||!Read(address+0x38,&r.l1))return;r.s0=BfPalette(c,r.l0);r.s1=BfPalette(c,r.l1);st.toAggregate.insert(((uint64_t)(uint32_t)ch.x<<32)|(uint32_t)ch.z);if(!r.l0)return;
  std::vector<BfEntry> e;static uint16_t idx[4096];if(!BfLayer(c,st,r.l0,e,idx))return;const int baseY=minY+16*(int)i,x0=ch.x*16,z0=ch.z*16;
- bool anySig=false,anyNat=false,anyFlow=false,air=false,solid=false;bool trailType[3]{};for(auto& v:e){anySig|=v.sig;anyNat|=v.natOk;anyFlow|=v.flowing;air|=v.solid==0;solid|=v.solid==1;if(v.isTrail&&v.trail<3)trailType[v.trail]=true;}
+ bool anySig=false,anyNat=false,anyFlow=false,air=false,solid=false,ground=false;bool trailType[3]{};for(auto& v:e){anySig|=v.sig;anyNat|=v.natOk;anyFlow|=v.flowing;air|=v.solid==0;solid|=v.solid==1;ground|=v.ground;if(v.isTrail&&v.trail<3)trailType[v.trail]=true;}
+ // surface: in 16 columns, the first ground block from the top of the subchunk
+ if(ground)for(uint32_t k=0;k<16;++k){const uint32_t column=((k>>2)*4+2)<<8|((k&3)*4+2)<<4;for(int y=15;y>=0;--y){const uint16_t v=idx[column|(uint32_t)y];if(v<e.size()&&e[v].ground){r.ground[k]=(uint8_t)(y+1);break;}}}
  // trails
  if(st.trailsOn){static uint8_t g[4096],s[4096];for(uint32_t at=0;at<4096;++at){const int x=at>>8,z=(at>>4)&15,y=at&15;const uint16_t k=idx[at];const BfEntry* v=k<e.size()?&e[k]:nullptr;
    g[y*256+z*16+x]=v&&v->isTrail?(uint8_t)(1+v->trail):0;s[y*256+z*16+x]=v?v->solid:0;}
@@ -158,6 +165,9 @@ inline void BfScanSub(const Context& c,BfState& st,BfChunk& ch,uint32_t i,int mi
   BfFillGrid(c,st,grid,i?address-0x68:0,15,15,-16,1);BfFillGrid(c,st,grid,i+1<ch.count?address+0x68:0,0,1,16,0);BfFillGrid(c,st,grid,address,0,15,0,0);
   const auto tunnel=SusTunnel(grid);if(baseY+tunnel.second<50&&tunnel.first>7){const uint16_t id=BfSignalId(st,"dug_corridor",9,2,0x3e);r.counts.push_back({id,1});const int y=baseY+tunnel.second;r.ymin=std::min(r.ymin,y);r.ymax=std::max(r.ymax,y);}
   if(baseY<=19){const auto room=SusRoom(grid);if(baseY+room.second<=19&&room.first>=1){const uint16_t id=BfSignalId(st,"flat_room",9,2,0x3e);r.counts.push_back({id,1});const int y=baseY+room.second;r.ymin=std::min(r.ymin,y);r.ymax=std::max(r.ymax,y);}}}}
+// Surface of a chunk: median over the sampled columns of the height of their highest ground block.
+inline int BfSurface(const std::vector<BfSubRec>& subs,int minY){int tops[16];size_t n=0;for(int k=0;k<16;++k)for(size_t i=subs.size();i-->0;)if(subs[i].ground[k]){tops[n++]=minY+16*(int)i+subs[i].ground[k]-1;break;}
+ if(!n)return kBfNoSurface;std::nth_element(tops,tops+n/2,tops+n);return tops[n/2];}
 inline uint16_t BfFlags(const int* nat){uint16_t f=0;for(int c=0;c<11;++c)if(nat[c]>15)f|=(uint16_t)(1u<<c);return f;}
 inline std::string BfPretty(std::string s){if(s.compare(0,10,"minecraft:")==0)s=s.substr(10);for(auto& ch:s)if(ch=='_')ch=' ';bool up=true;for(auto& ch:s){if(up&&ch>='a'&&ch<='z')ch=(char)(ch-32);up=ch==' '||ch=='-'||ch==':';}return s;}
 inline int BfBitLen(int n){int b=0;while(n>0){++b;n>>=1;}return b;}
@@ -188,7 +198,7 @@ inline void BfResetAnalysis(BfState& st){for(auto& e:st.chunks){e.second.read=fa
 inline void BfResetAll(BfState& st){st.chunks.clear();st.inRange.clear();st.robin=0;st.results.clear();st.toAggregate.clear();st.toScore.clear();st.finds.clear();st.ages.clear();st.pass.clear();st.trails.clear();
  st.entries.clear();st.signals.clear();st.radius=-1;st.countdown=0;}
 inline void BfPublish(BfState& st){auto& s=BaseFinder();std::vector<BfFindView> fv;for(auto& [key,f]:st.finds){if(f.state==2)continue;BfFindView v;v.key=key;v.id=f.id;v.type=f.type;v.score=f.score;v.storage=f.storage;v.ymin=f.ymin;v.ymax=f.ymax;
-  v.x=f.x;v.y=f.y;v.z=f.z;v.cx=(int)(int32_t)(key>>32);v.cz=(int)(int32_t)(uint32_t)key;v.lines=f.lines;v.spots=f.spots;fv.push_back(std::move(v));}
+  v.x=f.x;v.y=f.y;v.z=f.z;v.surface=f.surface;v.cx=(int)(int32_t)(key>>32);v.cz=(int)(int32_t)(uint32_t)key;v.lines=f.lines;v.spots=f.spots;fv.push_back(std::move(v));}
  std::vector<BfTrailView> tv;for(auto& t:st.trails)if(t.recorded&&!t.hidden)tv.push_back({t.seg,t.id});std::vector<std::pair<uint64_t,uint8_t>> ages(st.ages.begin(),st.ages.end());
  uint64_t analysed=0;for(auto& c:st.chunks)analysed+=c.second.read;std::lock_guard<std::mutex> l(s.guard);s.finds.swap(fv);s.trails.swap(tv);s.ages.swap(ages);s.region=st.region;s.dimension=st.dim;s.analysed=analysed;s.tracked=st.chunks.size();}
 // ---- main loop
@@ -227,7 +237,7 @@ inline void BaseFinderWork(){auto& s=BaseFinder();auto& st=BfData();BfConfig cfg
  while(!st.toAggregate.empty()&&!late1(0.5)){const uint64_t key=*st.toAggregate.begin();st.toAggregate.erase(st.toAggregate.begin());auto ch=st.chunks.find(key);if(ch==st.chunks.end()||!ch->second.read)continue;
   BfResult r{};std::vector<BfSeg> segs;for(auto& sub:ch->second.subs){for(auto& p:sub.counts)r.counts[p.first]+=p.second;r.pos.insert(r.pos.end(),sub.pos.begin(),sub.pos.end());for(int k=0;k<11;++k)r.nat[k]+=sub.nat[k];
    if(sub.flowing>0)r.liquid=true;if(!sub.counts.empty()){r.ymin=std::min(r.ymin,sub.ymin);r.ymax=std::max(r.ymax,sub.ymax);}segs.insert(segs.end(),sub.segs.begin(),sub.segs.end());}
-  r.flags=BfFlags(r.nat);auto old=st.results.find(key);const bool fresh=old==st.results.end();const uint16_t oldFlags=fresh?0:old->second.flags;st.results[key]=r;st.toScore.insert(key);
+  r.flags=BfFlags(r.nat);r.surface=BfSurface(ch->second.subs,minY);auto old=st.results.find(key);const bool fresh=old==st.results.end();const uint16_t oldFlags=fresh?0:old->second.flags;st.results[key]=r;st.toScore.insert(key);
   if(fresh&&cfg.chunkAges)st.ages[key]=BfDbAge(st.dim,key,r.liquid?2:0);
   if(!fresh&&oldFlags!=r.flags){static const int nb[4][2]={{1,0},{-1,0},{0,1},{0,-1}};const int cx=(int)(int32_t)(key>>32),cz=(int)(int32_t)(uint32_t)key;
    for(auto& d:nb){const uint64_t k2=((uint64_t)(uint32_t)(cx+d[0])<<32)|(uint32_t)(cz+d[1]);if(st.results.count(k2))st.toScore.insert(k2);}}
@@ -245,6 +255,7 @@ inline void BaseFinderWork(){auto& s=BaseFinder();auto& st=BfData();BfConfig cfg
    const int pr=s.weight+(s.signal==0?100:0);if(pr>best){best=pr;bx=p.x;by=p.y;bz=p.z;}}
   BfDbEntry e{};e.type=type;e.dim=st.dim;e.cx=cx;e.cz=cz;e.x=bx;e.y=by;e.z=bz;uint64_t id{};const bool isNew=BfDbSubmit(e,&id);
   BfFind& f=st.finds[key];f.id=id;f.type=type;f.score=score;f.storage=storage;f.ymin=r.ymin;f.ymax=r.ymax;f.x=bx;f.y=by;f.z=bz;f.lines=lines;f.spots=spots;
+  f.surface=st.dim==1?by:r.surface;   // the Nether has a ceiling: the height of the find itself
   if(isNew){if(cfg.notify)BfNotify(c,st,std::string("\xc2\xa7""7")+BfKindName(type)+" found at "+std::to_string(bx)+" "+std::to_string(by)+" "+std::to_string(bz)+": "+BfSummary(lines));
    if(cfg.autoWaypoint){std::lock_guard<std::mutex> l(s.guard);s.waypointRequests.push_back({bx,by,bz,st.dim});s.waypointNames.push_back(std::string(BfKindName(type))+" "+std::to_string(bx)+" "+std::to_string(bz));}}}
  // trails: merge and record

@@ -2104,11 +2104,12 @@ void DrawHud(ImTextureID logo){
      static const int edges[12][2]={{0,1},{1,3},{3,2},{2,0},{4,5},{5,7},{7,6},{6,4},{0,4},{1,5},{2,6},{3,7}};const auto edge=rgba(ink,1);
      for(auto& e:edges){const int a=e[0],c2=e[1];line(a&1?hi[0]:lo[0],a&4?hi[1]:lo[1],a&2?hi[2]:lo[2],c2&1?hi[0]:lo[0],c2&4?hi[1]:lo[1],c2&2?hi[2]:lo[2],edge,1.5f,true);}}}
    // Base Finder: chunk box (alpha 0x40) and corners (16 %, alpha FF), Highlight Blocks, Tracer, Labels (type + distance),
-   // card for the targeted find, trails (Trail Color) and chunk-age squares.
+   // card for the targeted find, trails (Trail Color) and chunk-age squares. Ground outlines draws only a flat square per
+   // chunk: on its surface with a light fill, or at the height of the feet (Outline Height, or no surface known).
    {static Module* bfm=ModuleById("base_finder");if(bfm&&bfm->enabled&&live){std::vector<game::BfFindView> finds;std::vector<game::BfTrailView> trails;std::vector<std::pair<uint64_t,uint8_t>> ages;float feet[3]{};
      {auto& s=game::BaseFinder();std::lock_guard<std::mutex> lock(s.guard);finds=s.finds;trails=s.trails;ages=s.ages;memcpy(feet,s.feet,12);}
      const float sc=std::min(W/1280.f,H/720.f);const ImVec4 baseC=colorOf(bfm,"base_color",ImVec4(.35f,.85f,1,1)),stashC=colorOf(bfm,"stash_color",ImVec4(1,.82f,.25f,1)),hiC=colorOf(bfm,"highlight_color",ImVec4(1,1,1,.8f)),trailC=colorOf(bfm,"trail_color",ImVec4(1,.541f,.239f,1));
-     const bool flat=Flag(*bfm,"flat_chunks",false);
+     const bool flat=Flag(*bfm,"flat_chunks",false);const Setting* outlineHeight=Find(*bfm,"outline_height");const bool onSurface=!outlineHeight||outlineHeight->text!="Your Feet";
      const bool labels=Flag(*bfm,"labels",true),highlight=Flag(*bfm,"highlight_blocks",true),tracer=Flag(*bfm,"tracer",false);const float hiRange=num(*bfm,"highlight_range",48);
      static const int edges[12][2]={{0,1},{1,3},{3,2},{2,0},{4,5},{5,7},{7,6},{6,4},{0,4},{1,5},{2,6},{3,7}};
      auto P=[&](const float* lo,const float* hi,int k,float* out){out[0]=k&1?hi[0]:lo[0];out[1]=k&4?hi[1]:lo[1];out[2]=k&2?hi[2]:lo[2];};
@@ -2119,12 +2120,17 @@ void DrawHud(ImTextureID logo){
       if(!ok||W/2<mnx||W/2>mxx||H/2<mny||H/2>mxy)continue;const float dx=(lo[0]+hi[0])/2-origin[0],dy=(lo[1]+hi[1])/2-origin[1],dz=(lo[2]+hi[2])/2-origin[2],dd=dx*dx+dy*dy+dz*dz;if(dd<aimedD){aimedD=dd;aimed=(int)i;}}
      for(size_t i=0;i<finds.size();++i){const auto& f=finds[i];const ImVec4 col=f.type==1?stashC:baseC;const float lo[3]={(float)f.cx*16,(float)f.ymin,(float)f.cz*16},hi[3]={lo[0]+16,(float)f.ymax+1,lo[2]+16};const bool isAimed=(int)i==aimed;
       if(flat){
-       const float y=std::floor(feet[1])+.06f;
+       const bool placed=onSurface&&f.surface!=game::kBfNoSurface;
+       const float y=placed?f.surface+1.06f:std::floor(feet[1])+.06f;
        const auto tint=std::array<float,4>{col.x,col.y,col.z,.95f};
        for(int side=0;side<2;++side){
         const float x=side?hi[0]:lo[0],z=side?hi[2]:lo[2];
         line(x,y,lo[2],x,y,hi[2],tint,2*sc,false);
         line(lo[0],y,z,hi[0],y,z,tint,2*sc,false);
+       }
+       if(placed){
+        const float pts[4][3]={{lo[0],y,lo[2]},{hi[0],y,lo[2]},{hi[0],y,hi[2]},{lo[0],y,hi[2]}};
+        game::WorldQuad q{};memcpy(q.p,pts,sizeof(pts));q.color[0]=col.x;q.color[1]=col.y;q.color[2]=col.z;q.color[3]=.14f;q.depth=false;worldFrame.quads.push_back(q);
        }
        continue;
       }
