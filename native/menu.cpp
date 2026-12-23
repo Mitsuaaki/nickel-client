@@ -399,6 +399,14 @@ std::string FormatColor(ImVec4 c){return FormatColorText({c.x,c.y,c.z,c.w});}
 void GradientEnds(const std::string& module,const std::string& text,std::string ends[2]){ends[0]="#ff8a3dff";ends[1]=module=="fps"?"#ffffffff":"#9494a0ff";if(text.size()==19&&text[9]==','){ends[0]=text.substr(0,9);ends[1]=text.substr(10);}}
 // Catalogue defaults, kept so that loading a config starts from a clean state.
 std::vector<Module> defaults;
+// Keys of a new profile. A cleared key is saved (0, or an empty text), so it does not come back.
+void ApplyDefaultKeys(){
+ const auto absent=[](const wchar_t* section,const wchar_t* key){wchar_t text[4]{};GetPrivateProfileStringW(section,key,L"?",text,4,configPath.c_str());return text[0]==L'?';};
+ const auto open=[](int vk){return !nickel::bind::commandKey(binds::entries,vk);};
+ if(!keycodes.count("item_inspect")&&absent(L"item_inspect",L"keycode")&&open('V')){keybinds["item_inspect"]="V";keycodes["item_inspect"]='V';}
+ for(auto& item:modules)if(item.id=="minimap"&&absent(L"minimap",L"world_map_key")&&open('M'))
+  for(auto& key:item.settings)if(key.id=="world_map_key"&&key.text.empty())key.text="M|77";
+}
 // Preferences are local state only; no gameplay callbacks are invoked here.
 void ReadPreferences(){
  binds::clear();
@@ -406,6 +414,7 @@ void ReadPreferences(){
  config::LoadPreferences(configPath,defaults,modules,keybinds,keycodes);
  inventoryui::loadLocks();
  binds::load();
+ ApplyDefaultKeys();
 }
 }
 
@@ -442,7 +451,7 @@ void InitializeMenu(HMODULE module){
   PrepareMenuCatalog(modules);
   defaults=modules;
  }
- ReadPreferences();if(!keycodes.count("item_inspect")){keybinds["item_inspect"]="V";keycodes["item_inspect"]='V';}
+ ReadPreferences();
  LoadMenuSettings();ThemeLoad();{wchar_t name[128]{};GetPrivateProfileStringW(L"menu",L"current-config",L"",name,128,configPath.c_str());currentConfig=Utf8(name);}
  // Offline review (probe only): tab and module to display.
  if(OwnProbe()){char value[64]{};
@@ -488,6 +497,8 @@ void ReleaseKey(unsigned vk,unsigned long long generation){
  binds::restore(int(vk));
  if(!opened)binds::edge(int(vk),false,generation);
 }
+std::atomic<bool> menuTyping{false};   // updated by DrawMenu
+bool TypingInMenu(){return opened&&menuTyping;}
 bool RecordingKey(){return opened&&(accountpanel::showing.load()||binds::recording>=0||typingValue||hudEditing||listeningSetting||listening>=0||listening<=-100);}
 // Called on the render thread for each initial key press (overlay.cpp drains its queue before every frame).
 // Menu open with a "Keybind" pill listening: the key is recorded (Escape, Backspace, Delete clear it).
@@ -506,7 +517,7 @@ void HandleKey(unsigned vk,long long lparam,unsigned long long generation){
   if(vk==VK_BACK||vk==VK_DELETE){code=VK_RSHIFT;name=L"Right Shift";}
   else{wchar_t text[64]{};const LONG scan=(LONG)(lparam&0x01ff0000);if(!GetKeyNameTextW(scan,text,64))swprintf(text,64,L"Key %u",code);name=text;   // not a game address: scan code mask
    if(code==VK_RSHIFT)name=L"Right Shift";else if(code==VK_RCONTROL)name=L"Right Ctrl";else if(code==VK_RMENU)name=L"Right Alt";}
-  if(binds::reserved(int(code)))return;
+  if(binds::reserved(int(code))){binds::refusedMenuKey=1;return;}
   key.name=Utf8(name);key.code=(int)code;PublishMenuKey();WriteSetting(L"menu",L"menu-key",name.c_str(),configPath.c_str());WriteSetting(L"menu",L"menu-key-code",std::to_wstring(code).c_str(),configPath.c_str());return;}
  // re-binding a Keystrokes key: Escape cancels, Backspace / Delete goes back to the game's binding, any other key is taken
  if(keystrokeListening>=0){const int index=keystrokeListening;keystrokeListening=-1;if(vk==VK_ESCAPE)return;KeystrokeBind(index,vk==VK_BACK||vk==VK_DELETE?0:(int)vk);return;}
@@ -519,8 +530,10 @@ void HandleKey(unsigned vk,long long lparam,unsigned long long generation){
  if(opened&&mapOpen){for(auto& item:modules)if(item.id=="minimap"&&SettingKey(item,"world_map_key")==(int)vk&&gameWindowForKeys)ToggleMenu(gameWindowForKeys);return;}   // the same key closes the map
  if(opened){
   if(hudEditing){if(vk==VK_ESCAPE)hudEditing=false;return;}   // "Press Escape To Exit"
-  if(listeningSetting){auto* setting=listeningSetting;listeningSetting=nullptr;if(vk==VK_ESCAPE)return;if(vk==VK_BACK||vk==VK_DELETE)setting->text.clear();else{wchar_t name[64]{};if(!GetKeyNameTextW((LONG)lparam,name,64))swprintf(name,64,L"Key %u",vk);setting->text=Utf8(name)+"|"+std::to_string(vk);}if(listeningModule)Save(*listeningModule,setting);return;}
-  if((listening>=0||listening<=-100)&&vk!=VK_ESCAPE&&vk!=VK_BACK&&vk!=VK_DELETE&&binds::reserved(int(vk)))return;
+  if(listeningSetting){auto* setting=listeningSetting;listeningSetting=nullptr;if(vk==VK_ESCAPE)return;if(vk!=VK_BACK&&vk!=VK_DELETE&&binds::reserved(int(vk)))return;if(vk==VK_BACK||vk==VK_DELETE)setting->text.clear();else{wchar_t name[64]{};if(!GetKeyNameTextW((LONG)lparam,name,64))swprintf(name,64,L"Key %u",vk);setting->text=Utf8(name)+"|"+std::to_string(vk);}if(listeningModule)Save(*listeningModule,setting);return;}
+  if((listening>=0||listening<=-100)&&vk!=VK_ESCAPE&&vk!=VK_BACK&&vk!=VK_DELETE&&binds::reserved(int(vk))){
+   if(listening<=-200)SayAndNotify(lang::Tr("Shortcut already used"));else if(listening>-102&&listening<=-100)binds::refusedMenuKey=-100-listening;
+   listening=-1;return;}
   if(listening<=-200){const int row=-200-listening;listening=-1;if(row<(int)configListed.size())BindConfigKey(configListed[row],vk,lparam);return;}   // config keybind
   if(listening<=-100&&listening>-102){   // Settings screen keybind (Panic key)
    auto& key=menuKeys[-100-listening];auto codeName=Wide(std::string(key.key)+"-code");
@@ -533,7 +546,7 @@ void HandleKey(unsigned vk,long long lparam,unsigned long long generation){
   // the Click Gui key closes the menu it opened (not while a text field takes the keys)
   if(listening==-1&&!typingValue&&!ImGui::GetIO().WantTextInput&&gameWindowForKeys)if(auto key=keycodes.find("click_gui");key!=keycodes.end()&&key->second==(int)vk){ToggleMenu(gameWindowForKeys);return;}
   if(listening<0||listening>=(int)modules.size())return;auto& item=modules[listening];auto section=Wide(item.id);
-  if(vk==VK_ESCAPE||vk==VK_BACK||vk==VK_DELETE){keybinds.erase(item.id);keycodes.erase(item.id);WriteSetting(section.c_str(),L"keybind",nullptr,configPath.c_str());WriteSetting(section.c_str(),L"keycode",nullptr,configPath.c_str());}
+  if(vk==VK_ESCAPE||vk==VK_BACK||vk==VK_DELETE){keybinds.erase(item.id);keycodes.erase(item.id);WriteSetting(section.c_str(),L"keybind",nullptr,configPath.c_str());WriteSetting(section.c_str(),L"keycode",L"0",configPath.c_str());}   // 0: cleared by the player (ApplyDefaultKeys)
   else{wchar_t name[64]{};if(!GetKeyNameTextW((LONG)lparam,name,64))swprintf(name,64,L"Key %u",vk);keybinds[item.id]=Utf8(name);keycodes[item.id]=(int)vk;WriteSetting(section.c_str(),L"keybind",name,configPath.c_str());WriteSetting(section.c_str(),L"keycode",std::to_wstring(vk).c_str(),configPath.c_str());}
   listening=-1;return;
  }
@@ -715,6 +728,7 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
   }
   if((m.id=="chams"||m.id=="walls"||m.id=="outline_esp"||m.id=="block_esp"||m.id=="hand_chams")&&GetTickCount64()-game::Highlight().droppedAt.load()<2000)
    help="Two active highlight modules use different styles. This version of the game draws only one of them at a time.";
+  if(const char* refused=binds::refusal())help=refused;
   if(help)for(const auto& line:WrapText(regular,12,help,248,5)){
    Label(d,regular,12*s,R(24,0),line.c_str(),muted);y+=17;
   }
@@ -2253,8 +2267,7 @@ void DrawHud(ImTextureID logo){
  // built from the game's own textures (hud_map_faces.hpp) with half-size Icon Size / 2 and a frame in the type colour, otherwise a dot of radius
  // Icon Size x 0.3. Compass N / E / S / W at 12, white arrow, 2 px black border (alpha 220), coordinates at 14 below.
  // Terrain is uploaded to the GPU at most five times per second.
- static Module* minimap=ModuleById("minimap");static bool mapKeyChecked=false;
- if(minimap&&!mapKeyChecked){mapKeyChecked=true;wchar_t saved[8]{};for(auto& key:minimap->settings)if(key.id=="world_map_key"&&key.text.empty()&&!GetPrivateProfileStringW(L"minimap",L"world_map_key",L"",saved,8,configPath.c_str()))key.text="M|77";}   // default key: M
+ static Module* minimap=ModuleById("minimap");
  {auto& map=game::Map();const bool on=minimap&&minimap->enabled;InterlockedExchange(&map.enabled,on?1:0);if(on){InterlockedExchange(&map.zoom,(long)std::max(1.f,num(*minimap,"zoom",64)));InterlockedExchange(&map.rotate,Flag(*minimap,"rotate_with_player",false)?1:0);InterlockedExchange(&map.shading,Flag(*minimap,"height_shading",true)?1:0);}else mapOpen=false;}
  if(minimap&&minimap->enabled){
   game::Player player{};float yaw=0;const bool live=game::ReadPlayer(&player)&&game::ReadYaw(&yaw);auto& map=game::Map();
@@ -2818,7 +2831,7 @@ void DrawMenuSettings(ImVec2 origin,float s,float opacity){
    if(over)ImGui::SetTooltip("%s",themes[t].name);
    if(Hit(("##theme"+std::to_string(t)).c_str(),lo,ImVec2(size*s,size*s))&&t!=themeIndex){themeIndex=t;ThemeSave();}}}
  header("KEYBINDS","\xee\x80\xa0");
- for(int i=0;i<2;++i){auto& key=menuKeys[i];const float a=row(key.key,key.title,key.description);
+ for(int i=0;i<2;++i){auto& key=menuKeys[i];const char* refused=binds::refusedMenuKey==i?binds::refusal():nullptr;const float a=row(key.key,key.title,refused?refused:key.description);
 const bool waiting=listening==-100-i;const char* value=waiting?"Press a key...":key.name.empty()?"None":key.name.c_str();
   // key pill: 26 u tall, width = max(76 u, text + 20 u), radius 7 u; 8 % white -> 12 % on hover, 42 % purple while listening
   const float w=std::max(76*U,TextWidth(bold,11*U,value)+20*U),right=areaW-12*U;const ImVec2 lo=at(right-w,13*U),hi=at(right,39*U);
@@ -2856,14 +2869,14 @@ const bool waiting=listening==-100-i;const char* value=waiting?"Press a key...":
  header("ABOUT","\xee\x80\xa1");
  {const float a=row("reset-all","Reset all settings","Resets every setting on this page to its default.");const bool armed=resetArmed>=0&&ImGui::GetTime()-resetArmed<3;
   bool changed=schematicRange!=4.5f||schematicDelay!=75||schematicPerTick!=1||itemProfiles.size()!=1||itemProfiles[0].name!="sword"||!itemProfiles[0].weapon||!itemProfiles[0].items.empty()||itemProfiles[0].customSpeed||itemProfiles[0].speed!=8||!itemProfiles[0].blocks.empty();
-  for(auto* option:MenuToggles())changed|=option->value!=option->initial;changed|=PublicOption().value;for(auto& key:menuKeys)changed|=key.code!=key.initialCode;
+  for(auto* option:MenuToggles())changed|=option->value!=option->initial;changed|=PublicOption().value!=PublicOption().initial;for(auto& key:menuKeys)changed|=key.code!=key.initialCode;
   if(button("reset-all",armed?"Click again to reset":"Reset all",areaW-12*U,(armed?150:92)*U,3,changed||armed,a)){
    if(!armed)resetArmed=ImGui::GetTime();
    else{for(const wchar_t* name:{L"schematic-place-range",L"schematic-place-delay",L"schematic-placements-per-tick",L"item-profiles"})WriteSetting(L"menu",name,nullptr,configPath.c_str());
     for(size_t k=0;k<itemProfiles.size()+4;++k)WriteSetting(L"menu",(L"item-profile-"+std::to_wstring(k)).c_str(),nullptr,configPath.c_str());
     for(auto* option:MenuToggles())WriteSetting(L"menu",Wide(option->key).c_str(),nullptr,configPath.c_str());
     for(auto& key:menuKeys){WriteSetting(L"menu",Wide(key.key).c_str(),nullptr,configPath.c_str());WriteSetting(L"menu",Wide(std::string(key.key)+"-code").c_str(),nullptr,configPath.c_str());}
-    LoadMenuSettings();SetPublicCommunity(false);profileOpen=-1;resetArmed=-1;}}}
+    LoadMenuSettings();if(PublicOption().value!=PublicOption().initial)SetPublicCommunity(PublicOption().initial);profileOpen=-1;resetArmed=-1;}}}
  ImGui::SetCursorPosY(y*s);ImGui::Dummy(ImVec2(1,1));FadeEdges(s,opacity);ImGui::EndChild();
 }
 }
@@ -2980,6 +2993,7 @@ void RefreshMenuKey(){
 void DrawMenu(float opacity,ImTextureID logo){
  RefreshMenuKey();
  windowFonts.clear();   // a new frame starts with no pushed window font
+ menuTyping=opened&&(ImGui::GetIO().WantTextInput||typingValue||(waypointsOpen&&waypointui::form.open&&waypointui::form.focus>=0));
  if(typingValue&&ImGui::GetFrameCount()-typingSeen>1){typing.clear();typingValue=false;}   // the panel with the typed value closed: Escape and the menu key act again
  PublicTick();   // PUBLIC answers (installs, revocations, updates) are handled even while the menu is closed
  // "Background blur": blurred game frame under the HUD and the menu, faded with the menu opening

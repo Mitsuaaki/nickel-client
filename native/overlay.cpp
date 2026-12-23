@@ -158,7 +158,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd,UINT message,WPARAM wparam,LPARAM lparam){
  if(overlay::DevFocus()&&(message==WM_KILLFOCUS||(message==WM_ACTIVATE&&LOWORD(wparam)==WA_INACTIVE)||(message==WM_ACTIVATEAPP&&!wparam)||(message==WM_NCACTIVATE&&!wparam)))
   return message==WM_NCACTIVATE?TRUE:0;
  const bool menuKey=(message==WM_KEYDOWN||message==WM_SYSKEYDOWN)&&!(lparam&(1LL<<30))&&overlay::MenuKeyMatches(wparam,lparam);
- if(menuKey&&!overlay::RecordingKey()&&overlay::CanToggleNow()){QueueMenuToggle();return 0;}
+ if(menuKey&&!overlay::RecordingKey()&&!overlay::TypingInMenu()&&overlay::CanToggleNow()){QueueMenuToggle();return 0;}
  if(message==WM_KILLFOCUS||message==WM_DESTROY||(message==WM_ACTIVATEAPP&&!wparam))overlay::CancelBindInput();
  if(message==WM_KILLFOCUS||message==WM_DESTROY)menuCommand.store(MenuCommand::Close);
  if(message==WM_KEYDOWN&&wparam==VK_ESCAPE&&overlay::MenuIsOpen()&&!overlay::RecordingKey()){menuCommand.store(MenuCommand::Close);return 0;}

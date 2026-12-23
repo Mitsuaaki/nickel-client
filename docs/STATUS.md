@@ -170,6 +170,10 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   panel says that this version of the game draws only one of them.
 - Script modules: a cleared key stays cleared, the Hold and Hold Off modes come back at the next start, and a module that
   follows its key by itself no longer offers them. Dot commands still answer while No Packet blocks everything else.
+- The menu key types in a text field (search, waypoint form) instead of closing the menu. Item Inspect (V) and the world
+  map (M) keep their default keys after a config is loaded, and a key cleared by the player stays cleared. A key that
+  is already used says so on the row being edited, also for the two menu keys and for the keys of the MiniMap, Waypoints
+  and Pack Switcher windows. Reset all leaves the community page as it is by default.
 <!--end-->
 ## Local integration checks (3.0.0)
 

@@ -17,6 +17,7 @@ void CloseMenu(HWND hwnd);
 float MenuProgress(float dt);
 bool FontsRebuild();   // renderer, before NewFrame: true when sizes were added and the font texture must be recreated
 bool RecordingKey();
+bool TypingInMenu();   // a text field of the menu takes the keys (read on the window thread)
 bool MenuKeyMatches(unsigned long long wparam,long long lparam);   // the key message is the menu key (Right Shift by default)
 // A zero generation means the key was captured outside gameplay.
 unsigned long long BindGeneration();

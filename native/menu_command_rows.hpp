@@ -4,8 +4,8 @@ namespace binds {
 template<class Row,class Button,class At>
 static void draw(ImDrawList* d,float s,float areaW,float U,Row row,Button button,At at){
     const float right=areaW-12*U;
-    const bool warning=error&&GetTickCount64()<errorUntil;
-    const auto intro=row("cmd-add","Command binds",warning?error:"Server /home or Nickel .help.");
+    const char* warning=refusedMenuKey<0?refusal():nullptr;
+    const auto intro=row("cmd-add","Command binds",warning?warning:"Server /home or Nickel .help.");
     if(button("cmd-add-button","Add",right,76*U,1,entries.size()<nickel::bind::limit,intro)){
         recording=-1;listening=-1;focus=int(entries.size());entries.emplace_back();
     }
@@ -37,13 +37,13 @@ static void draw(ImDrawList* d,float s,float areaW,float U,Row row,Button button
         edit("##second",c.second,x+w+8*U,c.mode==Mode::HoldOff?"On press (optional)":c.mode==Mode::Hold?"On release (optional)":"Next press (optional)",false);
         const bool wait=recording==i;
         const auto label=wait?std::string("..."):keyName(c.key);
-        if(button("key",Fit(semibold,15,label,68*U).c_str(),right-36*U,80*U,wait?1:0,true,a)){
+        if(button("key"+std::to_string(i),Fit(semibold,15,label,68*U).c_str(),right-36*U,80*U,wait?1:0,true,a)){
             recording=wait?-1:i;listening=-1;listeningSetting=nullptr;listeningModule=nullptr;
         }
         if(choose("##commandMode",d,c.mode,at(modeX,12*U),at(keyX-6*U,40*U),s,a)){
             recording=-1;c.reset();save();
         }
-        if(button("remove","x",right,30*U,3,true,a))remove=i;
+        if(button("remove"+std::to_string(i),"x",right,30*U,3,true,a))remove=i;
         ImGui::PopID();
     }
     if(remove>=0){entries.erase(entries.begin()+remove);recording=-1;focus=-1;save();}

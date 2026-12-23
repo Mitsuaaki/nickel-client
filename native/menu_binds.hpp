@@ -12,9 +12,11 @@ static std::mutex guard;
 static std::vector<Request> pending;
 static const char* error=nullptr;
 static uint64_t errorUntil=0,saveAt=0;
+static int refusedMenuKey=-1;   // row of the Settings page whose new key was refused
+static const char* refusal(){return error&&GetTickCount64()<errorUntil?error:nullptr;}
 static int focus=-1;
 static void tick();
-static void warn(const char* label){error=label;errorUntil=GetTickCount64()+3000;}
+static void warn(const char* label){error=label;errorUntil=GetTickCount64()+3000;refusedMenuKey=-1;}
 static bool eligible(const std::string& id){
     return id!="click_gui"&&id!="world_seed"&&!(id.rfind("script.",0)==0&&ScriptFollowsKey(id));
 }
@@ -65,6 +67,19 @@ static bool reserved(int vk){
     if(notices.size()<16)notices.push_back({8,"Keybind",lang::Tr("Shortcut already used")});
     return true;
 }
+// Keys that open a window of an enabled module act before any command.
+static bool opener(int vk){
+    static constexpr const char* windows[][2]={{"minimap","world_map_key"},{"waypoints","manager_key"},{"pack_switcher","manager_key"}};
+    for(auto& window:windows){
+        const auto* item=ModuleById(window[0]);
+        if(!item||!item->enabled)continue;
+        for(const auto& setting:item->settings)if(setting.id==window[1]){
+            const auto bar=setting.text.find('|');
+            if(bar!=std::string::npos&&atoi(setting.text.c_str()+bar+1)==vk)return true;
+        }
+    }
+    return false;
+}
 static bool mapped(int vk){
     return vk==menuKeys[0].code||vk==menuKeys[1].code||
         nickel::bind::mappedKey(configKeys,vk)||nickel::bind::mappedKey(keycodes,vk);
@@ -75,7 +90,7 @@ static bool record(unsigned vk,long long param){
     if(vk==VK_ESCAPE){recording=-1;return true;}
     const int key=vk==VK_DELETE||vk==VK_BACK?0:int(vk);
     if(key){
-        if(MenuKeyIs(vk,param)||mapped(key)||nickel::bind::commandKey(entries,key,&entries[row])){warn("Shortcut already used");return true;}
+        if(MenuKeyIs(vk,param)||mapped(key)||opener(key)||nickel::bind::commandKey(entries,key,&entries[row])){warn("Shortcut already used");return true;}
     }
     entries[row].key=key;entries[row].reset();recording=-1;error=nullptr;save();
     return true;
