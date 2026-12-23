@@ -137,6 +137,15 @@ dispatch, preserving the next command across menu and focus transitions. Newly
 assigned module and command keys cannot collide. An older imported module key
 takes priority over a private command on the same key.
 
+## Module review after 3.0.0
+
+Every module was read again and played by hand on 1.26.71.1 on the local test server. What changed:
+
+- Auto Anchor and Auto Crystal: picking another slot no longer stops a visible Auto Anchor sequence, which ends on the
+  slot picked and has 1500 ms to finish. The game's own click no longer places the glowstone chosen by the module, nor
+  the obsidian held while Auto Crystal is about to place a crystal. In game at 800 ms of ping, Ghost Use on and off, slot
+  changed or not: charged and detonated each time. Auto Crystal at 150 ms: crystals placed and broken, obsidian kept.
+<!--end-->
 ## Local integration checks (3.0.0)
 
 The local launcher and in-game menu both use version 3.0.0. Keep this build

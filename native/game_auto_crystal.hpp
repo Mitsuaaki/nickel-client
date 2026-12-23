@@ -17,7 +17,9 @@
 //   passed since the last valid target. Then, between silent begin/end: place target and Place Delay passed
 //   -> item used on the top face of the block (transaction type 0, no swing); break target and Break Delay
 //   passed -> arm swing (kind 4) and attack transaction. Timers restart when they fire (strictly greater).
-// - BuildBlock: the game's own placement is cancelled while the module is busy.
+// - BuildBlock: the game's own placement is cancelled while the module is busy and, without Require Crystal, as soon as
+//   the player aims at a valid target with another block in hand and a crystal in the hotbar: the click reaches the game
+//   before the module sees the button, and would place the obsidian held.
 // - Disabling cancels the module's sequence, restarts the three timers and clears the busy flag.
 #pragma once
 #include "game_actions.hpp"
@@ -88,6 +90,8 @@ inline void AutoCrystalWork(){auto& s=AutoCrystal();if(s.resetPending.exchange(f
 inline void AutoCrystalTick(){auto& s=AutoCrystal();if(s.fault)return;__try{AutoCrystalWork();}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&s.fault,1);if(actionLog)actionLog("Auto Crystal: fault caught, module stopped until restart");}}
 
 // BuildBlock: true cancels the game's own placement.
-inline bool AutoCrystalBuildCancel(){auto& s=AutoCrystal();return s.enabled&&s.busy;}
+inline bool AutoCrystalBuildCancel(){auto& s=AutoCrystal();if(!s.enabled)return false;if(s.busy)return true;if(s.requireCrystal)return false;
+ Context c{};if(!Local(&c)||!StickyHasInput(c)||ActionNameIs(ActionHeld(c,c.actor),"end_crystal")||!ActionHasItem(c,c.actor,"end_crystal"))return false;
+ AutoCrystalTarget t{};AutoCrystalAim(c,&t);return t.valid;}
 inline bool AutoCrystalBuildCancelGuarded(){if(AutoCrystal().fault)return false;__try{return AutoCrystalBuildCancel();}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&AutoCrystal().fault,1);return false;}}
 }

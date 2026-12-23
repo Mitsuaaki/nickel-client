@@ -22,7 +22,7 @@
 #include <vector>
 
 namespace game {
-constexpr int kZipLine=17;   // action planner module id
+constexpr int kZipLine=28;   // action planner module id
 struct ZipLineShared{std::atomic<bool> enabled{false},roof{true},autoJump{true},ghost{true},resetPending{false},active{false};std::atomic<int> extend{2},placements{2},delay{0};
  int32_t y=0;bool hasY=false;int64_t last=0;bool hasLast=false;volatile long fault=0;};   // y / hasY / last / hasLast: action thread only
 inline ZipLineShared& ZipLine(){static auto* s=new ZipLineShared;return *s;}

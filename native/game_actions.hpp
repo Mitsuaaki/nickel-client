@@ -113,10 +113,13 @@ inline void UseItemToward(const Context& c,uintptr_t actor,uint64_t stack,const 
 inline void ActionSwing(const Context& c,uintptr_t actor,int kind){const uint64_t f=Virtual0(c,actor,VT_ACTOR(0x368));if(f)reinterpret_cast<void(*)(uintptr_t,int,int)>(f)(actor,kind,0);}
 
 // ---- sequences
+// Exact block name: a substring test would take "stairs" for air.
+inline bool AirBlockName(const char* name){return !strcmp(name,"air")||!strcmp(name,"minecraft:air");}
 struct ActionCtx{const Context* c;uintptr_t actor;int32_t original;int32_t silent;int32_t* silentSlot;bool* silentHas;int32_t last;bool lastHas;};
 using ActionStep=std::function<int(ActionCtx&)>;   // 0 wait, 1 next, 2 cancel
 using ActionCondition=std::function<bool(uintptr_t,int64_t)>;   // (actor, sequence start in ns)
-struct ActionSequence{int module=0;std::vector<ActionCondition> conditions;std::vector<ActionStep> steps;std::function<void(int)> done;int silent=0;bool rotation=false;};
+struct ActionSequence{int module=0;std::vector<ActionCondition> conditions;std::vector<ActionStep> steps;std::function<void(int)> done;int silent=0;bool rotation=false;
+ bool keepOnSwitch=false;};   // keepOnSwitch: a visible sequence goes on when the player picks another slot
 struct ActionRecord{ActionSequence seq;uintptr_t actor=0;int64_t start=0;size_t index=0;int32_t original=0,silentSlot=0,left=-1;bool silentHas=false,finished=false;int result=0;};   // left: selection after the last frame (-1: none yet)
 struct ActionPlanner{std::recursive_mutex guard;std::vector<ActionRecord> records;struct Recent{int32_t slot;int64_t at;};std::vector<Recent> recent;
  int64_t lastDone=0;bool hasLastDone=false,window=false,resync=false;std::atomic<bool> fault{false};};
@@ -130,8 +133,9 @@ inline void ActionSwitch(ActionCtx& x,int slot){x.last=slot;x.lastHas=true;
  if(int32_t* s=ActionSelected(x.actor)){const bool changed=*s!=slot;*s=slot;if(changed)SendMobEquipment(*x.c,x.actor,slot);}}
 inline void ActionSilentBegin(ActionCtx& x){if(x.silent==1&&*x.silentHas)if(int32_t* s=ActionSelected(x.actor))*s=*x.silentSlot;}
 inline void ActionSilentEnd(ActionCtx& x){if(x.silent==1)if(int32_t* s=ActionSelected(x.actor))*s=x.original;}
-inline void ActionRestore(ActionCtx& x){if(int32_t* s=ActionSelected(x.actor))*s=x.original;
- if(x.silent==1&&*x.silentHas){SendMobEquipment(*x.c,x.actor,x.original);*x.silentHas=false;}}
+inline void ActionRestore(ActionCtx& x){bool changed=false;if(int32_t* s=ActionSelected(x.actor)){changed=*s!=x.original;*s=x.original;}
+ if(x.silent==1){if(*x.silentHas){SendMobEquipment(*x.c,x.actor,x.original);*x.silentHas=false;}}
+ else if(changed)SendMobEquipment(*x.c,x.actor,x.original);}   // announced at once, as in ActionSwitch
 // Slot search: the selected slot first, then the hotbar (0..min(size,9)-1).
 inline bool ActionFind(const Context& c,uintptr_t actor,const std::function<bool(uint64_t)>& match,int* slot){int32_t* sel=ActionSelected(actor);const uint64_t box=ActionContainer(actor);if(!sel||!box)return false;
  if(match(ActionStackAt(c,box,*sel))){*slot=*sel;return true;}
@@ -207,7 +211,7 @@ inline void ActionFrameWork(){auto& p=Planner();std::vector<std::pair<std::funct
   else{for(auto& r:p.records){if(r.finished)continue;if(r.actor!=c.actor){ActionFinish(&c,r,1);continue;}
     // The player picked another slot (Auto Anchor sent them back to the anchor after they took their totem).
     if(int32_t* s=ActionSelected(c.actor))if(*s!=(r.left>=0?r.left:r.original)){r.original=*s;
-     if(r.seq.silent!=1){ActionFinish(&c,r,1);continue;}
+     if(r.seq.silent!=1&&!r.seq.keepOnSwitch){ActionFinish(&c,r,1);continue;}
      if(r.silentHas)SendMobEquipment(c,c.actor,r.silentSlot);}   // the game announced the player's slot: the silent one again
     bool ok=true;for(auto& cond:r.seq.conditions)if(!cond(r.actor,r.start)){ok=false;break;}if(!ok){ActionFinish(&c,r,1);continue;}
     while(r.index<r.seq.steps.size()){ActionCtx x{&c,r.actor,r.original,r.seq.silent,&r.silentSlot,&r.silentHas,0,false};

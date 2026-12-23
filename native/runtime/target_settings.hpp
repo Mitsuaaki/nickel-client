@@ -98,6 +98,7 @@ static void SyncAutoAnchor() {
             }
             if (game::InstallBlockActionHooks(WriteLog) == 1) {
                 game::buildObserve = game::AutoAnchorBuildGuarded;
+                game::buildCancel = BuildCancels;
             }
         }
     }

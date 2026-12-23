@@ -125,7 +125,6 @@ static void AttachRotations(){static bool ready=false;if(ready)return;ready=game
  if(ready){game::RotInstall();game::rotationGameUpdate=game::DerpTick;game::utilityTick=game::UtilityTick;game::sprintUtility=game::JumpInput;game::InstallFreeCameraHooks(overlay::WriteLog);if(overlay::WriteLog)overlay::WriteLog("Rotations: rotation manager attached (GameUpdate, LevelTick, screen, camera, PlayerAuthInput)");}}
 // Combat modules that submit action sequences, run on the action thread before the planner
 static void CombatActionFrames(){game::AutoAnchorTick();game::AutoWebTick();game::LavaTick();game::AnchorOptimizerTick();game::ZipLineTick();game::AutoCrossbowTick();game::AutoCrystalTick();game::PvpBotFrame();game::CritUpdate();}
-// BuildBlock cancel shared by Schematics (auto place) and Auto Crystal (busy)
 // Attack event subscribers: Hit Select can cancel; Auto Mace records the hit
 static bool CombatAttackCancel(uintptr_t local,uintptr_t target){if(game::CritArm(local,target))return true;const bool cancel=game::HitSelectCancel(local,target);if(!cancel)game::AutoMaceAttack(target);return cancel;}
 // GameUpdate and screen-render subscribers of the Combat modules
@@ -143,7 +142,8 @@ static void PlayerInventorySend(uintptr_t packet){
 static bool PlayerReceives(uintptr_t packet){
  if(game::InvTweaks().enabled)game::IvReceive(packet);
  game::PlayerBReceive(packet);return game::PlayerReceive(packet);}
-static bool BuildCancels(){return game::SchematicCancelBuild()||game::AutoCrystalBuildCancelGuarded();}
+// BuildBlock cancel shared by Schematics (auto place), Auto Crystal and Auto Anchor
+static bool BuildCancels(){return game::SchematicCancelBuild()||game::AutoCrystalBuildCancelGuarded()||game::AutoAnchorBuildCancelGuarded();}
 
 namespace overlay {
 namespace {
