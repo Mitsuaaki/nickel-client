@@ -185,13 +185,15 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
 - Player Log (Utility, off by default) tells in the chat who joins or leaves the server, also outside the render
   distance. It reads the game's player list once a second on the client level tick, up to 4096 entries (Player List
   stops at 50 names), without the local player and the colour codes. A change is told when two readings in a row show
-  it. A list is only learned during its first 5 seconds (world joined, module switched on), and again when it empties
-  and fills within 8 seconds, as on a transfer between servers: the last other player who leaves is told after those 8
-  seconds. More than 8 changes at once give one line with the numbers. Save to File adds every change to
-  `%APPDATA%\Nickel\player-log.txt` (date, time, + or -, name, server address or "local world"); at 5 MB the file keeps
-  its newest half. The rules are in `game_player_log_rules.hpp`, without game access. To check in game: a second player
-  who joins and leaves with the module on, far away and alone with you, a join on a server with players already there,
-  a change of world, the file, both modules (Visual Range, Player Log) on together.
+  it. A list is only learned during its first 5 seconds (world joined, module switched on), and again on a transfer
+  between servers, when the list empties and fills or when several players are all replaced between two readings. With
+  one other player a transfer cannot be told from a leave and a join, so both are told; the only other player who
+  leaves is told after 8 seconds. More than 8 changes at once give one line with the numbers. Save to File adds every
+  change to `%APPDATA%\Nickel\player-log.txt` (date, time, + or -, name, server address or "local world"); at 5 MB the
+  file keeps its newest half. The rules are in `game_player_log_rules.hpp`, without game access, and have their own test
+  (`player_log_checks`). To check in game: a second player who joins and leaves with the module on, far away and alone
+  with you, a join on a server with players already there, a change of world, the file, both modules (Visual Range,
+  Player Log) on together.
 - The panel of Auto Clicker says how a module key repeats clicks while it is held: the key in Hold mode and the Hold
   setting, which asks for the attack button, off. Right Clicker works the same way with Only When Holding off; its panel
   keeps the hint about the two item lists, because a module shows one hint. To check in game: both clickers with a key

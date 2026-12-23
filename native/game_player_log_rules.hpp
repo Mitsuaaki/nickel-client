@@ -72,12 +72,25 @@ inline const Player* Find(const Players& players, uint64_t key) {
     return at != players.end() && at->key == key ? &*at : nullptr;
 }
 
+// None of the players told so far is in the list any more. The name is compared too: two servers can use the same id.
+inline bool AllGone(const Players& known, const Players& now) {
+    return std::none_of(known.begin(), known.end(), [&](const Player& player) {
+        const Player* here = Find(now, player.key);
+        return here != nullptr && here->name == player.name;
+    });
+}
+
 // Compares the list, without the local player, with the players told so far. `entries` counts the local player too, so
-// 0 means that the server has not sent a list. Nothing is told while a list is new, nor when it empties and fills again.
+// 0 means that the server has not sent a list. Nothing is told while a list is new, nor when the player is moved to
+// another server: the list then empties and fills again, or several players are replaced between two comparisons. With a
+// single other player this cannot be told from someone leaving and someone joining, so those changes are told.
 // A change counts once two comparisons in a row show it: an entry that is added and removed at once is not a player.
 inline Changes Compare(Watch& watch, Players now, size_t entries, uint64_t ms) {
     Changes changes;
-    if (!watch.ready || (watch.emptied != 0 && !now.empty())) {
+    const bool several = watch.known.size() > 1;
+    const bool refilled = watch.emptied != 0 && !now.empty() && (several || now.size() > 1);
+    const bool swapped = several && !now.empty() && ms >= watch.settled && AllGone(watch.known, now);
+    if (!watch.ready || refilled || swapped) {
         watch = Watch{};
         watch.ready = true;
         watch.started = ms;
@@ -96,6 +109,10 @@ inline Changes Compare(Watch& watch, Players now, size_t entries, uint64_t ms) {
             watch.emptied = ms;
         }
         if (ms - watch.emptied < kRefillMs) {
+            return changes;
+        }
+        if (several) { // everyone at once: another server, where nobody else is
+            watch = Watch{};
             return changes;
         }
         watch.last.clear();
