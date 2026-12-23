@@ -35,6 +35,7 @@ int main(){
  {check(nametag_name(true,true,"Plain","Custom")=="Custom","name player display custom");
   check(nametag_name(true,true,"Plain","")=="Plain","name player empty custom falls back");
   check(nametag_name(true,false," Plain ","Custom")=="Plain","name player flag off plain");
+  check(nametag_name(true,false,"\xC2\xA7" "aPlain","Custom")=="Plain","name player plain without colour codes");
   check(nametag_name(false,true,"Plain","Custom")=="Custom","name mob custom preferred");
   check(nametag_name(false,true,"Plain","").empty(),"name mob empty custom fallback signal");
   check(nametag_name(false,false,"Plain"," Custom ")=="Custom","name mob custom regardless flag");}

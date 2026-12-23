@@ -23,7 +23,7 @@ inline std::string clean_nametag(std::string_view raw,bool formatted){
  size_t a=0,b=out.size();while(a<b&&tag_space(out[a]))++a;while(b>a&&tag_space(out[b-1]))--b;return std::string(out.substr(a,b-a));
 }
 inline std::string nametag_name(bool player,bool useDisplay,std::string_view plain,std::string_view display){
- if(player){if(useDisplay){std::string custom=clean_nametag(display,true);if(!custom.empty())return custom;}return clean_nametag(plain,false);}
+ if(player){if(useDisplay){std::string custom=clean_nametag(display,true);if(!custom.empty())return custom;}return clean_nametag(plain,true);}
  return clean_nametag(display,true);
 }
 inline uint32_t nametag_health_color(float hp){
