@@ -1370,7 +1370,7 @@ void DrawHud(ImTextureID logo){
    presence.Share(server,self,local&&Flag(*users,"share",false));
    game::PlayerNames names{};uint64_t rva{};
    if(game::ReadPlayerNames(&names,&rva)==1)
-    for(int i=0;i<names.count;i++)if(nickel::practice::Presence::Visible(server,names.names[i]))roster.emplace_back(names.names[i]);
+    for(int i=0;i<names.count;i++)if(nickel::practice::Presence::Visible(server,names.names[i]))roster.emplace_back(game::StripFormatting(names.names[i]));
   }
   if(ModuleEnabled(users)&&(options.session.joined||hudEditing)){
    auto rows=roster;rows.insert(rows.begin(),"Nickel ("+std::to_string(roster.size())+")");
@@ -1735,7 +1735,7 @@ void DrawHud(ImTextureID logo){
     if(game::Camera().lastFov>0)add(right,"FOV: %.1f",game::Camera().lastFov*57.29578f);
     if(known&&Flag(*debug,"target",true)){static const char* faces[6]={"Down","Up","North","South","West","East"};
      if(extra.target==1){add(group,"Targeted Block: %d %d %d (%s)",extra.block[0],extra.block[1],extra.block[2],extra.face<6?faces[extra.face]:"?");if(extra.blockName[0])group.push_back(extra.blockName);}
-     else if(extra.target==2)add(group,"Targeted Entity: %s (%.1f blocks)",extra.entityName,extra.entityDistance);flush(right);}}
+     else if(extra.target==2)add(group,"Targeted Entity: %s (%.1f blocks)",game::StripFormatting(extra.entityName).c_str(),extra.entityDistance);flush(right);}}
    const float k=num(*debug,"scale",1),font=14*k,row=16*k,pad=2*k,shade=std::clamp(std::round(font/18),1.f,2.f);const bool shadow=Flag(*debug,"text_shadow",true);const int back=(int)(255*num(*debug,"background_opacity",55)/100);
    auto column=[&](const std::vector<std::string>& lines,bool rightSide){float y=pad;for(auto& text:lines){if(text.empty()){y+=row;continue;}const float w=hudWidth(regular,font,text.c_str()),x=rightSide?io.DisplaySize.x-pad-w-2*pad:pad;d->AddRectFilled(ImVec2(x,y),ImVec2(x+w+2*pad,y+row),IM_COL32(0,0,0,back));
      if(shadow)hudText(regular,font,ImVec2(x+pad+shade,y+(row-font)/2+shade),text.c_str(),IM_COL32(0,0,0,160));hudText(regular,font,ImVec2(x+pad,y+(row-font)/2),text.c_str(),IM_COL32(224,224,224,255));y+=row;}};
@@ -2213,7 +2213,7 @@ void DrawHud(ImTextureID logo){
     for(const auto& h:heard){std::string label;const int cat=game::ClassifySound(h.name,h.volume,label);if(!Flag(*soundEsp,cats[cat],cat<6))continue;
      const float dx=h.pos[0]-feet[0],dy=h.pos[1]-feet[1],dz=h.pos[2]-feet[2];if(std::sqrt(dx*dx+dy*dy+dz*dz)>range)continue;
      const game::JumpBody* who=nullptr;float best=4;for(int i=0;i<nb;++i){const float ex=bodies[i].feet[0]-h.pos[0],ey=bodies[i].feet[1]+.9f-h.pos[1],ez=bodies[i].feet[2]-h.pos[2],e=ex*ex+ey*ey+ez*ez;if(e<best){best=e;who=&bodies[i];}}
-     if(who&&who->local&&!self)continue;if(playersOnly&&!who)continue;if(names&&who&&!who->local){char n[64]{};if(game::PlayerName(who->id,n,sizeof(n)))label=std::string(n)+": "+label;}
+     if(who&&who->local&&!self)continue;if(playersOnly&&!who)continue;if(names&&who&&!who->local){char n[64]{};if(game::PlayerName(who->id,n,sizeof(n)))label=game::StripFormatting(n)+": "+label;}
      const float age=(float)(GetTickCount64()-h.tick)/1000.f,fade=std::clamp(1-age/duration,0.f,1.f);
      if(box){game::WorldBox b{};for(int k=0;k<3;++k){b.low[k]=h.pos[k]-.2f;b.high[k]=h.pos[k]+.2f;}b.color[0]=boxColor.x;b.color[1]=boxColor.y;b.color[2]=boxColor.z;b.color[3]=boxColor.w*fade;b.depth=depth;worldFrame.boxes.push_back(b);}
      const Clip c=clip(h.pos[0],h.pos[1]+.35f,h.pos[2]);if(c.w>0){const ImVec2 at=toScreen(c);const float size=13*scale,w=TextWidth(regular,size,label.c_str());const ImVec2 p(std::round(at.x-w/2),std::round(at.y-size));

@@ -116,6 +116,7 @@
 #include "game_movement_sim.hpp"
 #include "game_schematic.hpp"
 #include "game_chat_commands.hpp"
+#include "game_items.hpp"
 #include "movement/path_finder_rules.hpp"
 #include <algorithm>
 #include <map>
@@ -987,9 +988,10 @@ inline void PfWanderTick(PfController& k,const PfP& cell,PfProcOut& o){auto& w=k
   const float a=(float)(w.rng()>>8)*5.960464477539063e-08f*6.2831854820251465f;const float d=((float)(w.rng()>>8)*5.960464477539063e-08f*0.5f+0.5f)*(float)w.radius;
   w.target=PfP{(int)(cosf(a)*d)+cell.x,cell.y,(int)(sinf(a)*d)+cell.z};w.hasGoal=true;w.goalId=k.nextId++;}
  o.hasGoal=true;o.goal.kind=2;o.goal.p=w.target;o.goalId=w.goalId;o.status="Wandering to "+std::to_string(w.target.x)+" "+std::to_string(w.target.z);}
-// Follow target: a player other than the local one whose name equals (ASCII case-insensitive); feet position, dead (health <= 0), airborne.
+// Follow target: a player other than the local one whose name equals (ASCII case-insensitive, with or without its colour
+// codes); feet position, dead (health <= 0), airborne.
 inline bool PfFindTarget(const PfSelf& s,const std::string& name,float* feet,bool* dead,bool* air){bool found=false;const std::string want=PfLower(name);
- ForEachActor(s.c,[&](uintptr_t a){if(a==s.actor)return true;uint64_t id{};char nm[64]{};if(!RuntimeId(a,&id)||!PlayerName(id,nm,sizeof(nm)))return true;if(PfLower(nm)!=want)return true;
+ ForEachActor(s.c,[&](uintptr_t a){if(a==s.actor)return true;uint64_t id{};char nm[64]{};if(!RuntimeId(a,&id)||!PlayerName(id,nm,sizeof(nm)))return true;if(PfLower(nm)!=want&&PfLower(StripFormatting(nm))!=want)return true;
   float p[3];uintptr_t reg{},off{};uint32_t en{};if(!ActorPos(a,p)||!ActorEntity(a,&reg,&en))return true;float lift=0;if(Element(reg,en,"OffsetsComponent",0x44,&off))Read(off,&lift);if(!(lift>=0.f&&lift<8.f))lift=0;
   feet[0]=p[0];feet[1]=p[1]-lift;feet[2]=p[2];float cur{},mx{};*dead=Attribute(reg,en,V70(6,7),&cur,&mx)&&cur<=0.f;*air=!ActionOnGround(a);found=true;return false;});return found;}
 inline void PfFollowTick(PfController& k,const PfSelf& s,const PfP& cell,PfProcOut& o){auto& f=k.follow;const int64_t now=PfNow();float p[3];bool dead=false,air=false;

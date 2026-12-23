@@ -200,7 +200,8 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   setting, which asks for the attack button, off. Right Clicker works the same way with Only When Holding off; its panel
   keeps the hint about the two item lists, because a module shows one hint. To check in game: both clickers with a key
   in Hold mode, clicks while the key is down and none after it is released.
-- **Path Finder commands** typed while the module is off now answer in the chat that it must be turned on first. The answer only went to the log until the module had been enabled once.
+- Path Finder commands typed while the module is off now answer in the chat that it must be turned on first. The answer
+  only went to the log until the module had been enabled once.
 - Base Finder > Ground outlines draws each flagged chunk as a flat square on its surface, which stays where it is, with
   a light fill, both visible through the ground. The surface is the median height of the highest ground block of 16
   columns, noted while the subchunks are scanned (leaves and barriers do not count, water and lava do). In the Nether,
@@ -259,6 +260,8 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   told right under its setting too, because the message at the top of the panel can be out of sight. The styles of ESP
   read "3D" and "2D" (saved as before). Entries typed by the player in a list, such as saved waypoints, are shown whole:
   they were cut at their last colon.
+- Colour codes a server puts in the name it gives to a player are no longer drawn as text ("§aSteve") by Nametags without
+  Use Displayname, by Nickel Users, Sound ESP and Debug Overlay, and `.follow` finds such a player by the plain name.
 <!--end-->
 ## Local integration checks (3.0.0)
 
