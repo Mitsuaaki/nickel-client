@@ -147,6 +147,7 @@ inline bool MoveCCanGlide(const Context& c){if(ActionOnGround(c.actor))return fa
  const uint64_t item=ActionItem(chest);const uint64_t top=item?Virtual0(c,item,VT_ITEM(0x120)):0;const int maximum=top?reinterpret_cast<short(*)(uint64_t)>(top)(item):0;if(maximum>0&&ArmorDurability(c,chest)<=1)return false;
  if(LocalHas(c,0x78e89f39u)||LocalHas(c,0x832a2768u)||LocalFlying(c))return false;
  const uintptr_t f=MoveCFlagsElement(c);if(!f)return true;uint64_t v{};return Read(f,&v)&&!((v>>2)&1);}
+inline bool Move2ElytraFlight(const Context& c){return MoveCGliding(c)&&MoveCCanGlide(c);}   // No Fall (jump_and_fall.hpp)
 inline void MoveCElytraEdge(bool on){auto& m=MoveC();if(m.wasElytra.exchange(on)==on)return;   // enabled or disabled: cancel the sequences, drop the inventory request, reset the flags
  m.cancelSequence=true;m.inventoryRequest=false;m.wasGliding=false;m.redeployTicks=0;m.antiKickTicks=0;InvCancel(kElytraAction);}
 inline void MoveCElytraFirework(const Context& c,float horizontal){auto& m=MoveC();if(m.fireworkSpeed.load()<=horizontal)return;   // too fast already

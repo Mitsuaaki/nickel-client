@@ -27,6 +27,8 @@ inline constexpr Hint hints[] = {
     {"misplace", "A stationary target may have no new position to display."},
     {"piercing", "An obstacle can still prevent an interaction on the server."},
     {"no_fall", "Fall damage depends on the world. Check the result before relying on it."},
+    {"velocity", "100% keeps the normal knockback. Lower the multipliers to take less."},
+    {"speed", "0.1 is the normal walking speed. Raise it to move faster."},
     {"jesus", "Movement on water depends on the rules of the world."},
     {"phase", "The world can correct your position near solid blocks."},
     {"look_tp", "The world can refuse a blocked or unreachable destination."},

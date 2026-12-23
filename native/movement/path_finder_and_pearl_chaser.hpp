@@ -1609,10 +1609,12 @@ inline bool PfAutoEat(PfController& k,const PfSelf& s,const PfConfig& cfg){
  if(!s.onGround||k.exec.waterPending)return false;float hunger{},mx{};if(!Attribute(s.c.registry,s.c.entity,V70(1,2),&hunger,&mx)||14.f<hunger)return false;
  int slot{};if(!PfHotbarFind(s,[&](uint64_t st){return PfEdible(s.c,st);},&slot))return false;int32_t* sel=ActionSelected(s.actor);if(!sel)return false;
  if(*sel==slot){UseItem(s.c,s.actor,ActionHeld(s.c,s.actor),false);k.eatNs=PfNow();k.eatTimer=true;k.eating=true;}else *sel=slot;return true;}
+inline bool AutoBlockUsable(uint64_t block);   // game_auto_block.hpp: blocks that answer a right click
 // Auto Eat (module): when hunger or health is at its threshold or below, selects food in the hotbar and holds the use
 // button, as the player would, until the meal is over (hunger went up, or 1900 ms: a meal lasts 1600), then returns to
 // the slot held before. It waits until the player has not pressed a mouse button for 600 ms (fighting, mining, using
-// an item) and while an interface is open, and stops if the player picks another slot. Low health eats golden apples
+// an item), while an interface is open and while the crosshair is on a chest, a door or another block that a right click
+// uses, and stops if the player picks another slot. Low health eats golden apples
 // first (then waits 4 s for their regeneration instead of eating the next one), other food only below full hunger.
 struct AutoEatShared{std::mutex guard;bool enabled=false,onHunger=true,onHealth=false;float hunger=14,health=10;
  bool eating=false,golden=false;int32_t back=-1,slot=-1;int64_t start=0,rest=0,busy=0;float before=0;};
@@ -1634,6 +1636,8 @@ inline void AutoEatWork(){auto& s=AutoEat();std::lock_guard<std::mutex> lock(s.g
  const bool hurt=s.onHealth&&healthKnown&&health<=s.health,hungry=s.onHunger&&hunger<=s.hunger;
  int slot=hurt?AutoEatSlot(c,true):-1;s.golden=slot>=0;if(slot<0&&(hungry||(hurt&&hunger<20.f)))slot=AutoEatSlot(c,false);
  if(slot<0)return;
+ {uint64_t hit{};int32_t kind=-1,pos[3]{};const uint64_t region=ActorRegion(c);
+  if(region&&CrosshairHit(c,&hit,&kind)&&kind==0&&Read(hit+0x20,&pos[0])&&Read(hit+0x24,&pos[1])&&Read(hit+0x28,&pos[2])&&AutoBlockUsable(RegionBlock(c,region,pos)))return;}
  // one press held for the whole meal (stop() releases it): a press per frame would count as that many clicks
  s.back=*sel;s.slot=slot;*sel=slot;s.before=hunger;s.start=ActionNs();s.eating=true;overlay::ForceButton(1,true,1900000000);}
 // A fault (world change) stops Auto Eat for this world instead of the game; /EHa unwinds the lock_guard.
@@ -1838,7 +1842,7 @@ inline void PfSprintWork(uint64_t input,uint64_t state,uint64_t movement){auto& 
  uint32_t out=dir|(bits&0xfffe1fffu);uint8_t& flags=*(uint8_t*)(input+0x60);uint8_t f=flags;
  if(!hold){out=(jump&&!sh.lastJump.load()?1u<<25:0u)|(jump?0x4000080u:0u)|dir|(bits&0xf9fe1f7fu);f=(uint8_t)((f&0xef)|(jump?0x10:0));}
  out=(sprint?1u<<8:0u)|(out&0xfffffeffu);out=(out&0xffdffefeu)|(sneak?1u:0u)|(sneak?1u<<21:0u);bits=out;
- memcpy((void*)(input+4),v,8);memcpy((void*)(input+0x24),v,8);flags=(uint8_t)((f&0xfc)|(sprint?2:0)|(sneak?1:0));if(movement)memcpy((void*)movement,v,8);sh.lastJump=jump;}
+ memcpy((void*)(input+4),v,8);memcpy((void*)(input+0x24),v,8);flags=(uint8_t)((f&0xfc)|(sprint?2:0)|(sneak?1:0));if(movement)memcpy((void*)movement,v,8);sh.lastJump=jump;moduleWalkAt=GetTickCount64();}
 inline void PfSprint(uint64_t input,uint64_t state,uint64_t movement){auto& sh=PathFinder();if(game::FeatureStopped(&sh.fault))return;__try{PfSprintWork(input,state,movement);}__except(game::FeatureFault("Path Finder (input)",&sh.fault,GetExceptionInformation())){game::FeatureFlush();}}
 
 // ---- drawing (ScreenViewRender thread): appends world lines and the goal box

@@ -150,6 +150,11 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   now; Trigger Bot 45 and 10, then 9 and 9; Auto Clicker 37 and 5, then 9 and 5. Auto Sword keeps a mace, or a weapon as
   strong as the best sword. Auto 360 gives the rotation back after its turn. Auto Clicker > Inventory clicks again in the
   player's inventory. The panel says when another module pauses Auto Sword, Crit Helper, Criticals or Auto MLG.
+- Fast Stop keeps the speed of an elytra glide and the walk of Path Finder, PvP Bot and Inventory Move. No Fall leaves an
+  elytra flight alone, so it no longer closes the wings, and takes stairs for ground. Path Finder does not eat while the
+  crosshair is on a chest, a door or another block that a right click uses. In game: glide with No Fall at 11.2 b/s down
+  to the landing, Inventory Move 4.3 b/s and stopped at the release, knockback still removed by Fast Stop. No Fall
+  Packet still takes damage on the test server; Glide does not.
 <!--end-->
 ## Local integration checks (3.0.0)
 
@@ -159,8 +164,9 @@ separate from the 2.8.0-beta test folder and its saved configuration.
 The [French test guide](TEST_LOCAL_FR.md) covers the four pull requests and the
 additional client changes. Verify these in a disposable world before publishing.
 
-- Inventory Move keeps held directions across the return to gameplay. Releasing
-  the key, changing screens, losing focus or receiving native movement ends the handoff.
+- Inventory Move keeps held directions across the return to gameplay. A direction ends when its key is released or when
+  the game sees it held by itself; changing screens or losing focus ends the whole handoff. Path Finder and PvP Bot
+  keep walking with the inventory open (`moduleWalkAt`, also respected by Fast Stop).
 - Schematics compares wood states within each block family, including axis and
   slab aliases. The material count and overlay use the same test. Optional restock
   uses existing inventory stacks and empty hotbar slots during regular Auto place.

@@ -149,6 +149,9 @@ inline void FreeCameraJumpDetour(uint64_t a,uint64_t b,uint64_t c,uint64_t d,uin
 using FreeCameraSprintFunction=void(*)(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);inline FreeCameraSprintFunction freeCameraSprintOriginal=nullptr;
 inline void(*volatile sprintUtility)(uint64_t input,uint64_t state)=nullptr;
 inline void(*volatile sprintDev)(uint64_t input,uint64_t state,uint64_t movement)=nullptr;   // autotest drive of the test copies (dev_drive.hpp)
+// Last time a module (Path Finder, PvP Bot) wrote the walking direction itself: the player's keys are not held then.
+inline std::atomic<uint64_t> moduleWalkAt{0};
+inline bool ModuleWalking(){return GetTickCount64()-moduleWalkAt.load()<150;}
 inline void(*volatile sprintScript)(uint64_t input,uint64_t state,uint64_t movement)=nullptr;   // scripts: move event; jump requests come from game_actions.hpp
 inline void(*volatile sprintPvpBot)(uint64_t input,uint64_t state,uint64_t movement)=nullptr;   // PvP Bot (game_pvp_bot.hpp)
 inline void(*volatile sprintPathFinder)(uint64_t input,uint64_t state,uint64_t movement)=nullptr;

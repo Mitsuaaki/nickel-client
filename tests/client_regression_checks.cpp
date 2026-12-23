@@ -178,6 +178,9 @@ void CheckHandoff(){
  h.capture(42,1);REQUIRE(!h.resume(43,true,true,1,0));
  h.capture(42,1);REQUIRE(!h.resume(42,true,true,1,1));
  REQUIRE(!h.resume(42,true,true,1,0));
+ h.capture(42,1);REQUIRE(h.resume(42,true,true,5,4)==5);   // W kept from the inventory, A pressed afterwards
+ REQUIRE(h.resume(42,true,true,1,0)==1);
+ REQUIRE(!h.resume(42,true,true,4,4));
 }
 void CheckItems(){
  REQUIRE(placement::angleDelta(-179,179)==2);

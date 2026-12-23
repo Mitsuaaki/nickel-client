@@ -42,9 +42,12 @@ inline int Move2GroundBelow(const Context& c,float depth,float* distance){uint64
  const float feet=b[1];const uint64_t region=ActorRegion(c);if(!region)return -1;
  const int32_t x0=(int32_t)std::floor(b[0]+1e-3f),x1=(int32_t)std::floor(b[3]-1e-3f),z0=(int32_t)std::floor(b[2]+1e-3f),z1=(int32_t)std::floor(b[5]-1e-3f);if(x1-x0>2||z1-z0>2)return -1;
  for(int32_t y=(int32_t)std::floor(feet-0.001f);y>=(int32_t)std::floor(feet-depth);--y)for(int32_t x=x0;x<=x1;++x)for(int32_t z=z0;z<=z1;++z){const int32_t pos[3]={x,y,z};const uint64_t block=RegionBlock(c,region,pos);uint64_t legacy{};char name[96]{};
-  if(!block||!Read(block+0x68,&legacy)||!legacy||!Text(legacy+F_BLOCKLEGACY(0xe8),name,sizeof(name)))return -1;if(!strstr(name,"air")){*distance=feet-(float)(y+1);return 1;}}
+  if(!block||!Read(block+0x68,&legacy)||!legacy||!Text(legacy+F_BLOCKLEGACY(0xe8),name,sizeof(name)))return -1;if(!AirBlockName(name)){*distance=feet-(float)(y+1);return 1;}}
  return 0;}
-inline void Move2GlideTick(const Context& c){auto& m=Move2();uint64_t st{};float vy{};if(!Read(c.actor+F_ACTOR(0x240),&st)||!st||!Read(st+0x1c,&vy)){m.glideWindow=false;return;}
+// A flight the player started with an elytra, not the glide this module requests: the server closes the wings on the
+// StopGliding sent after a landing.
+inline bool Move2ElytraFlight(const Context& c);   // glide_and_vehicles.hpp
+inline void Move2GlideTick(const Context& c){auto& m=Move2();uint64_t st{};float vy{};if(!m.glideSent&&Move2ElytraFlight(c)){m.glideWindow=false;return;}if(!Read(c.actor+F_ACTOR(0x240),&st)||!st||!Read(st+0x1c,&vy)){m.glideWindow=false;return;}
  float ground{};int below=0;const bool falling=vy<0&&(m.flyAssist||Move2FallDistance(c)>2.f);if(falling)below=Move2GroundBelow(c,-vy+1.5f,&ground);
  const bool closeToGround=falling&&(below<0||(below>0&&ground<=-vy+1.5f));m.glideWindow=closeToGround;   // unknown ground: glide anyway
  if(closeToGround&&vy<-.4f)*(float*)(st+0x1c)=-.4f;}

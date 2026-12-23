@@ -87,10 +87,13 @@ inline ItemUseSlowdownFunction itemUseOriginal=nullptr;
 inline void ItemUseSlowdownDetour(void* entityId,void* weakItem,void* registry){if(NoSlowCancel(entityId,weakItem))return;itemUseOriginal(entityId,weakItem,registry);}
 
 // ---- LevelTick: No Slow Down (Blocks) and Fast Stop ----
+inline bool InventoryWalking();   // below
 inline void MoveATickWork(){
  auto& s=MoveA();const bool blocks=s.noSlow&&s.blocks,stop=s.fastStop;if(!blocks&&!stop)return;Context c{};if(!Local(&c))return;
  if(blocks){uintptr_t storage{},element{};if(Storage(c.registry,0xf6091f58u,&storage)&&InStorage(storage,c.entity,12,&element)){*reinterpret_cast<uint64_t*>(element)=0;*reinterpret_cast<uint32_t*>(element+8)=0;}}
- if(stop){const uintptr_t in=Move3Input(c);uint32_t bits{};uint64_t sv{};
+ uintptr_t actorFlags{};uint64_t flagBits{};const bool gliding=Element(c.registry,c.entity,"ActorDataFlagComponent",0x18,&actorFlags)&&Read(actorFlags,&flagBits)&&((flagBits>>32)&1);
+ // Without a key held, an elytra glide and a walk driven by a module or by Inventory Move keep their speed.
+ if(stop&&!gliding&&!ModuleWalking()&&!InventoryWalking()){const uintptr_t in=Move3Input(c);uint32_t bits{};uint64_t sv{};
   if(in&&Read(in+0x10,&bits)){const bool moving=(bits&(0xfu<<13))!=0;
    if(!moving&&Read(c.actor+F_ACTOR(0x240),&sv)&&sv){*reinterpret_cast<float*>(sv+0x18)=0;*reinterpret_cast<float*>(sv+0x20)=0;}}}}
 inline void MoveATick(){static volatile long stopped_=0;if(!game::FeatureStopped(&stopped_))__try{MoveATickWork();}__except(game::FeatureFault("MoveATick",&stopped_,GetExceptionInformation())){game::FeatureFlush();}}
@@ -133,6 +136,7 @@ inline bool InventoryScreenIs(const Context& c,const char* wanted){
  return ok&&strcmp(name,wanted)==0;}
 inline bool InventoryClientPredicate(const Context& c){return reinterpret_cast<uint8_t(*)(uint64_t)>(c.base+Rva(0x65b0a70))(c.client)!=0;}
 inline void InventoryReset(){auto& m=InventoryMove();std::lock_guard<std::mutex> l(m.guard);m.state={};m.handoff={};}
+inline bool InventoryWalking(){auto& m=InventoryMove();std::lock_guard<std::mutex> l(m.guard);return (m.state.valid&&(m.state.x!=0||m.state.z!=0))||m.handoff.directions;}
 inline void InventorySprintWork(uint64_t input,uint64_t state,uint64_t vector){
  if(!MoveA().inventory)return;Context c{};uint64_t mine{};if(!Local(&c)||!Read(c.actor+F_ACTOR(0x240),&mine)||mine!=state||!input||!vector)return;
  if(menuPause||!InventoryFocused()){InventoryReset();return;}
@@ -148,11 +152,11 @@ inline void InventorySprintWork(uint64_t input,uint64_t state,uint64_t vector){
  if(!inventory){
   // The game can miss key-down while its UI owns the keyboard. Leave jump and sprint to the game.
   const bool hud=InventoryScreenIs(c,"hud_screen");
-  uint32_t bits{};float motion[2]{};
-  if(!Read(input,&bits)||!Floats(vector,motion,2)){InventoryReset();return;}
-  const unsigned native=((bits>>13)&15u)||(motion[0]!=0||motion[1]!=0);
+  uint32_t bits{},raw{};
+  if(!Read(input,&bits)||!Read(input+0x10,&raw)){InventoryReset();return;}
+  const unsigned native=(raw>>13)&15u;   // directions the game sees held; the word at +0 also carries what modules write
   std::lock_guard<std::mutex> l(m.guard);
-  const auto keys=m.handoff.resume(c.actor,hud,InventoryFocused(),held,native);
+  const auto keys=m.handoff.resume(c.actor,hud&&!ModuleWalking(),InventoryFocused(),held,native);
   if(!keys)return;
   const float dx=float(bool(keys&4))-float(bool(keys&8)),dz=float(bool(keys&1))-float(bool(keys&2));
   const float scale=dx&&dz?.70710678f:1.f;
@@ -161,6 +165,7 @@ inline void InventorySprintWork(uint64_t input,uint64_t state,uint64_t vector){
   *reinterpret_cast<float*>(input+0x28)=*reinterpret_cast<float*>(vector+4)=dz*scale;
   return;
  }
+ if(!held&&!jump&&!sprint&&ModuleWalking()){InventoryReset();return;}   // Path Finder keeps walking while the inventory is open
  const float sx=(float)a-(float)d,sz=(float)w-(float)s;float x=0,z=0;
  if(sx!=0.f||sz!=0.f){const float scale=1.0f/std::sqrt(sx*sx+sz*sz);z=sz*scale;x=sx*scale;}
  std::lock_guard<std::mutex> l(m.guard);m.handoff.capture(c.actor,held);auto& st=m.state;const bool front=jump&&!st.previous;

@@ -304,7 +304,7 @@ inline void PvpBotSprintWork(uint64_t input,uint64_t state,uint64_t movement){au
  const float len2=out[0]*out[0]+out[1]*out[1];const bool sprint=0.0f<len2&&std::sqrt(len2)*0.699999988079071f<=out[1];uint32_t& bits=*(uint32_t*)input;
  bits=((out[1]<-0.30000001192092896f)?1u<<14:0u)|((0.30000001192092896f<out[1])?1u<<13:0u)|(bits&0xfffe1effu)|((0.30000001192092896f<out[0])?1u<<15:0u)|((out[0]<-0.30000001192092896f)?1u<<16:0u)|(sprint?1u<<8:0u);
  memcpy((void*)(input+4),out,8);memcpy((void*)(input+0x24),out,8);uint8_t& flags=*(uint8_t*)(input+0x60);flags=(uint8_t)((flags&0xfd)|(sprint?2:0));
- if(movement)memcpy((void*)movement,out,8);}
+ if(movement)memcpy((void*)movement,out,8);moduleWalkAt=GetTickCount64();}
 inline void PvpBotSprint(uint64_t input,uint64_t state,uint64_t movement){auto& s=PvpBot();if(s.faultSprint)return;__try{PvpBotSprintWork(input,state,movement);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&s.faultSprint,1);}}
 
 // ---- PacketReceive: Jump Reset (the packet is never cancelled)
