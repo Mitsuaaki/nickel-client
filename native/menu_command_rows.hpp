@@ -1,11 +1,14 @@
-// Command shortcut rows in Settings, using the existing menu row and button metrics.
+// Command shortcut rows in Settings, using the existing menu row and button metrics. A Nickel command is stored as
+// ".name args" and shown with the sign the player chose for the chat (game_chat_commands.hpp).
 #pragma once
 namespace binds {
 template<class Row,class Button,class At>
 static void draw(ImDrawList* d,float s,float areaW,float U,Row row,Button button,At at){
     const float right=areaW-12*U;
     const char* warning=refusedMenuKey<0?refusal():nullptr;
-    const auto intro=row("cmd-add","Command binds",warning?warning:"Server /home or Nickel .help.");
+    const char sign=nickel::command::prefix.load();
+    const auto example=nickel::command::Shown(lang::Tr("Server /home or Nickel .help."));
+    const auto intro=row("cmd-add","Command binds",warning?warning:example.c_str());
     if(button("cmd-add-button","Add",right,76*U,1,entries.size()<nickel::bind::limit,intro)){
         recording=-1;listening=-1;focus=int(entries.size());entries.emplace_back();
     }
@@ -18,7 +21,7 @@ static void draw(ImDrawList* d,float s,float areaW,float U,Row row,Button button
         const float x=12*U,modeX=right-202*U,keyX=right-116*U;
         const float w=(modeX-x-16*U)/2;
         auto edit=[&](const char* field,std::string& value,float left,const char* hint,bool first){
-            char buffer[513]{};memcpy(buffer,value.data(),value.size());
+            char buffer[513]{};memcpy(buffer,value.data(),value.size());if(buffer[0]=='.')buffer[0]=sign;
             ImGui::SetCursorScreenPos(at(left,12*U));ImGui::SetNextItemWidth(w*s);
             const bool bad=!value.empty()&&!nickel::bind::valid(value);
             ImGui::PushStyleVar(ImGuiStyleVar_Alpha,a);
@@ -26,10 +29,11 @@ static void draw(ImDrawList* d,float s,float areaW,float U,Row row,Button button
             ImGui::PushStyleColor(ImGuiCol_FrameBg,bad?IM_COL32(79,35,42,255):IM_COL32(27,28,37,255));
             if(first&&focus==i){ImGui::SetKeyboardFocusHere();focus=-1;}
             if(ImGui::InputTextWithHint(field,lang::Tr(hint),buffer,sizeof(buffer))){
-                value=buffer;c.reset();saveAt=GetTickCount64()+400;
+                std::string line=buffer;if(!line.empty()&&line[0]==sign)line[0]='.';
+                if(line!=value){value=line;c.reset();saveAt=GetTickCount64()+400;}   // "." stays valid beside the chosen sign
             }
             if(ImGui::IsItemActivated()){recording=-1;listening=-1;}
-            if(ImGui::IsItemHovered())ImGui::SetTooltip("%s",lang::Tr(bad?"Use / for server commands or . for Nickel commands":hint));
+            if(ImGui::IsItemHovered())ImGui::SetTooltip("%s",bad?nickel::command::Shown(lang::Tr("Use / for server commands or . for Nickel commands")).c_str():lang::Tr(hint));
             if(ImGui::IsItemDeactivatedAfterEdit()&&saveAt)save();
             ImGui::PopStyleColor();ImGui::PopStyleVar(2);
         };

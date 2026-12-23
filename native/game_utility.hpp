@@ -65,7 +65,7 @@ inline bool NoPacketGuarded(uintptr_t packet){__try{return NoPacketWork(packet);
 inline std::atomic<void(*)()> commandBindTick{nullptr};
 inline bool(*volatile scriptSend)(uintptr_t)=nullptr;inline void(*volatile scriptTick)()=nullptr;
 inline void(*volatile playerSendC)(uintptr_t)=nullptr;inline void(*volatile playerTickC)()=nullptr;   // Player batch C (player/pearls_fishing_and_regen.hpp)
-inline bool(*volatile chatCommand)(uintptr_t)=nullptr;   // a dot command typed in the chat: it never leaves the game, so No Packet does not stop it
+inline bool(*volatile chatCommand)(uintptr_t)=nullptr;   // a Nickel command typed in the chat: it never leaves the game, so No Packet does not stop it
 inline bool UtilitySend(uintptr_t packet){if(NoPacketGuarded(packet)){if(auto command=chatCommand)command(packet);return true;}if(auto ss=scriptSend)if(ss(packet))return true;if(auto pc=playerSendC)pc(packet);InvSendObserve(packet,PacketId(packet));InstaPacketSend(packet);PacketLoggerSend(packet);return false;}
 
 

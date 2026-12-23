@@ -115,6 +115,7 @@
 #include "game_player.hpp"
 #include "game_movement_sim.hpp"
 #include "game_schematic.hpp"
+#include "game_chat_commands.hpp"
 #include "movement/path_finder_rules.hpp"
 #include <algorithm>
 #include <map>
@@ -863,7 +864,7 @@ inline double PfGoalEntry(PfView& v,const PfGoal& g){if(!(g.kind==0||(g.kind==1&
 inline std::string PfGoalProblem(PfView& v,const PfP& p){const PfRec& r=PfRc(v,p);if(!r.known)return {};const std::string at=PfCellText(p);
  if(r.cls==2&&!v.o.lava)return at+" is in lava";
  auto blocked=[&](const PfP& q){const PfRec& b=PfRc(v,q);return b.known&&!PfFree(v,q)&&!(b.door&&v.o.doors)&&PfBreakCost(v,q)>=kPfInf;};
- if(blocked(p))return at+(v.o.brk?" is inside a block the path finder cannot break":" is inside a block and Allow Break is off (to stand on it: .goto "+PfCellText(PfAdd(p,0,1,0))+")");
+ if(blocked(p))return at+(v.o.brk?" is inside a block the path finder cannot break":nickel::command::Shown(" is inside a block and Allow Break is off (to stand on it: .goto ")+PfCellText(PfAdd(p,0,1,0))+")");
  if(blocked(PfAdd(p,0,1,0)))return "there is no room to stand at "+at+(v.o.brk?" (the block above cannot be broken)":" (solid block above, Allow Break is off)");
  if(PfFree(v,p)&&!PfStand(v,PfAdd(p,0,-1,0))&&!PfSwim(v,p)&&!PfClimb(v,p)&&!(v.o.place&&v.o.blocks>0))return at+" is in the air with nothing to stand on";
  return {};}
@@ -1729,7 +1730,7 @@ inline std::string PfHudReason(const PfController& k){
 inline std::vector<std::string> PfHudLines(const PfController& k,const PfP& cell,const PfConfig& cfg){
  if(!cfg.pathHud||k.proc==kPfNone)return {};
  static const char* commands[]={"",".goto",".wander",".follow",".mine",".tunnel",".chop",".build"};
- std::string title=commands[k.proc];PfP p;
+ std::string title=nickel::command::Shown(commands[k.proc]);PfP p;
  if(k.proc==kPfFollow)title+=" "+k.follow.name.substr(0,24);
  if(k.proc==kPfMine&&k.area.enabled)title+="  [area]";
  if(PfDisplayGoal(k,cell,p)){
@@ -1747,7 +1748,7 @@ inline void PfPublish(PfController& k,const PfSelf& s,const PfConfig& cfg){auto&
  sh.yaw=e.yaw;sh.mvX=e.mv[0];sh.mvZ=e.mv[1];sh.sprint=e.sprint;sh.jump=e.jump;sh.sneak=e.sneak;sh.holdJump=e.holdJump;if(!e.active)sh.lastJump=false;sh.active=e.active;
  auto hud=PfHudLines(k,s.cell,cfg);
  std::lock_guard<std::mutex> l(sh.guard);sh.hud=std::move(hud);sh.state=k.state;sh.process=k.proc;sh.drawCfg=cfg;
- sh.remaining=k.hasGoal?(int)k.path.size():0;sh.detail=k.status;
+ sh.remaining=k.hasGoal?(int)k.path.size():0;sh.detail=k.state==4?nickel::command::Shown(k.status):k.status;   // a paused run names the command that resumes it
  if(k.proc==kPfMine&&cfg.mineStats)sh.detail+="  |  "+k.mine.time.stats(k.mine.mined);
  if(k.tick<k.noteUntil&&!k.note.empty())sh.detail+="  |  "+k.note;
  sh.pathPoints.clear();if(cfg.renderPath&&k.hasGoal&&!k.path.empty()){sh.pathPoints.push_back({s.pos[0],s.pos[1]+.1f,s.pos[2]});for(auto& st:k.path)sh.pathPoints.push_back({st.to.x+.5f,st.to.y+.1f,st.to.z+.5f});}
@@ -1878,7 +1879,7 @@ inline void PfResume(){PfCommandRequest r;r.kind=9;PfQueue(r);}
 inline bool PfIsActive(){auto& sh=PathFinder();std::lock_guard<std::mutex> l(sh.guard);return sh.process!=0;}
 inline void PfStatus(std::string* state,std::string* process,std::string* detail,int* remaining){static const char* st[]={"Idle","Planning","Moving","Acting","Paused"};static const char* pr[]={"None","Goto","Wander","Follow","Mine","Tunnel","Chop","Build"};
  auto& sh=PathFinder();std::lock_guard<std::mutex> l(sh.guard);*state=st[std::clamp(sh.state,0,4)];*process=pr[std::clamp(sh.process,0,7)];*detail=sh.detail;*remaining=sh.remaining;}
-// Chat command (line starts with '.'): returns true when it was a path finder command.
+// Chat command, in the form ".name args" (game_chat_commands.hpp): returns true when it was a path finder command.
 inline bool PfChatCommand(const std::string& line){
  std::vector<std::string> w;{std::string cur;for(char ch:line){if(ch==' '||ch==(char)9){if(!cur.empty())w.push_back(cur);cur.clear();}else cur+=ch;}if(!cur.empty())w.push_back(cur);}
  if(w.empty())return false;std::string c=PfLower(w[0]);if(c==".go")c=".goto";const bool num1=w.size()>1&&(std::isdigit((unsigned char)w[1][0])||w[1][0]=='-');
@@ -1892,7 +1893,7 @@ inline bool PfChatCommand(const std::string& line){
    PfCommandRequest r;r.kind=14;
    if(w.size()==2)r.kind=15;
    else if(!(w.size()==3&&PfLower(w[2])=="clear")&&!PfParseArea(w,r.area)){
-    PfMessage("Usage: .path area x1 y1 z1 x2 y2 z2 or .path area clear");return true;}
+    PfMessage(nickel::command::Shown("Usage: .path area x1 y1 z1 x2 y2 z2 or .path area clear"));return true;}
    PfQueue(r);}
   else if(sub=="stats"){PfCommandRequest r;r.kind=16;PfQueue(r);}
   else if(sub=="recalc"||sub=="recalculate"){PfCommandRequest r;r.kind=10;PfQueue(r);}
@@ -1904,9 +1905,9 @@ inline bool PfChatCommand(const std::string& line){
   else if(n==1&&PfLower(w[1])=="death"){r.kind=11;}
   else if(n==1&&PfLower(w[1])=="axis"){r.kind=12;}
   else if(n>=1){std::string name;for(size_t i=1;i<w.size();++i){if(i>1)name+=' ';name+=w[i];}std::vector<std::string> entries;{auto& sh=PathFinder();std::lock_guard<std::mutex> l(sh.guard);entries=sh.cfg.waypoints;}
-   if(!PfWaypoint(entries,name,r.pos)){PfMessage("Usage: .goto <x> <y> <z> [radius], .goto <x> <z>, .goto <y>, .goto <waypoint> .goto axis or .goto death.");return true;}r.count=0;r.name=name;}
-  else{PfMessage("Usage: .goto <x> <y> <z> [radius], .goto <x> <z>, .goto <y>, .goto <waypoint> .goto axis or .goto death.");return true;}PfQueue(r);return true;}
- if(c==".follow"){if(w.size()<2){PfMessage("Usage: .follow <player> [distance].");return true;}PfFollow(w[1],w.size()>2?std::max(1,atoi(w[2].c_str())):0);return true;}
+   if(!PfWaypoint(entries,name,r.pos)){PfMessage(nickel::command::Shown("Usage: .goto <x> <y> <z> [radius], .goto <x> <z>, .goto <y>, .goto <waypoint> .goto axis or .goto death."));return true;}r.count=0;r.name=name;}
+  else{PfMessage(nickel::command::Shown("Usage: .goto <x> <y> <z> [radius], .goto <x> <z>, .goto <y>, .goto <waypoint> .goto axis or .goto death."));return true;}PfQueue(r);return true;}
+ if(c==".follow"){if(w.size()<2){PfMessage(nickel::command::Shown("Usage: .follow <player> [distance]."));return true;}PfFollow(w[1],w.size()>2?std::max(1,atoi(w[2].c_str())):0);return true;}
  if(c==".wander"){PfWander(w.size()>1?std::clamp(atoi(w[1].c_str()),1,4096):0);return true;}
  if(c==".tunnel"){PfCommandRequest r;r.kind=5;r.count=w.size()>1?std::max(0,atoi(w[1].c_str())):0;PfQueue(r);return true;}
  if(c==".chop"){PfCommandRequest r;r.kind=6;r.count=w.size()>1?std::max(0,atoi(w[1].c_str())):0;PfQueue(r);return true;}

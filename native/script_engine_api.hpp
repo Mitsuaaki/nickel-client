@@ -50,7 +50,7 @@ void ScriptsTick();
 bool ScriptFollowsKey(const std::string& id);
 
 bool ScriptsSend(uintptr_t packet);
-bool ScriptsChatCommand(uintptr_t packet);   // only the dot commands typed in the chat; true when the line was one
+bool ScriptsChatCommand(uintptr_t packet);   // only the Nickel commands typed in the chat (game_chat_commands.hpp); true when the line was one
 bool ScriptsReceive(uintptr_t packet);
 
 // The local player attacks `target`; true cancels the attack (game thread).

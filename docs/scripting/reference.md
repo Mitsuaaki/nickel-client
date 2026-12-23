@@ -85,6 +85,8 @@ use this spelling; other keys come back as `"Key<code>"`, no key as `"None"`. An
 `spec`: `name` (letters, digits, `_`, `-`), `description` (≤ 80 chars), `args`, `subcommands`, `run`.
 - Typed in chat as `.name args` (the message is not sent). Words are split on spaces; `"double quotes"` group words.
   Nickel's own Schematics and Path Finder chat commands are checked first.
+- `.` is the default command prefix. The player can choose another sign or turn typed commands off in Settings > Chat;
+  the script does not change, and usage lines show the current sign. A command bind runs the command in every case.
 - `args`: array of `{ "argName", "type", {choices}?, optional = bool?, min = n?, max = n? }`. Types: `"string"`
   (default; one word), `"text"` (the rest of the line), `"number"`, `"integer"` (whole number), `"boolean"`
   (`true`/`false`), `"choice"` (third element lists the allowed words). `min`/`max` apply to numbers.
@@ -306,7 +308,8 @@ handlers is safe — `tick` is the conservative choice):
 
 ## 9. `chat` — queued, sent on the next tick; dropped outside a world; queue ≤ 256
 - `chat.print(text)` — local message, not sent.
-- `chat.send(text)` — sends a chat message (truncated to 512 bytes).
+- `chat.send(text)` — sends a chat message (truncated to 512 bytes). A text that starts with the command prefix runs as
+  if it had been typed, so it does not reach the chat.
 - `chat.command(text)` — sends a CommandRequest with `text` as the command. **UNSURE** whether the leading `/` is
   required (the client normally sends it with the slash; pass `"/say hi"`).
 

@@ -104,6 +104,7 @@
 #include "player/inventory_tweaks.hpp"
 #include "player/auto_sword.hpp"
 #include "command_bindings.hpp"
+#include "game_chat_commands.hpp"
 #include "public_page.hpp"      // PUBLIC: what the pages do (public_ui.hpp draws them); no sign-in, an install key
 #include "generated_arrow_shape.hpp"
 #include "../include/nickel/visual_projection.hpp"
@@ -265,6 +266,7 @@ std::wstring configPath;RECT previousClip{};int cursorBalance=0;
 struct MenuOption{const char* key;const char* title;const char* description;bool value;bool initial;};
 MenuOption interfaceOptions[]={{"background-blur","Background blur","Blurs the entire game behind the menu.",false,false},{"module-descriptions","Module descriptions","Shows descriptions on module cards and when you hover over a setting.",true,true},{"remember-menu-state","Remember menu state","Keeps your search, selected module and open settings when you close the menu.",false,false},{"auto-save-config","Auto save config","Saves setting changes to your current config automatically.",false,false},{"open-in-menus","Open in menus","Lets the menu and keybinds work while chat, pause or another game screen is open.",false,false},{"blur-theme","Blur theme","Blurs the theme background behind the menu so text and modules stand out.",false,false}};   // "Open in menus" lets client keys work while another game screen is open
 MenuOption connectionOptions[]={{"raknet-fallback","RakNet fallback","Joins servers added by address over RakNet when they give no NetherNet answer, instead of failing. Applies from the next join.",true,true},{"force-raknet","Force RakNet","Always joins servers added by address over RakNet, even when they also accept NetherNet. Applies from the next join.",false,false}};
+MenuOption chatOption={"chat-commands","Chat commands","Runs Nickel commands typed in the chat. Off sends every line as typed.",true,true};   // Settings > Chat, with the command prefix (game_chat_commands.hpp)
 // Settings > Connection, after connectionOptions. Not a [menu] toggle: it is kept in its own file, which configs do not
 // carry (pub::ReadCommunitySetting; PublicOption() and SetPublicCommunity() in public_ui.hpp).
 MenuOption publicCommunityOption={"public-community","Online community (PUBLIC)","Lists the scripts and configs players share on nickelclient.com. While off, Nickel sends nothing to the site.",true,true};   // on by default
@@ -301,7 +303,7 @@ void PublishMenuKey(){
 unsigned SidedKey(unsigned vk,long long lparam){const unsigned scan=(unsigned)((lparam>>16)&0xff);const bool extended=((lparam>>24)&1)!=0;
  if(vk==VK_SHIFT)return scan==0x36?VK_RSHIFT:VK_LSHIFT;if(vk==VK_CONTROL)return extended?VK_RCONTROL:VK_LCONTROL;if(vk==VK_MENU)return extended?VK_RMENU:VK_LMENU;return vk;}
 bool MenuKeyIs(unsigned long long wparam,long long lparam){const int code=menuBinding.load();return (int)SidedKey((unsigned)wparam,lparam)==code;}
-std::vector<MenuOption*> MenuToggles(){std::vector<MenuOption*> all;for(auto& o:interfaceOptions)all.push_back(&o);for(auto& o:connectionOptions)all.push_back(&o);for(auto& o:schematicOptions)all.push_back(&o);return all;}
+std::vector<MenuOption*> MenuToggles(){std::vector<MenuOption*> all;for(auto& o:interfaceOptions)all.push_back(&o);for(auto& o:connectionOptions)all.push_back(&o);all.push_back(&chatOption);for(auto& o:schematicOptions)all.push_back(&o);return all;}
 void LoadMenuSettings();
 // Config keybinds (Configs screen): key code and name per config. LoadConfig reloads everything from the config file.
 std::map<std::string,int> configKeys;std::map<std::string,std::string> configKeyNames;extern std::vector<std::string> configListed;extern std::string configSelected;bool LoadConfig(const std::string& name,bool keepPlayerMenu=false);void BindConfigKey(const std::string& name,unsigned vk,long long lparam);
@@ -880,7 +882,7 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
    Label(d,semibold,15*s,R(24,pad),Fit(semibold,15,setting.name,width).c_str(),text);
    if(ImGui::IsWindowHovered()&&ImGui::IsMouseHoveringRect(R(24,0),R(24+std::min(width,TextWidth(semibold,15,setting.name.c_str())+4),18))){
     const bool reset=!profile&&typing.empty()&&!listeningSetting&&setting.kind!="key"&&setting.kind!="pattern";
-    ModuleHelpTooltip(setting.name,setting.description,reset);
+    ModuleHelpTooltip(setting.name,m.id=="path_finder"?nickel::command::Shown(lang::Tr(setting.description)):setting.description,reset);   // some name a chat command
     if(reset&&ImGui::IsMouseClicked(ImGuiMouseButton_Right)){
      for(const auto& stock:defaults)if(stock.id==m.id){
       for(const auto& field:stock.settings)if(field.id==setting.id){
@@ -1383,11 +1385,12 @@ void DrawHud(ImTextureID logo){
  // Copy the tick snapshot before measuring and drawing the movable Path Finder HUD.
  {static Module* pf=ModuleById("path_finder");
   if(pf&&pf->enabled&&Flag(*pf,"path_hud",true)){
-   std::vector<std::string> lines;
-   {auto& shared=game::PathFinder();std::lock_guard<std::mutex> lock(shared.guard);lines=shared.hud;}
-   if(hudEditing&&lines.empty())lines={"Path Finder  |  .mine","12  |  1:00  |  720/h"};
+   std::vector<std::string> lines;bool paused=false;
+   {auto& shared=game::PathFinder();std::lock_guard<std::mutex> lock(shared.guard);lines=shared.hud;paused=shared.state==4;}
+   if(hudEditing&&lines.empty())lines={nickel::command::Shown("Path Finder  |  .mine"),"12  |  1:00  |  720/h"};
    if(!lines.empty()){
     if(lines.size()>1){const char* tr=lang::Tr(lines.back().c_str());if(tr!=lines.back().c_str())lines.back()=tr;}
+    if(paused)for(size_t i=1;i<lines.size();++i)lines[i]=nickel::command::Shown(lines[i]);   // "Paused (.path resume)"
     textBox("path_finder",*pf,lines,10,io.DisplaySize.y*.56f);}}}
  // ---- Direction: 260 x 34 compass (52 with heading or axis); heading = fmod(yaw + 180, 360).
  // Default position: centred, 90 px from the top.
@@ -2774,6 +2777,7 @@ void SyncProfile(){if(!profileDirty||profileOpen<0||profileOpen>=(int)itemProfil
  profileModule.name=p.name;profileModule.description=ProfileDetail(p);SaveMenuProfiles();}
 void LoadMenuSettings(){
  for(auto* option:MenuToggles())option->value=GetPrivateProfileIntW(L"menu",Wide(option->key).c_str(),option->initial?1:0,configPath.c_str())!=0;
+ nickel::command::inChat.store(chatOption.value);nickel::command::SetPrefix((int)GetPrivateProfileIntW(L"menu",L"command-prefix",'.',configPath.c_str()));
  for(auto& key:menuKeys){wchar_t name[65]{};GetPrivateProfileStringW(L"menu",Wide(key.key).c_str(),Wide(key.initialName).c_str(),name,65,configPath.c_str());key.code=GetPrivateProfileIntW(L"menu",Wide(std::string(key.key)+"-code").c_str(),key.initialCode,configPath.c_str());if(name[0]&&key.code>0)key.name=Utf8(name);else{key.name.clear();key.code=0;}}
  PublishMenuKey();
  {wchar_t text[32]{};GetPrivateProfileStringW(L"menu",L"schematic-place-range",L"4.5",text,32,configPath.c_str());schematicRange=std::clamp((float)wcstod(text,nullptr),1.f,6.f);}
@@ -2785,6 +2789,11 @@ void LoadMenuSettings(){
   auto& p=itemProfiles[i];p.customSpeed=parts[0]=="1";const double speed=atof(parts[1].c_str());p.speed=std::isfinite(speed)&&speed>0?(float)std::clamp(speed,1.0,50.0):8.f;p.items=SplitList(parts[2]);p.blocks=SplitList(parts[3]);}
  profileOpen=-1;
 }
+// The "Command prefix" field holds one sign: a newly typed one replaces it, and a sign no command can start with is refused.
+int PrefixInput(ImGuiInputTextCallbackData* data){
+ if(data->EventFlag==ImGuiInputTextFlags_CallbackCharFilter)return nickel::command::Allowed((int)data->EventChar)?0:1;
+ if(data->BufTextLen>1){const char sign=data->Buf[std::clamp(data->CursorPos,1,data->BufTextLen)-1];data->DeleteChars(0,data->BufTextLen);data->InsertChars(0,&sign,&sign+1);}
+ return 0;}
 void DrawMenuSettings(ImVec2 origin,float s,float opacity){
  const float areaW=menuW-279,U=242.f/210.f;auto& io=ImGui::GetIO();ImGui::SetCursorScreenPos(ImVec2(origin.x+257*s,origin.y+74*s));ImGui::BeginChild("##MenuSettings",ImVec2(areaW*s,(menuH-94)*s),false,ImGuiWindowFlags_NoBackground|ImGuiWindowFlags_NoScrollbar);
  if(OwnProbe()){char value[16]{};if(GetEnvironmentVariableA("NICKEL_REVIEW_SCROLL",value,sizeof(value)))ImGui::SetScrollY((float)atof(value)*s);}   // offline review: scroll position override
@@ -2830,6 +2839,15 @@ void DrawMenuSettings(ImVec2 origin,float s,float opacity){
    const bool over=opened&&ImGui::IsMouseHoveringRect(lo,hi);d->AddRect(ImVec2(lo.x-2*s,lo.y-2*s),ImVec2(hi.x+2*s,hi.y+2*s),Rgba(255,255,255,(t==themeIndex?.95f:over?.35f:0.f)*a2),0,0,1.5f*s);
    if(over)ImGui::SetTooltip("%s",themes[t].name);
    if(Hit(("##theme"+std::to_string(t)).c_str(),lo,ImVec2(size*s,size*s))&&t!=themeIndex){themeIndex=t;ThemeSave();}}}
+ // Chat: the switch for typed Nickel commands and the sign that starts them. While the field is empty the last sign stays.
+ header("CHAT","\xee\x80\x89");toggle(chatOption);nickel::command::inChat.store(chatOption.value);
+ {const std::string about=nickel::command::Shown(lang::Tr("Starts a Nickel command, as in .help. Any sign except / and |."));const float a=row("command-prefix","Command prefix",about.c_str()),width=40*U;
+  static char sign[8]{};static bool editing=false;if(!editing){sign[0]=nickel::command::prefix.load();sign[1]=0;}
+  ImGui::SetCursorScreenPos(at(areaW-12*U-width,12*U));ImGui::SetNextItemWidth(width*s);
+  ImGui::PushStyleVar(ImGuiStyleVar_Alpha,a);ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding,0);ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,ImVec2((width*s-ImGui::CalcTextSize(sign).x)/2,std::max(0.f,(28*U*s-ImGui::GetFontSize())/2)));ImGui::PushStyleColor(ImGuiCol_FrameBg,ImVec4(.1f,.1f,.125f,.96f));ImGui::PushStyleColor(ImGuiCol_FrameBgHovered,ImVec4(.12f,.12f,.15f,.96f));ImGui::PushStyleColor(ImGuiCol_FrameBgActive,ImVec4(.12f,.12f,.15f,.96f));
+  const bool typed=ImGui::InputText("##command-prefix",sign,sizeof(sign),ImGuiInputTextFlags_AutoSelectAll|ImGuiInputTextFlags_CallbackCharFilter|ImGuiInputTextFlags_CallbackEdit,PrefixInput);editing=ImGui::IsItemActive();ImGui::PopStyleColor(3);ImGui::PopStyleVar(3);
+  // saved as a number: the INI reader treats quote signs in its own way
+  if(typed&&sign[0]&&sign[0]!=nickel::command::prefix.load()){nickel::command::SetPrefix(sign[0]);WriteSetting(L"menu",L"command-prefix",std::to_wstring((int)sign[0]).c_str(),configPath.c_str());}}
  header("KEYBINDS","\xee\x80\xa0");
  for(int i=0;i<2;++i){auto& key=menuKeys[i];const char* refused=binds::refusedMenuKey==i?binds::refusal():nullptr;const float a=row(key.key,key.title,refused?refused:key.description);
 const bool waiting=listening==-100-i;const char* value=waiting?"Press a key...":key.name.empty()?"None":key.name.c_str();
@@ -2868,11 +2886,11 @@ const bool waiting=listening==-100-i;const char* value=waiting?"Press a key...":
  // ---- ABOUT: red button, 92 u ("Reset all") or 150 u ("Click again to reset"), disabled when everything is default ----
  header("ABOUT","\xee\x80\xa1");
  {const float a=row("reset-all","Reset all settings","Resets every setting on this page to its default.");const bool armed=resetArmed>=0&&ImGui::GetTime()-resetArmed<3;
-  bool changed=schematicRange!=4.5f||schematicDelay!=75||schematicPerTick!=1||itemProfiles.size()!=1||itemProfiles[0].name!="sword"||!itemProfiles[0].weapon||!itemProfiles[0].items.empty()||itemProfiles[0].customSpeed||itemProfiles[0].speed!=8||!itemProfiles[0].blocks.empty();
+  bool changed=schematicRange!=4.5f||schematicDelay!=75||schematicPerTick!=1||itemProfiles.size()!=1||itemProfiles[0].name!="sword"||!itemProfiles[0].weapon||!itemProfiles[0].items.empty()||itemProfiles[0].customSpeed||itemProfiles[0].speed!=8||!itemProfiles[0].blocks.empty()||nickel::command::prefix.load()!='.';
   for(auto* option:MenuToggles())changed|=option->value!=option->initial;changed|=PublicOption().value!=PublicOption().initial;for(auto& key:menuKeys)changed|=key.code!=key.initialCode;
   if(button("reset-all",armed?"Click again to reset":"Reset all",areaW-12*U,(armed?150:92)*U,3,changed||armed,a)){
    if(!armed)resetArmed=ImGui::GetTime();
-   else{for(const wchar_t* name:{L"schematic-place-range",L"schematic-place-delay",L"schematic-placements-per-tick",L"item-profiles"})WriteSetting(L"menu",name,nullptr,configPath.c_str());
+   else{for(const wchar_t* name:{L"schematic-place-range",L"schematic-place-delay",L"schematic-placements-per-tick",L"item-profiles",L"command-prefix"})WriteSetting(L"menu",name,nullptr,configPath.c_str());
     for(size_t k=0;k<itemProfiles.size()+4;++k)WriteSetting(L"menu",(L"item-profile-"+std::to_wstring(k)).c_str(),nullptr,configPath.c_str());
     for(auto* option:MenuToggles())WriteSetting(L"menu",Wide(option->key).c_str(),nullptr,configPath.c_str());
     for(auto& key:menuKeys){WriteSetting(L"menu",Wide(key.key).c_str(),nullptr,configPath.c_str());WriteSetting(L"menu",Wide(std::string(key.key)+"-code").c_str(),nullptr,configPath.c_str());}

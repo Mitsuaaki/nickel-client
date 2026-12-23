@@ -507,9 +507,10 @@ void ScriptsTickWork(){
  Fire(ScriptEvent::Tick);}
 void ScriptsTick(){static volatile long stopped_=0;if(!game::FeatureStopped(&stopped_))__try{ScriptsTickWork();}__except(game::FeatureFault("ScriptsTick",&stopped_,GetExceptionInformation())){game::FeatureFlush();}}
 
-// ---------------------------------------------------------------- commands (".name args" typed in chat, intercepted on send)
+// ---------------------------------------------------------------- commands (".name args" typed in chat, intercepted on send;
+// the chat hook turns the sign the player chose into the "." read here, game_chat_commands.hpp)
 std::vector<std::string> SplitWords(const std::string& line){std::vector<std::string> out;std::string cur;bool quote=false;for(char c:line){if(c=='"'){quote=!quote;continue;}if(c==' '&&!quote){if(!cur.empty())out.push_back(cur);cur.clear();}else cur+=c;}if(!cur.empty())out.push_back(cur);return out;}
-std::string CommandUsage(lua_State* L,int spec,const std::string& path){std::string out="."+path;lua_rawgetfield(L,spec,"args");
+std::string CommandUsage(lua_State* L,int spec,const std::string& path){std::string out=nickel::command::prefix.load()+path;lua_rawgetfield(L,spec,"args");
  if(lua_istable(L,-1))for(int i=1;;++i){lua_rawgeti(L,-1,i);if(!lua_istable(L,-1)){lua_pop(L,1);break;}lua_rawgeti(L,-1,1);const std::string n=lua_tostring(L,-1)?lua_tostring(L,-1):"?";lua_pop(L,1);const bool opt=OptBool(L,-1,"optional",false);out+=opt?" ["+n+"]":" <"+n+">";lua_pop(L,1);}
  lua_pop(L,1);lua_rawgetfield(L,spec,"subcommands");
  if(lua_istable(L,-1)){out+=" <";bool first=true;lua_pushnil(L);while(lua_next(L,-2)){if(lua_type(L,-2)==LUA_TSTRING){if(!first)out+="|";out+=lua_tostring(L,-2);first=false;}lua_pop(L,1);}out+=">";}
@@ -544,13 +545,13 @@ bool ScriptsCommand(const std::string& line){
  for(auto& sp:scripts){Script& s=*sp;if(s.state!=1||!s.L)continue;for(auto& c:s.commands){if(c.name!=words[0])continue;lua_State* L=s.L;const int top=lua_gettop(L);lua_getref(L,c.specRef);
    const std::string error=RunCommand(s,lua_gettop(L),words,1,c.name,0);lua_settop(L,top);if(!error.empty()){std::lock_guard<std::mutex> q(scriptChatGuard);scriptChatQueue.push_back({0,error});}return true;}}
  return false;}
-// ".help" lists every dot command; any other unknown ".word" stays local, so a typo never reaches the server's chat.
+// ".help" lists every Nickel command; any other unknown ".word" stays local, so a typo never reaches the server's chat.
 bool ScriptsDotFallback(const std::string& line){
  if(line.size()<2||line[0]!='.'||!std::isalpha((unsigned char)line[1]))return false;const auto words=SplitWords(line.substr(1));if(words.empty())return false;
- std::string reply;
- if(words[0]=="help"){reply="Nickel commands: .goto .mine .wander .follow .tunnel .chop .build .path .stop (Path Finder), .schem (Schematic)";
-  std::lock_guard<std::recursive_mutex> lock(scriptGuard);for(auto& sp:scripts)if(sp->state==1)for(auto& c:sp->commands)reply+=" ."+c.name;}
- else reply="Unknown command ."+words[0]+" (.help lists the commands)";
+ const std::string sign(1,nickel::command::prefix.load());std::string reply;
+ if(words[0]=="help"){reply=nickel::command::Shown("Nickel commands: .goto .mine .wander .follow .tunnel .chop .build .path .stop (Path Finder), .schem (Schematic)");
+  std::lock_guard<std::recursive_mutex> lock(scriptGuard);for(auto& sp:scripts)if(sp->state==1)for(auto& c:sp->commands)reply+=" "+sign+c.name;}
+ else reply="Unknown command "+sign+words[0]+" ("+sign+"help lists the commands)";
  game::Context c{};if(game::Local(&c))game::ClientMessage(c,reply);return true;}   // printed at once: the script queue only flushes while a script runs
 bool ScriptsHaveCommands(){std::lock_guard<std::recursive_mutex> lock(scriptGuard);for(auto& s:scripts)if(s->state==1&&!s->commands.empty())return true;return false;}
 // ---------------------------------------------------------------- interface for the menu and the hooks (script_engine_api.hpp)
@@ -572,8 +573,8 @@ std::string ChatPacketMessage(uintptr_t packet){char m[1024]{};return game::Text
 std::string TextMessage(uintptr_t packet,std::string* author){int8_t index{};if(!game::Read(packet+0xe8,&index)||index!=1)return {};char a[256]{},m[1024]{};if(author&&game::Text(packet+0xa8,a,sizeof(a)))*author=a;return game::Text(packet+0xc8,m,sizeof(m))?std::string(m):std::string();}
 bool ScriptsChatCommandWork(uintptr_t packet){
  const int id=game::PacketId(packet);if(id!=9&&id!=361)return false;
- std::string author;const std::string message=id==9?TextMessage(packet,&author):ChatPacketMessage(packet);
- return !message.empty()&&message[0]=='.'&&(game::SchematicCommand(message)||game::PfChatCommand(message)||ScriptsCommand(message)||ScriptsDotFallback(message));}
+ std::string author;const std::string message=nickel::command::FromChat(id==9?TextMessage(packet,&author):ChatPacketMessage(packet));
+ return !message.empty()&&(game::SchematicCommand(message)||game::PfChatCommand(message)||ScriptsCommand(message)||ScriptsDotFallback(message));}
 bool ScriptsChatCommand(uintptr_t packet){__try{return ScriptsChatCommandWork(packet);}__except(EXCEPTION_EXECUTE_HANDLER){return false;}}
 bool ScriptsSendWork(uintptr_t packet){
  const int id=game::PacketId(packet);if(id==0x1e)ScriptsPearlSend(packet);

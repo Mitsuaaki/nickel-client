@@ -1,5 +1,6 @@
 // Schematics: a single manager running on the game thread (tick hook #249).
-// - `.schem` command: create <name> <x y z> <x y z> / load <name> / unload [name] / list / folder;
+// - `.schem` command (game_chat_commands.hpp: the player may type another sign than "."): create <name> <x y z> <x y z> /
+// load <name> / unload [name] / list / folder;
 // actions that touch the world go through a queue run in the tick; integer coordinates, `~`, `~n`;
 // - capture: checks (name 1..48 [A-Za-z0-9_-], busy, exists, world, heights, 4,194,304 blocks), missing
 // chunks, sub-chunk layers 0 and 1, palette {name, states, version}, 3 ms per tick,
@@ -27,6 +28,7 @@
 #pragma once
 #include "schematic_rules.hpp"
 #include "new_file.hpp"
+#include "game_chat_commands.hpp"
 #include "game_block_esp.hpp"
 #include "game_actions.hpp"
 #include "game_sus.hpp"
@@ -124,10 +126,10 @@ inline bool SchematicCommand(const std::string& line){if(line.size()<6||line.com
   if(!ScValidName(w[1])){ScSay("Schematic names can only use letters, numbers, '-' and '_' (up to 48 characters).");return true;}int a[3],b[3];bool ra[3],rb[3];
   for(int i=0;i<3;++i)if(!ScParseCoord(w[2+i],&a[i],&ra[i])||!ScParseCoord(w[5+i],&b[i],&rb[i])){ScSay("Expected a coordinate such as 12 or ~-3");return true;}ScCreate(w[1],a,ra,b,rb);return true;}
  if(sub=="load"){if(w.size()<2){ScSay("Incomplete command");return true;}if(w.size()>2){ScSay("Unexpected argument");return true;}bool found=false;for(auto& f:ScListFiles())if(ScLower(f.name)==ScLower(w[1]))found=true;
-  if(!found){ScSay("No schematic named '"+w[1]+"'. Use .schem list to see them.");return true;}ScLoad(w[1]);return true;}
+  if(!found){ScSay("No schematic named '"+w[1]+"'. "+nickel::command::Shown("Use .schem list to see them."));return true;}ScLoad(w[1]);return true;}
  if(sub=="unload"){auto& s=Schematics();std::lock_guard<std::recursive_mutex> l(s.guard);if(w.size()==1){if(s.list.empty()){ScSay("No schematic is loaded.");return true;}ScUnloadAll();return true;}
   for(auto& sc:s.list)if(ScLower(sc->name)==ScLower(w[1])){ScUnload(sc->id);return true;}ScSay("'"+w[1]+"' isn't loaded.");return true;}
- if(sub=="list"){const auto files=ScListFiles();if(files.empty()){ScSay("No schematics yet. Save one with .schem create <name> <x y z> <x y z>.");return true;}
+ if(sub=="list"){const auto files=ScListFiles();if(files.empty()){ScSay(nickel::command::Shown("No schematics yet. Save one with .schem create <name> <x y z> <x y z>."));return true;}
   ScSay("- \xc2\xa7""lSCHEMATICS ("+std::to_string(files.size())+") \xc2\xa7""r\xc2\xa7""7-");for(auto& f:files)ScSay(f.name+" \xc2\xa7""8("+std::to_string((f.size+1023)>>10)+" KB)");return true;}
  if(sub=="folder"){ScOpenFolder();return true;}
  ScSay("Unexpected argument");return true;}
@@ -172,7 +174,7 @@ inline void ScCaptureStep(const Context& c){auto& s=Schematics();auto& cap=s.cap
  ScSay("Saved '"+cap.name+"' ("+std::to_string(d.sx)+" \xc3\x97 "+std::to_string(d.sy)+" \xc3\x97 "+std::to_string(d.sz)+", "+std::to_string(count)+" blocks).");s.filesAt=0;}
 inline void ScLoad(const std::string& name){auto& s=Schematics();std::lock_guard<std::recursive_mutex> l(s.guard);
  s.queue.push_back([name](const Context& c){auto& s=Schematics();if(!ActorRegion(c)){ScSay("Join a world first.");return;}for(auto& sc:s.list)if(ScLower(sc->name)==ScLower(name)){s.selected=sc->id;return;}
-  ScFile file;bool found=false;for(auto& f:ScListFiles())if(ScLower(f.name)==ScLower(name)){file=f;found=true;}if(!found){ScSay("No schematic named '"+name+"'. Use .schem list to see them.");return;}
+  ScFile file;bool found=false;for(auto& f:ScListFiles())if(ScLower(f.name)==ScLower(name)){file=f;found=true;}if(!found){ScSay("No schematic named '"+name+"'. "+nickel::command::Shown("Use .schem list to see them."));return;}
   if(file.size>0x4000000){ScSay("Couldn't read '"+name+"'. The file is damaged or isn't a supported schematic.");return;}std::ifstream in(file.path,std::ios::binary);std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>());
   auto sc=std::make_unique<ScSchem>();if(!nbt::Decode(bytes,sc->data)){ScSay("Couldn't read '"+name+"'. The file is damaged or isn't a supported schematic.");return;}
   uint64_t state{};float feet[3]{},lift=0;uintptr_t off{};

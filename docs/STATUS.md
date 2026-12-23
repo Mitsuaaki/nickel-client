@@ -125,7 +125,8 @@ requests and secondary chains are excluded. Waiting happens outside the render m
 ## Command binds and module keys
 
 Settings > Keybinds uses the same prefixes as chat. Server commands start with
-`/` and local Nickel commands start with `.`. Each row has a key and an optional
+`/` and local Nickel commands start with the sign chosen in Settings > Chat, `.` by
+default; they are saved with `.` in every case. Each row has a key and an optional
 paired command. Only the mode dropdown beside a key
 opens the Toggle, Hold or Hold Off choices. Toggle alternates paired commands. Hold runs
 the first on press and the second on release. Hold Off reverses those edges.
@@ -174,6 +175,13 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   map (M) keep their default keys after a config is loaded, and a key cleared by the player stays cleared. A key that
   is already used says so on the row being edited, also for the two menu keys and for the keys of the MiniMap, Waypoints
   and Pack Switcher windows. Reset all leaves the community page as it is by default.
+- Settings > Chat has a switch for the Nickel commands typed in the chat and the sign that starts them: "." by default,
+  or any printable sign that is not a letter, a digit, "/" or "|" (`command-prefix` in [menu], saved as a character
+  code). Off, every line goes to the game as typed. The chat hook turns the chosen sign into ".", the only form the
+  parsers, the scripts and command-bindings.json know (`game_chat_commands.hpp`): a saved bind runs whatever the prefix
+  and the switch. Replies, usage lines, bind fields and the Path Finder HUD show the current sign. The empty
+  Schematics page (`schematic_ui.hpp`) still says `.schem create`. To check in game: another prefix with help, goto,
+  schem and a script command, a "." line that then reaches the chat, the switch off, an older bind, Reset all.
 <!--end-->
 ## Local integration checks (3.0.0)
 
