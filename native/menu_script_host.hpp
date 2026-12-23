@@ -40,7 +40,14 @@ public:
         return found;
     }
 
-    int Add(const std::string& id) override { return AppendScriptModule(id); }
+    int Add(const std::string& id) override {
+        const int index = AppendScriptModule(id);
+        const int mode = ReadPreferenceInt(id, "bind_mode", -1);
+        if (index >= 0 && mode >= 0 && mode <= 2) {
+            binds::module.modes[id] = binds::Mode(mode); // the script loads after binds::load
+        }
+        return index;
+    }
 
     void SaveModule(int index, const Setting* changed) override { Save(modules[index], changed); }
 

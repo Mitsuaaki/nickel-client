@@ -79,10 +79,10 @@ inline int DeclareScriptModule(ModuleRegistry& registry,
         }
         registry.At(index).enabled = registry.ReadPreferenceInt(id, "enabled", 0) == 1;
         const std::string savedName = registry.ReadPreference(id, "keybind", 64);
-        const int savedKey = registry.ReadPreferenceInt(id, "keycode", 0);
+        const int savedKey = registry.ReadPreferenceInt(id, "keycode", -1); // 0: the player cleared it
         if (!savedName.empty() && savedKey > 0) {
             registry.BindKey(id, savedName, savedKey);
-        } else if (defaultKey != 0) {
+        } else if (savedKey != 0 && defaultKey != 0) {
             registry.BindKey(id, defaultKeyName, defaultKey);
         }
     }

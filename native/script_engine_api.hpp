@@ -46,7 +46,11 @@ void ScriptsFrame(std::vector<std::string>& drawn);
 void ScriptsTick();
 
 // Outgoing and incoming packets; true cancels the packet (game thread).
+// Activation "Hold": the module follows its key by itself.
+bool ScriptFollowsKey(const std::string& id);
+
 bool ScriptsSend(uintptr_t packet);
+bool ScriptsChatCommand(uintptr_t packet);   // only the dot commands typed in the chat; true when the line was one
 bool ScriptsReceive(uintptr_t packet);
 
 // The local player attacks `target`; true cancels the attack (game thread).

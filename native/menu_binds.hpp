@@ -16,7 +16,7 @@ static int focus=-1;
 static void tick();
 static void warn(const char* label){error=label;errorUntil=GetTickCount64()+3000;}
 static bool eligible(const std::string& id){
-    return id!="click_gui"&&id!="world_seed";
+    return id!="click_gui"&&id!="world_seed"&&!(id.rfind("script.",0)==0&&ScriptFollowsKey(id));
 }
 static void restore(int vk){
     module.release(vk,[](const std::string& id,bool value){

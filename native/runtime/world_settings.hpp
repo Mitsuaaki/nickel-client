@@ -34,6 +34,7 @@ static void SyncSchematics(const FrameOptions& frame) {
                 if (!wired && game::InstallSendHook(WriteLog) == 1 && game::InstallMapHooks(WriteLog) == 1) {
                     wired = true;
                     game::scriptSend = ScriptsSend;
+                    game::chatCommand = ScriptsChatCommand;
                     game::sendUtility = game::UtilitySend;
                     game::utilityTick = game::UtilityTick;
                     game::schematicSetBlock = game::SchematicSetBlock;

@@ -168,6 +168,8 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   Finder places a flat room at its real height. Player Locator names lose their colour codes. A waypoint name cannot
   contain a comma, which separates the saved waypoints. When two highlight modules with different styles are on, the
   panel says that this version of the game draws only one of them.
+- Script modules: a cleared key stays cleared, the Hold and Hold Off modes come back at the next start, and a module that
+  follows its key by itself no longer offers them. Dot commands still answer while No Packet blocks everything else.
 <!--end-->
 ## Local integration checks (3.0.0)
 

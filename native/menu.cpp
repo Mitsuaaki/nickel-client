@@ -556,7 +556,7 @@ void HandleKey(unsigned vk,long long lparam,unsigned long long generation){
  binds::edge(int(vk),true,generation);
  for(auto& item:modules){
   auto bound=keycodes.find(item.id);
-  if(bound==keycodes.end()||bound->second!=int(vk))continue;
+  if(bound==keycodes.end()||bound->second!=int(vk)||ScriptFollowsKey(item.id))continue;
   if(binds::eligible(item.id)){
    if(!binds::modulePress(item,vk,generation))continue;
   }else item.enabled=!item.enabled;
