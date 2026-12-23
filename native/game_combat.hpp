@@ -104,6 +104,11 @@ inline bool AttackActor(const Context& c,uintptr_t target){   // swing, then att
  if(auto p=predictAttack)p(c.actor,target);   // health prediction (Target HUD), as AttackDetour does
  return true;}
 
+// Packet attacks skip the game's attack function: Auto Sword is asked here, and a new slot is announced before the hit.
+inline void PacketAttackSword(const Context& c,uintptr_t target){const int32_t* slot=ActionSelected(c.actor);if(!slot)return;const int before=*slot;
+ ChooseAttackSword(c.actor,target);if(*slot!=before)SendMobEquipment(c,c.actor,*slot);}
+inline bool HitSelectCancel(uintptr_t local,uintptr_t target);   // below
+
 // ---- weapon check (Weapons Only)
 struct CombatShared{std::mutex guard;std::vector<std::string> weaponItems;std::string screen;};
 inline CombatShared& Combat(){static auto* s=new CombatShared;return *s;}
@@ -124,27 +129,33 @@ inline void AutoClickerSchedule(AutoClickerShared& s){double interval=0,hold=0;C
  double comp=0;if(s.randomization!=0&&s.init){comp=interval*0.5;const double over=(double)(now-s.last)/1e6-s.delay;comp=comp<over?comp:std::max(0.0,over);}
  s.delay=interval-comp;s.interval=interval;s.holdMs=hold;s.last=now;s.active=true;s.init=true;}
 inline void AutoClickerTrace(const char* why){static const char* last=nullptr;if(why==last)return;last=why;if(actionLog){char t[160];snprintf(t,sizeof(t),"Auto Clicker: %s",why);actionLog(t);}}
-inline void AutoClickerWork(const char* screen){auto& s=AutoClicker();std::lock_guard<std::mutex> lock(s.guard);if(!s.enabled)return;if(menuPause||!overlay::GameplayInputAllowed()){AutoClickerReset(s);return;}Context c{};
+inline void AutoClickerWork(const char* screen){auto& s=AutoClicker();std::lock_guard<std::mutex> lock(s.guard);if(!s.enabled)return;
+ // The player's inventory stops the game input: with the Inventory option it is accepted while it was drawn just now.
+ static uint64_t lastInventory=0;const bool inventory=strcmp(screen,"inventory_screen")==0;if(inventory)lastInventory=GetTickCount64();
+ const bool inInventory=s.inventory&&GetTickCount64()-lastInventory<150&&overlay::ScreenInputAllowed();
+ if(menuPause||!(inInventory||overlay::GameplayInputAllowed())){AutoClickerReset(s);return;}Context c{};
  if(!Local(&c)){AutoClickerTrace("no local player");AutoClickerReset(s);return;}
  // Screen rendering visits every layer (hud_screen, hud_crosshair_screen...): act once per frame, on hud_screen when
  // no UI is open, or on inventory_screen with the Inventory option; any other screen suspends clicking.
  static uint64_t lastUi=0;const bool hud=strncmp(screen,"hud",3)==0;if(!hud)lastUi=GetTickCount64();const bool uiOpen=GetTickCount64()-lastUi<150;
  const bool playing=hud&&!uiOpen;
+ if(inInventory&&!inventory)return;
  if(hud&&(uiOpen||strcmp(screen,"hud_screen")))return;
- if(!hud&&!(s.inventory&&strcmp(screen,"inventory_screen")==0)){AutoClickerReset(s);return;}
+ if(!hud&&!inInventory){AutoClickerReset(s);return;}
  if(s.pauseUse&&(overlay::AsyncKey(VK_RBUTTON)&0x8000)){AutoClickerReset(s);return;}
- if(s.hold&&(!(overlay::AsyncKey(VK_LBUTTON)&0x8000)||!overlay::GameplayInputAllowed())){AutoClickerReset(s);return;}
- if(s.weaponsOnly&&!IsWeapon(c)){AutoClickerReset(s);return;}
- if(s.breakBlocks){uint64_t hit{};int32_t kind=-1;if(CrosshairHit(c,&hit,&kind)&&kind==0){AutoClickerReset(s);return;}}
+ if(s.hold&&!(overlay::AsyncKey(VK_LBUTTON)&0x8000)){AutoClickerReset(s);return;}
+ if(s.weaponsOnly&&!inInventory&&!IsWeapon(c)){AutoClickerReset(s);return;}
+ if(s.breakBlocks&&!inInventory){uint64_t hit{};int32_t kind=-1;if(CrosshairHit(c,&hit,&kind)&&kind==0){AutoClickerReset(s);return;}}
  if(!s.init){AutoClickerSchedule(s);return;}
  if(!s.active)return;if((double)(CombatNs()-s.last)/1e6<=s.delay)return;
  if(s.jitter){const float j=s.jitterStrength;RotRequest r;r.module=kRotAutoClicker;r.yaw=RandRange(-j,j);r.pitch=RandRange(-j,j);r.relative=true;r.mode=0;r.priority=0;Rotations().enabled[kRotAutoClicker]=true;RotSubmit(std::move(r));}
  AutoClickerSchedule(s);
  if(s.mode==1&&playing){
   const uintptr_t target=CrosshairActor(c);
+  if(target&&HitSelectCancel(c.actor,target))return;
   overlay::RecordClick(0);
   if(auto click=critClick;target&&click&&click(c.actor,target))return;
-  ActionSwing(c,c.actor,4);if(target&&!ActorSkipAttack(target))AttackActor(c,target);return;
+  ActionSwing(c,c.actor,4);if(target&&!ActorSkipAttack(target)){PacketAttackSword(c,target);AttackActor(c,target);}return;
  }
  overlay::ForceButton(0,!s.hold,ClickDuration(s.holdMs,s.delay,s.hold));}
 // ---- Right Clicker (GameUpdateEvent; BlockBreakDelayEvent, priority 2). Forces the right button like Auto Clicker;
@@ -239,8 +250,8 @@ inline float KillAuraPickRange(const KillAuraConfig& k){return k.mode==2?k.tpRan
 template<class F> inline void ForEachActor(const Context& c,F&& f){uintptr_t owners{};uint64_t begin{},end{};if(!Storage(c.registry,Fnv("ActorOwnerComponent"),&owners)||!Read(owners+0x20,&begin)||!Read(owners+0x28,&end)||end<begin||(end-begin)%4||(end-begin)>4*65536)return;
  for(uint64_t at=begin;at<end;at+=4){uint32_t entity{};uintptr_t slot{};uint64_t actor{};if(!Read(at,&entity))break;if(entity>=0xfffc0000u)continue;if(!InStorage(owners,entity,8,&slot)||!Read(slot,&actor)||!actor)continue;if(!f((uintptr_t)actor))break;}}
 inline void KillAuraAttack(const Context& c,const KillAuraConfig& k,uintptr_t target){
- if(!k.multi){ActionSwing(c,c.actor,4);overlay::RecordClick(0);AttackActor(c,target);KillAuraSchedule(k);return;}
- bool any=false;CombatTargetFilter filter;ForEachActor(c,[&](uintptr_t a){if(CombatTargetValid(c,a,k.playersOnly,true,filter)&&KillAuraScore(c,k,a,k.distance,nullptr)){if(!any){ActionSwing(c,c.actor,4);overlay::RecordClick(0);}any=true;AttackActor(c,a);}return true;});
+ if(!k.multi){if(HitSelectCancel(c.actor,target))return;ActionSwing(c,c.actor,4);overlay::RecordClick(0);PacketAttackSword(c,target);AttackActor(c,target);KillAuraSchedule(k);return;}
+ bool any=false;CombatTargetFilter filter;ForEachActor(c,[&](uintptr_t a){if(CombatTargetValid(c,a,k.playersOnly,true,filter)&&KillAuraScore(c,k,a,k.distance,nullptr)&&!HitSelectCancel(c.actor,a)){if(!any){ActionSwing(c,c.actor,4);overlay::RecordClick(0);PacketAttackSword(c,a);}any=true;AttackActor(c,a);}return true;});
  if(any)KillAuraSchedule(k);}
 inline uintptr_t KillAuraResolve(const Context& c,uint64_t id){uintptr_t a{};return id&&ActorByRuntimeId(c.registry,id,&a)?a:0;}
 inline bool KillAuraGates(const Context& c,const KillAuraConfig& k){if(k.mouseDown&&(!overlay::GameplayInputAllowed()||!(overlay::AsyncKey(VK_LBUTTON)&0x8000)))return false;if(k.weaponsOnly&&!IsWeapon(c))return false;return true;}
@@ -325,9 +336,9 @@ inline TriggerBotShared& TriggerBot(){static auto* s=new TriggerBotShared;return
 inline void TriggerBotWork(const char* screen){auto& s=TriggerBot();std::lock_guard<std::mutex> lock(s.guard);if(!s.enabled||strcmp(screen,"hud_screen")||menuPause||!overlay::GameplayInputAllowed())return;Context c{};
  if(!Local(&c))return;if(s.hold&&!(overlay::AsyncKey(VK_LBUTTON)&0x8000))return;if(s.weaponsOnly&&!IsWeapon(c))return;
  const uintptr_t target=CrosshairActor(c);if(!target||!CombatTargetValid(c,target,s.playersOnly))return;
- const int64_t now=CombatNs();if(s.scheduled&&(double)(now-s.last)/1e6<=s.delay)return;
+ const int64_t now=CombatNs();if((s.scheduled&&(double)(now-s.last)/1e6<=s.delay)||HitSelectCancel(c.actor,target))return;
  const float aps=s.low<s.high?s.low+(s.high-s.low)*Rand24():s.low;s.delay=1000.0/(double)std::max(0.1f,aps);s.scheduled=true;s.last=now;
  overlay::RecordClick(0);if(auto click=critClick;click&&click(c.actor,target))return;
- ActionSwing(c,c.actor,4);AttackActor(c,target);}
+ ActionSwing(c,c.actor,4);PacketAttackSword(c,target);AttackActor(c,target);}
 inline void CombatScreen(const char* screen){AutoMaceScreen(screen);if(strncmp(screen,"hud",3))combatUiTick=GetTickCount64();PvpBotScreen(screen);{static std::atomic<bool> crystalFault{false};if(!crystalFault){__try{CrystalOptimizerRender();}__except(EXCEPTION_EXECUTE_HANDLER){crystalFault=true;}}}static std::atomic<bool> fault{false};if(fault)return;__try{AutoClickerWork(screen);TriggerBotWork(screen);}__except(EXCEPTION_EXECUTE_HANDLER){fault=true;}}
 }

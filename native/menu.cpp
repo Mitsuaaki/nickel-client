@@ -464,6 +464,10 @@ bool Playing(){
  if(OwnProbe()||DevFocus())return true;CURSORINFO info{};info.cbSize=sizeof(info);const bool hidden=GetCursorInfo(&info)&&(!(info.flags&CURSOR_SHOWING)||!info.hCursor);
  RECT clip{};const bool clipped=GetClipCursor(&clip)&&(clip.right-clip.left<GetSystemMetrics(SM_CXVIRTUALSCREEN)||clip.bottom-clip.top<GetSystemMetrics(SM_CYVIRTUALSCREEN));return hidden||clipped;
 }
+bool ScreenInputAllowed(){
+ if(opened.load(std::memory_order_relaxed))return false;
+ const HWND root=gameWindowForKeys?GetAncestor(gameWindowForKeys,GA_ROOT):nullptr;return root&&(GetForegroundWindow()==root||DevFocus());
+}
 bool GameplayInputAllowed(){
  if(!gameplayInputAllowed.load(std::memory_order_relaxed)||opened.load(std::memory_order_relaxed))return false;
  const HWND root=gameWindowForKeys?GetAncestor(gameWindowForKeys,GA_ROOT):nullptr;
@@ -688,6 +692,14 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
    help="Paused while Chest Stealer is active.";
   if(m.id=="path_finder"&&Flag(m,"auto_eat",true)&&ModuleEnabled(ModuleById("auto_eat")))
    help="Auto Eat currently manages meals.";
+  if(m.id=="auto_sword"&&(ModuleEnabled(ModuleById("auto_mace"))||ModuleEnabled(ModuleById("pvp_bot"))))
+   help="Paused while Auto Mace or PvP Bot is active.";
+  if(m.id=="crit_helper"&&(ModuleEnabled(ModuleById("kill_aura"))||ModuleEnabled(ModuleById("pvp_bot"))||ModuleEnabled(ModuleById("auto_mace"))))
+   help="Paused while Kill Aura, PvP Bot or Auto Mace is active.";
+  if(m.id=="criticals"&&ModuleEnabled(ModuleById("crit_helper")))
+   help="Paused while Crit Helper is active.";
+  if(m.id=="auto_mlg"&&ModuleEnabled(ModuleById("no_fall")))
+   help="Paused while No Fall is active.";
   if(m.id=="no_slow_down"&&Flag(m,"all",false))
    help="All includes food and charged items. Their individual choices are saved. Blocks stays independent.";
   if(m.id=="right_clicker"&&Flag(m,"item_whitelist",false)){

@@ -141,13 +141,14 @@ inline void DerpWork(){auto& d=Derp();if(!RotEnabled(kRotDerp))return;Context c{
  RotSubmit(std::move(r));}
 // ---- Auto 360 (GameUpdateEvent): one full turn per activation, alternating direction. Progress t advances by
 // dt / max(4 - 3.85 x Speed, 0.15) up to 1; the yaw moves along 360 x (3 - 2t) t^2 (eased). Camera -> relative mode 0
-// {delta}, Entity -> mode 2 {angle, current pitch}, Packet -> silent yaw only; priority 3, every GameUpdate.
+// {delta}, Entity -> mode 2 {angle, current pitch}, Packet -> silent yaw only; priority 3, every GameUpdate until the
+// turn is complete, then nothing is requested (the other aim modules get the rotation back).
 constexpr int kRotAuto360=14;
 struct Auto360Shared{std::atomic<int> mode{0};std::atomic<float> speed{0.7f};std::atomic<bool> start{false};float t=0,angle=0,direction=-1;int active=0;};
 inline Auto360Shared& Auto360(){static auto* s=new Auto360Shared;return *s;}
 inline void Auto360Work(){auto& s=Auto360();Context c{};
  if(s.start.exchange(false)){s.t=0;s.angle=0;float p{},y{};if(Local(&c)&&RotRead(c.actor,&p,&y))s.angle=y;s.direction=-s.direction;s.active=s.mode;}   // enable
- if(!RotEnabled(kRotAuto360)||menuPause||!Local(&c))return;   // paused with the other view modules while the menu is open
+ if(!RotEnabled(kRotAuto360)||menuPause||s.t>=1.0f||!Local(&c))return;   // paused with the other view modules while the menu is open
  const float speed=s.speed;float duration=fmaf(speed,-3.85f,4.0f);if(speed==1.0f||duration<0.15f)duration=0.15f;
  const float t0=s.t;float t=RotFrameDt()/duration+t0;if(t>1.0f)t=1.0f;s.t=t;
  const float delta=((3.0f-(t+t))*t*t-(3.0f-(t0+t0))*t0*t0)*360.0f*s.direction;s.angle=fmodf(s.angle+delta,360.0f);

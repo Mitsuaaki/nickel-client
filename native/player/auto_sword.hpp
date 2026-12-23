@@ -1,4 +1,5 @@
-// Select an existing hotbar sword on a player attack. Never move items between slots.
+// Select an existing hotbar sword on a player attack. Never move items between slots. A held mace is kept (its smash
+// attack is worth more than any sword), and so is another held weapon that hits at least as hard as the best sword.
 #pragma once
 #include "use_rules.hpp"
 
@@ -22,6 +23,8 @@ inline void SelectHotbarSword(uintptr_t local,uintptr_t target){
             best=i;damage=candidate;tier=quality;
         }
     }
+    const auto heldStack=ActionStackAt(c,bag,initial),held=StackItem(heldStack);
+    if(held&&!PbIsSword(held)&&(ActionNameIs(heldStack,"mace")||PbDamage(c,held,heldStack)>=damage))return;
     if(best>=0&&best!=initial&&*slot==initial&&ActionContainer(local)==bag)*slot=best;
 }
 }

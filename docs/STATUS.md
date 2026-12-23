@@ -145,6 +145,11 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   slot picked and has 1500 ms to finish. The game's own click no longer places the glowstone chosen by the module, nor
   the obsidian held while Auto Crystal is about to place a crystal. In game at 800 ms of ping, Ghost Use on and off, slot
   changed or not: charged and detonated each time. Auto Crystal at 150 ms: crystals placed and broken, obsidian kept.
+- Hit Select also filters Kill Aura, Trigger Bot, PvP Bot and the packet Auto Clicker, and Auto Sword chooses the sword
+  for all of them. Measured with a target that has its hurt time: Kill Aura 34 hits sent and 7 landed before, 10 and 9
+  now; Trigger Bot 45 and 10, then 9 and 9; Auto Clicker 37 and 5, then 9 and 5. Auto Sword keeps a mace, or a weapon as
+  strong as the best sword. Auto 360 gives the rotation back after its turn. Auto Clicker > Inventory clicks again in the
+  player's inventory. The panel says when another module pauses Auto Sword, Crit Helper, Criticals or Auto MLG.
 <!--end-->
 ## Local integration checks (3.0.0)
 

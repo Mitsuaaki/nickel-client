@@ -290,6 +290,7 @@ inline void PvpBotGameWork(){auto& s=PvpBot();if(!s.enabled)return;PvpBotConfig 
  bool aimed=true;
  if(!k.silent){float pitch{},yaw{};if(!RotRead(c.actor,&pitch,&yaw))return;const float pr=pitch*0.01745329238474369f,yr=yaw*0.01745329238474369f;
   const float to[3]={snap.me.pos[0]+(-sinf(yr))*cosf(pr)*3.0f,snap.me.pos[1]-sinf(pr)*3.0f,cosf(yr)*cosf(pr)*3.0f+snap.me.pos[2]};float t{};aimed=TrajectoryRay(snap.they.box,snap.me.pos,to,&t);}
+ if(HitSelectCancel(c.actor,target))return;
  if(3.0f<snap.reach||!aimed){if(snap.reach>4.5f)return;ActionSwing(c,c.actor,4);overlay::RecordClick(0);}
  else{ActionSwing(c,c.actor,4);overlay::RecordClick(0);AttackActor(c,target);}
  double interval=0,hold=0;ClickNext(m.model,0,k.cpsLow,k.cpsHigh,&interval,&hold);double d=elapsed-50.0;if(d<=m.nextMs)d=m.nextMs;m.nextMs=d+interval;}
