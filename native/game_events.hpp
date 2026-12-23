@@ -10,7 +10,7 @@
 // with the local actor.
 // 1.26.70 (reports/port-1.26.70/core.md): actor fields through F_ACTOR, attribute ids +1 (health 7, absorption 0xe,
 // attack damage 0xd, hunger 2), item vtable -8, I18n translate slot 0x80 (unchanged), block name at legacy+0xf0; the three packets
-// keep their layout (same factory code). CompoundTag reads (enchantments) are off there.
+// keep their layout (same factory code).
 #pragma once
 #include "game_read.hpp"
 #include "crit_helper.hpp"

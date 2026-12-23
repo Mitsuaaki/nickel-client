@@ -41,6 +41,6 @@ Merci à [@marep4539](https://github.com/marep4539) pour les PR #44 à #47. Les 
 - **Utility → Block Aim Assist** — bloc en main, approche doucement du bord d’une face avec le clic droit. Le mouvement doit rester léger et s’arrêter sur une face déjà visée. L’aide ne déclenche aucun clic.
 - **Combat → Auto Sword** — place deux épées de dégâts différents dans la barre et essaie une attaque manuelle avec un autre joueur consentant en local. Vérifie la sélection dès le premier coup et l’absence de transfert depuis le sac.
 - **Combat → Throw Aimbot** — active Objets appris après avoir enregistré un projectile personnalisé dans Trajectories. Un objet inconnu doit rester ignoré.
-- **Visuals → Base Finder** — active Contours au sol sur une zone déjà détectée. Vérifie le contour à hauteur du joueur puis le retour à l’affichage détaillé en désactivant l’option.
+- **Visuals → Base Finder** — active Contours au sol sur une zone déjà détectée. Le contour est posé sur la surface du chunk et reste en place quand tu bouges. Avec Hauteur des contours → Tes pieds, il est à hauteur du joueur et sans remplissage. Vérifie aussi le retour à l’affichage détaillé en désactivant l’option.
 
 Si quelque chose bloque, note la version du jeu, le module et ses options, les étapes, le résultat et l’heure. Une courte vidéo ou le fichier de construction sans données privées aidera à reproduire le problème.
