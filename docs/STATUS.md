@@ -273,6 +273,9 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   in-game setting itself, a load no longer does, and it is on only while both are on. The rules are in
   `desktop/LoadRules.cs` (`tests/launcher_checks`). To check in game: two windows at once, and a visible game behind the
   launcher that must stay "Loaded".
+- Updates: a release signed for a channel the launcher does not follow is no update; before, a release launcher spoke of
+  an invalid signature while a beta was the published one. The signer takes the channel from the version (`stable`, or
+  the word after the `-`). [releasing.md](releasing.md) has the steps.
 <!--end-->
 ## Local integration checks (3.0.0)
 
