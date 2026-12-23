@@ -1438,11 +1438,11 @@ void DrawHud(ImTextureID logo){
  // ---- Effect Display: one line per effect (name + level, duration below). The icons (Show Icons) are drawn by the
  // game in native/game_render.hpp (IconWork). Hide Vanilla hides the native "mob_effects_renderer" control
  // (native/game_controls.hpp).
- static Module* effectDisplay=ModuleById("effect_display");
+ static Module* effectDisplay=ModuleById("effect_display");game::IconRequest icons{};
  if(effectDisplay&&effectDisplay->enabled){
   static const char* effectNames[31]={"Unknown","Speed","Slowness","Haste","Mining Fatigue","Strength","Instant Health","Instant Damage","Jump Boost","Nausea","Regeneration","Resistance","Fire Resistance","Water Breathing","Invisibility","Blindness","Night Vision","Hunger","Weakness","Poison","Wither","Health Boost","Absorption","Saturation","Levitation","Fatal Poison","Conduit Power","Slow Falling","Bad Omen","Hero of the Village","Darkness"};
   static const char* roman[11]={"","I","II","III","IV","V","VI","VII","VIII","IX","X"};
-  game::Effect effects[64]{};const int count=game::ReadEffects(effects,64);std::vector<std::pair<std::string,std::string>> rows;game::IconRequest icons{};const bool showIcons=Flag(*effectDisplay,"show_icons",true);
+  game::Effect effects[64]{};const int count=game::ReadEffects(effects,64);std::vector<std::pair<std::string,std::string>> rows;const bool showIcons=Flag(*effectDisplay,"show_icons",true);
   for(int i=0;i<count;++i){const auto& effect=effects[i];if(effect.id==0||effect.id>=31||effect.id==6||effect.id==7||effect.id==23)continue;   // effects without an icon are never shown
    std::string name=effectNames[effect.id];if(effect.amplifier>0&&effect.amplifier<10)name+=std::string(" ")+roman[effect.amplifier+1];
    char time[24]{};if(effect.duration>=0)snprintf(time,sizeof(time),"%d:%02d",effect.duration/1200,(effect.duration/20)%60);else snprintf(time,sizeof(time),"**:**");rows.push_back({name,time});if(icons.count<16)icons.ids[icons.count++]=(uint8_t)effect.id;}
@@ -1460,9 +1460,9 @@ void DrawHud(ImTextureID logo){
    for(size_t i=0;i<rows.size();++i){const float top=place.y+6*k+i*30*k;write(bold,13*k,ImVec2(place.x+inset,top),rows[i].first.c_str(),nameInk);write(regular,12*k,ImVec2(place.x+inset,top+14*k),rows[i].second.c_str(),timeInk);}
    stack+=place.hi.y-place.lo.y+8;drawn.push_back("effect_display");
   }
-  {auto& shared=game::Icons();AcquireSRWLockExclusive(&shared.lock);shared.request=icons;ReleaseSRWLockExclusive(&shared.lock);}
   if(Flag(*effectDisplay,"hide_vanilla",false))game::InstallControlHook(WriteLog);
  }
+ {auto& shared=game::Icons();AcquireSRWLockExclusive(&shared.lock);shared.request=icons;ReleaseSRWLockExclusive(&shared.lock);}   // empty when the module is off: the icons go with the text
  {auto& shared=game::Controls();const bool hide=effectDisplay&&effectDisplay->enabled&&Flag(*effectDisplay,"hide_vanilla",false);AcquireSRWLockExclusive(&shared.lock);shared.slots[4].enabled=hide;shared.slots[4].hide=hide;shared.slots[4].x=shared.slots[4].y=-20000;ReleaseSRWLockExclusive(&shared.lock);}
  // ---- Health Warning: full-screen gradient veil on all four edges when health <= threshold; no position.
  static Module* healthWarning=ModuleById("health_warning");

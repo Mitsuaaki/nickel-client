@@ -247,6 +247,8 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
 - Kill Aura, Trigger Bot, PvP Bot, Auto Mace and the other modules that share their target filter leave a player or a mob
   alone as soon as it is dead (component `IsDeadFlagComponent`, seen within 50 ms of the death and never on a living
   creature). They used to aim at the body for about a second.
+- Effect Display: its icons go away with the module. The game went on drawing the last ones after it was switched off,
+  because the request it reads was only written while the module was on.
 <!--end-->
 ## Local integration checks (3.0.0)
 
