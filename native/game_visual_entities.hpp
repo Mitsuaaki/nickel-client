@@ -54,6 +54,7 @@ inline bool IsVisualBot(const Context& context,uint32_t entity,bool player,const
  else{local=Has(context.registry,entity,"LocalPlayerComponent");known=Element(context.registry,entity,"ActorUniqueIDComponent",8,&element)&&Read(element,&uid);}
  return nickel::visual::visual_bot(true,player,local,frame->roster,known,uid);
 }
+// Players come first, so a world full of other entities never pushes one past the capacity.
 inline int ReadVisualEntities(VisualEntity* out,int capacity,float range,const nickel::visual::TeamRules* teams=nullptr) {
  if(!out||capacity<=0||!std::isfinite(range)||range<=0)return 0;
  Context context{};uintptr_t owners{},positions{},mine{};float origin[3];
@@ -66,9 +67,10 @@ inline int ReadVisualEntities(VisualEntity* out,int capacity,float range,const n
  if(!Storage(context.registry,Fnv("OffsetsComponent"),&offsetsS))offsetsS=0;if(!Storage(context.registry,Fnv("ActorDataFlagComponent"),&flagsS))flagsS=0;if(!Storage(context.registry,Fnv("PlayerComponent"),&playerS))playerS=0;
  if(!Storage(context.registry,Fnv("ActorTypeComponent"),&typeS))typeS=0;if(!Storage(context.registry,Fnv("AttributesComponent"),&attributesS))attributesS=0;if(!Storage(context.registry,Fnv("RuntimeIDComponent"),&runtimeS))runtimeS=0;
  const VisualBotStorages botStorages=ResolveVisualBotStorages(context.registry);
- int count=0;for(uint64_t at=begin;at<end&&count<capacity;at+=4) {
+ int count=0;for(int pass=0;pass<2;++pass)for(uint64_t at=begin;at<end&&count<capacity;at+=4) {
   uint32_t entity{};uintptr_t slot{},element{};uint64_t actor{},box{};float position[3],bounds[6],offset{};
   if(!Read(at,&entity))break;if(entity>=0xfffc0000u||entity==context.entity)continue;
+  uint32_t packed{};const bool player=playerS&&Packed(playerS,entity,&packed);if(player!=(pass==0))continue;
   if(!InStorage(positions,entity,12,&element)||!Floats(element,position,3))continue;
   const float dx=position[0]-origin[0],dy=position[1]-origin[1],dz=position[2]-origin[2];const float square=dx*dx+dy*dy+dz*dz;
   if(!nickel::visual::within_visual_range(square,range))continue;
@@ -76,7 +78,7 @@ inline int ReadVisualEntities(VisualEntity* out,int capacity,float range,const n
   {float raw{};if(offsetsS&&InStorage(offsetsS,entity,0x44,&element)){if(!Floats(element,&raw,1))continue;offset=raw;}}
   const float width=bounds[3]-bounds[0],height=bounds[4]-bounds[1],depth=bounds[5]-bounds[2];
   if(width<=0||height<=0||depth<=0||width>128||height>128||depth>128)continue;
-  VisualEntity item{};item.actor=actor;uint64_t flags{};if(flagsS&&InStorage(flagsS,entity,0x18,&element)&&Read(element,&flags))item.invisible=(flags&(1ull<<5))!=0;{uint32_t packed{};item.player=playerS&&Packed(playerS,entity,&packed);}
+  VisualEntity item{};item.actor=actor;uint64_t flags{};if(flagsS&&InStorage(flagsS,entity,0x18,&element)&&Read(element,&flags))item.invisible=(flags&(1ull<<5))!=0;item.player=player;
   {int32_t type{};if(typeS&&InStorage(typeS,entity,4,&element)&&Read(element,&type))item.living=(type&0x100)!=0;}
   {float health{},maxHealth{};if(attributesS&&InStorage(attributesS,entity,0x50,&element)&&AttributeAt(element,V70(6,7),&health,&maxHealth)){item.health=health;item.maxHealth=maxHealth;item.healthKnown=true;}}
   if(IsVisualBot(context,entity,item.player,roster,&botStorages))continue;

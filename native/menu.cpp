@@ -713,6 +713,8 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
     }
    }
   }
+  if((m.id=="chams"||m.id=="walls"||m.id=="outline_esp"||m.id=="block_esp"||m.id=="hand_chams")&&GetTickCount64()-game::Highlight().droppedAt.load()<2000)
+   help="Two active highlight modules use different styles. This version of the game draws only one of them at a time.";
   if(help)for(const auto& line:WrapText(regular,12,help,248,5)){
    Label(d,regular,12*s,R(24,0),line.c_str(),muted);y+=17;
   }
@@ -1099,6 +1101,12 @@ std::string hudSelected;bool hudResizing=false,hudSnapX=false,hudSnapY=false;ImV
 int hudIniVersion=0;   // bumped whenever the [hud] section changes (layout saved, config loaded)
 void SetHudHome(HudPlace& place){place.homeX=place.x;place.homeY=place.y;place.home=place.at=ImGui::GetIO().DisplaySize;}
 void SaveHud(const std::string& id){++hudIniVersion;auto& place=hudPlaces[id];SetHudHome(place);place.saved=true;auto write=[&](const char* suffix,float value){WriteSetting(L"hud",Wide(id+suffix).c_str(),std::to_wstring(value).c_str(),configPath.c_str());};write("-x",place.x);write("-y",place.y);write("-scale",place.user);write("-window-w",place.home.x);write("-window-h",place.home.y);}
+// Servers do not send the health of other players: Target HUD, Damage Indicators, Nametags and the health bar of ESP
+// show an estimate made from the hits seen (game_events.hpp).
+void TrackPredictedHealth(bool inWorld){
+ static bool installed=false;if(!installed){installed=true;game::InstallPrediction();game::InstallEvents(WriteLog);}
+ game::PredictCleanup(inWorld);
+}
 HudPlace& Place(const char* id,float defaultX,float defaultY){
  auto& place=hudPlaces[id];
  if(!place.loaded){place.loaded=true;auto read=[&](const char* suffix,float fallback){wchar_t text[32]{};GetPrivateProfileStringW(L"hud",Wide(std::string(id)+suffix).c_str(),L"",text,32,configPath.c_str());wchar_t* end{};double value=wcstod(text,&end);return text[0]&&end&&!*end?(float)value:fallback;};
@@ -1504,7 +1512,7 @@ void DrawHud(ImTextureID logo){
    if(have&&!target.player&&Flag(*targetHud,"players_only",false))have=false;
    if(!have&&hudEditing){have=true;target=game::Target{};target.player=true;strcpy_s(target.name,"Steve");target.health=14;target.maximum=20;target.absorption=4;target.distance=3.2f;}
    // Predicted health: Health Mode Auto / Server / Predicted; the prediction system is installed with Target HUD.
-   {static bool predicting=false;if(!predicting){predicting=true;game::InstallPrediction();}game::PredictCleanup(inWorld);
+   {TrackPredictedHealth(inWorld);
     if(have&&!hudEditing&&target.actor){uint64_t tid{};int mode=0;if(auto st=Find(*targetHud,"health_mode")){const auto at=std::find(st->options.begin(),st->options.end(),st->text);mode=at==st->options.end()?0:(int)(at-st->options.begin());}
      if(game::RuntimeId(target.actor,&tid))target.health=game::PredictedHealth(tid,target.health,target.maximum,mode,&estimated);}}
    if(have){
@@ -1828,7 +1836,7 @@ void DrawHud(ImTextureID logo){
     auto tint=[&](Module* item,const game::VisualEntity& entity){auto color=Find(*item,entity.teammate?"teammate_color":"color");return ImGui::ColorConvertFloat4ToU32(color?ParseColor(color->text):ImVec4(1,.541f,.239f,1));};
     std::array<game::VisualEntity,512> entities{};const float espRange=useEsp?num(*esp,"distance",128):0;
     const int count=(useEsp||useTracers||useArrows||useReach)?game::ReadVisualEntities(entities.data(),(int)entities.size(),(useTracers||useArrows||useReach)?FLT_MAX:espRange,&rules):0;
-    std::unordered_set<uint64_t> liveArrows;
+    std::unordered_set<uint64_t> liveArrows;if(useEsp&&Flag(*esp,"health_bar",false))TrackPredictedHealth(true);
     for(int i=0;i<count;++i){const auto& entity=entities[i];
      if(useArrows&&(!Flag(*arrows,"players_only",true)||entity.player)){
       const float dx=(entity.minimum[0]+entity.maximum[0])*.5f-origin[0],dy=(entity.minimum[1]+entity.maximum[1])*.5f-origin[1],dz=(entity.minimum[2]+entity.maximum[2])*.5f-origin[2];
@@ -1863,7 +1871,7 @@ void DrawHud(ImTextureID logo){
       else if(mode=="Corners"){const float x=(hi.x-lo.x)*.25f,y=(hi.y-lo.y)*.25f;for(int corner=0;corner<4;++corner){const ImVec2 a(corner&1?hi.x:lo.x,corner&2?hi.y:lo.y);d->AddLine(a,ImVec2(a.x+(corner&1?-x:x),a.y),color,thickness);d->AddLine(a,ImVec2(a.x,a.y+(corner&2?-y:y)),color,thickness);}}
       else{if(mode=="Glass"){ImVec4 fill=ImGui::ColorConvertU32ToFloat4(color);fill.w*=std::clamp(num(*esp,"fill_opacity",0),0.f,1.f);d->AddRectFilled(lo,hi,ImGui::ColorConvertFloat4ToU32(fill));}d->AddRect(lo,hi,color,0,0,thickness);}
      }
-     if(Flag(*esp,"health_bar",false)&&std::isfinite(entity.health)&&std::isfinite(entity.maxHealth)&&entity.maxHealth>0){const float ratio=std::clamp(entity.health/entity.maxHealth,0.f,1.f);d->AddRectFilled(ImVec2(lo.x-6,lo.y-1),ImVec2(lo.x-2,hi.y+1),IM_COL32(0,0,0,180));d->AddRectFilled(ImVec2(lo.x-5,hi.y-(hi.y-lo.y)*ratio),ImVec2(lo.x-3,hi.y),IM_COL32(92+(int)(163*(1-ratio)),(int)(220*ratio),62,255));}
+     if(Flag(*esp,"health_bar",false)&&std::isfinite(entity.health)&&std::isfinite(entity.maxHealth)&&entity.maxHealth>0){const float ratio=std::clamp((entity.player?game::PredictedHealth(entity.id,entity.health,entity.maxHealth,0):entity.health)/entity.maxHealth,0.f,1.f);d->AddRectFilled(ImVec2(lo.x-6,lo.y-1),ImVec2(lo.x-2,hi.y+1),IM_COL32(0,0,0,180));d->AddRectFilled(ImVec2(lo.x-5,hi.y-(hi.y-lo.y)*ratio),ImVec2(lo.x-3,hi.y),IM_COL32(92+(int)(163*(1-ratio)),(int)(220*ratio),62,255));}
     }
     for(auto it=arrowAngles.begin();it!=arrowAngles.end();)if(!liveArrows.count(it->first))it=arrowAngles.erase(it);else ++it;
     if(useReach&&worldFrame.actor){float limit=0;if(game::ReadReachLimit(&limit)){const float offset=num(*reachRange,"offset",.9f);const bool playersOnly=Flag(*reachRange,"players_only",true);
@@ -1888,17 +1896,17 @@ void DrawHud(ImTextureID logo){
   if(!usable){hurtValues.clear();hurtReady=false;}
   else{
    if(!hurtReady||hurtActor!=paintContext.actor||hurtSerial!=frame->worldSerial||hurtDimension!=frame->dimension){hurtValues.clear();hurtActor=paintContext.actor;hurtSerial=frame->worldSerial;hurtDimension=frame->dimension;hurtReady=true;}
-   std::unordered_set<uint64_t> seen;const float dt=(float)io.DeltaTime;
+   std::unordered_set<uint64_t> seen;const float dt=(float)io.DeltaTime;if(request.health)TrackPredictedHealth(true);
    const float nb[4]={.0470588244497776f,.054901961237192154f,.07058823853731155f,.6980392336845398f},hb[4]={.699999988079071f,.07999999821186066f,.07999999821186066f,.6980392336845398f},nt[4]={.95686274766922f,.9647058844566345f,.9803921580314636f,1.f},ht[4]={1.f,.699999988079071f,.699999988079071f,1.f};
    for(const auto& row:frame->rows){seen.insert(row.id);const float h=nickel::visual::nametag_hurt(hurtValues[row.id],row.hurtTicks,dt);hurtValues[row.id]=h;
-    char healthText[16]{},distanceText[16]{};const bool showHealth=request.health&&row.healthKnown&&std::isfinite(row.health);if(showHealth)snprintf(healthText,sizeof(healthText),"%.0f",row.health);
+    char healthText[16]{},distanceText[16]{};const bool showHealth=request.health&&row.healthKnown&&std::isfinite(row.health);bool estimated=false;const float health=showHealth&&row.player?game::PredictedHealth(row.id,row.health,row.maxHealth,0,&estimated):row.health;if(showHealth)snprintf(healthText,sizeof(healthText),estimated?"~%.0f":"%.0f",health);
     const bool showDistance=request.distance&&std::isfinite(row.distance);if(showDistance)snprintf(distanceText,sizeof(distanceText),"%.1fm",row.distance);
     const float size=18.f*row.k,nameW=hudWidth(regular,size,row.label.c_str()),healthW=showHealth?hudWidth(regular,size,healthText):0,distanceW=showDistance?hudWidth(regular,size,distanceText):0;
     const auto lay=nickel::visual::nametag_layout(row.anchorX,row.anchorY,row.k,nameW,healthW,distanceW);
     float bg[4],ink[4];for(int c=0;c<4;++c){bg[c]=nb[c]+(hb[c]-nb[c])*h;ink[c]=nt[c]+(ht[c]-nt[c])*h;}
     if(request.background)d->AddRectFilled(ImVec2(lay.left,lay.top),ImVec2(lay.right,lay.bottom),ImGui::ColorConvertFloat4ToU32(ImVec4(bg[0],bg[1],bg[2],bg[3])));
     hudText(regular,size,ImVec2(lay.nameX,lay.textY),row.label.c_str(),ImGui::ColorConvertFloat4ToU32(ImVec4(ink[0],ink[1],ink[2],ink[3])));
-    if(showHealth)hudText(regular,size,ImVec2(lay.healthX,lay.textY),healthText,(ImU32)nickel::visual::nametag_health_color(row.health));
+    if(showHealth)hudText(regular,size,ImVec2(lay.healthX,lay.textY),healthText,(ImU32)nickel::visual::nametag_health_color(health));
     if(showDistance&&distanceW>0)hudText(regular,size,ImVec2(lay.distanceX,lay.textY),distanceText,(ImU32)0xffcabeb8u);
     if(request.equipment&&request.durability)for(const auto& icon:row.icons){if(!(icon.maximum>0)||!(icon.remaining<icon.maximum)||icon.ratioY==0)continue;
      const float bh=std::max(3.f,3.f*row.k*icon.ratioX/icon.ratioY),bl=std::round(icon.x+3.f*row.k),bt=std::round(icon.y+21.f*row.k*icon.ratioX/icon.ratioY),bw=18.f*row.k,inset=std::max(1.f,.2f*bh);
@@ -2218,7 +2226,7 @@ void DrawHud(ImTextureID logo){
     if(now>=nextLoaded){nextLoaded=now+.25;static game::VisualEntity people[512];const int n=game::ReadVisualEntities(people,512,4096);loaded.clear();for(int i=0;i<n;++i)if(people[i].player&&people[i].uid)loaded.push_back(people[i].uid);}
     std::vector<std::pair<int64_t,game::FarPlayer>> spots;{auto& lc=game::Locator();std::lock_guard<std::mutex> l(lc.guard);spots.assign(lc.players.begin(),lc.players.end());}
     const bool complete=names.count>0&&names.count==names.total;const ImVec4 color=colorOf(locatorM,"color",ImVec4(1,.82f,.3f,1));const bool showFar=Flag(*locatorM,"show_distance",true),arrows=Flag(*locatorM,"off_screen_arrows",true);
-    for(auto& [uid,p]:spots){if(std::find(loaded.begin(),loaded.end(),(uint64_t)uid)!=loaded.end())continue;std::string name;for(int i=0;i<names.count;++i)if(names.ids[i]==uid){name=names.names[i];break;}if(name.empty()&&complete)continue;
+    for(auto& [uid,p]:spots){if(std::find(loaded.begin(),loaded.end(),(uint64_t)uid)!=loaded.end())continue;std::string name;for(int i=0;i<names.count;++i)if(names.ids[i]==uid){name=game::StripFormatting(names.names[i]);break;}if(name.empty()&&complete)continue;
      const float dx=p.x-origin[0],dy=p.y+1-origin[1],dz=p.z-origin[2];marker(name.empty()?std::string("Player"):name,p.x,p.y+1,p.z,std::sqrt(dx*dx+dy*dy+dz*dz),color,showFar,arrows);}}
    // Damage Indicators: a number for each health change of at least 0.05 within 48 blocks
    {struct Number{float x,y,z;char text[12];double born;bool heal;};static std::vector<Number> numbers;static std::unordered_map<uint64_t,float> before;static double nextRead=0;
@@ -2226,7 +2234,7 @@ void DrawHud(ImTextureID logo){
     else{const float keep=num(*damage,"duration",1);if(now>=nextRead){nextRead=now+.05;static game::Vital vitals[128];const int count=game::ReadVitals(vitals,128,48);std::unordered_map<uint64_t,float> seen;const bool playersOnly=Flag(*damage,"players_only",false),healing=Flag(*damage,"show_healing",false);
       // Health Mode as in Target HUD: servers do not send other players' health, so Auto / Predicted use the prediction
       // (attack and ActorEvent hooks; Target HUD installs them too).
-      static bool predicting=false;if(!predicting){predicting=true;game::InstallPrediction();game::InstallEvents(WriteLog);}game::PredictCleanup(true);int mode=0;if(auto st=Find(*damage,"health_mode")){const auto at=std::find(st->options.begin(),st->options.end(),st->text);mode=at==st->options.end()?0:(int)(at-st->options.begin());}
+      TrackPredictedHealth(true);int mode=0;if(auto st=Find(*damage,"health_mode")){const auto at=std::find(st->options.begin(),st->options.end(),st->text);mode=at==st->options.end()?0:(int)(at-st->options.begin());}
       bool estimated[128]{};for(int i=0;i<count;++i)vitals[i].health=game::PredictedHealth(vitals[i].id,vitals[i].health,vitals[i].maximum,mode,&estimated[i]);
       for(int i=0;i<count;++i){const auto& vital=vitals[i];if(playersOnly&&!vital.player)continue;seen[vital.id]=vital.health;auto found=before.find(vital.id);if(found==before.end())continue;const float delta=vital.health-found->second;
        if(std::fabs(delta)>=.05f&&(delta<0||healing)&&numbers.size()<128){Number number{};number.x=vital.x+(rand()/(float)RAND_MAX*.7f-.35f);number.z=vital.z+(rand()/(float)RAND_MAX*.7f-.35f);number.y=vital.top+.25f;const float value=std::round(std::fabs(delta)*10)/10;snprintf(number.text,sizeof(number.text),value!=std::floor(value)?"%s%.1f":"%s%.0f",estimated[i]?"~":"",value);number.born=now;number.heal=delta>0;numbers.push_back(number);}}

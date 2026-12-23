@@ -13,7 +13,7 @@
 #include <vector>
 namespace game {
 struct NametagIcon{float x,y,side,ratioX,ratioY;int maximum,remaining;};
-struct NametagRow{uint64_t id;uintptr_t actor;bool player,healthKnown;float anchorX,anchorY,distance,k,health;int hurtTicks;std::string label;std::vector<NametagIcon> icons;};
+struct NametagRow{uint64_t id;uintptr_t actor;bool player,healthKnown;float anchorX,anchorY,distance,k,health,maxHealth;int hurtTicks;std::string label;std::vector<NametagIcon> icons;};
 struct NametagFrame{uint64_t tick=0;uintptr_t actor=0;uint32_t worldSerial=0;int dimension=-1;std::vector<NametagRow> rows;std::unordered_map<uintptr_t,size_t> index;};
 struct NametagRequest{bool enabled=false,useDisplayName=false,background=false,distance=false,health=false,equipment=false,durability=false,hideVanilla=false,mobs=false;float scale=1,width=0,height=0;};
 struct NametagLocalCache{uint64_t tick=0;uintptr_t actor=0;uint32_t serial=0;int dimension=0;};   // local actor / world serial / dimension, reused by every vanilla tag checked within the same tick
@@ -55,7 +55,7 @@ inline void NamesWork(void* ui){
   const float dx=anchor.x-localPos[0],dy=anchor.y-localPos[1],dz=anchor.z-localPos[2];const float distance=std::sqrt(dx*dx+dy*dy+dz*dz);
   const float k=nickel::visual::nametag_scale(distance,request.scale);if(!(k>0))continue;
   NametagRow row{};row.id=entity.id;row.actor=entity.actor;row.player=entity.player;row.healthKnown=entity.healthKnown;
-  row.anchorX=point.x;row.anchorY=point.y;row.distance=distance;row.k=k;row.health=entity.health;row.label=std::move(label);
+  row.anchorX=point.x;row.anchorY=point.y;row.distance=distance;row.k=k;row.health=entity.health;row.maxHealth=entity.maxHealth;row.label=std::move(label);
   {uintptr_t hurtStorage{},hurtElement{};int32_t ticks=0;if(Storage(registry,0xd7a3585c,&hurtStorage)&&InStorage(hurtStorage,eid,4,&hurtElement)&&Read(hurtElement,&ticks))row.hurtTicks=ticks;}
   frame->index[entity.actor]=frame->rows.size();frame->rows.push_back(std::move(row));
  }

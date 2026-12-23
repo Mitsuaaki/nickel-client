@@ -157,7 +157,7 @@ inline void BfScanSub(const Context& c,BfState& st,BfChunk& ch,uint32_t i,int mi
  if(baseY<50&&air&&solid){static uint8_t grid[0x1300];memset(grid,0,sizeof(grid));
   BfFillGrid(c,st,grid,i?address-0x68:0,15,15,-16,1);BfFillGrid(c,st,grid,i+1<ch.count?address+0x68:0,0,1,16,0);BfFillGrid(c,st,grid,address,0,15,0,0);
   const auto tunnel=SusTunnel(grid);if(baseY+tunnel.second<50&&tunnel.first>7){const uint16_t id=BfSignalId(st,"dug_corridor",9,2,0x3e);r.counts.push_back({id,1});const int y=baseY+tunnel.second;r.ymin=std::min(r.ymin,y);r.ymax=std::max(r.ymax,y);}
-  if(baseY<=19){const auto room=SusRoom(grid);if(baseY+room.second<=19&&room.first>=1){const uint16_t id=BfSignalId(st,"flat_room",9,2,0x3e);r.counts.push_back({id,1});}}}}
+  if(baseY<=19){const auto room=SusRoom(grid);if(baseY+room.second<=19&&room.first>=1){const uint16_t id=BfSignalId(st,"flat_room",9,2,0x3e);r.counts.push_back({id,1});const int y=baseY+room.second;r.ymin=std::min(r.ymin,y);r.ymax=std::max(r.ymax,y);}}}}
 inline uint16_t BfFlags(const int* nat){uint16_t f=0;for(int c=0;c<11;++c)if(nat[c]>15)f|=(uint16_t)(1u<<c);return f;}
 inline std::string BfPretty(std::string s){if(s.compare(0,10,"minecraft:")==0)s=s.substr(10);for(auto& ch:s)if(ch=='_')ch=' ';bool up=true;for(auto& ch:s){if(up&&ch>='a'&&ch<='z')ch=(char)(ch-32);up=ch==' '||ch=='-'||ch==':';}return s;}
 inline int BfBitLen(int n){int b=0;while(n>0){++b;n>>=1;}return b;}

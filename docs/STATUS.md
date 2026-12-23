@@ -163,6 +163,11 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   every install, and a crash while zoomed left the slower value in the game's settings.
 - HUD elements keep their place when the size of the window changes: the share of the free space they were given, counted
   from the size they were placed in. The Module List stays on the screen when its alignment changes.
+- Nametags and the health bar of ESP use the predicted health of other players, as Target HUD and Damage Indicators do,
+  with a ~ on an estimated number. Players are read first, so more than 512 loaded entities no longer hide one. Base
+  Finder places a flat room at its real height. Player Locator names lose their colour codes. A waypoint name cannot
+  contain a comma, which separates the saved waypoints. When two highlight modules with different styles are on, the
+  panel says that this version of the game draws only one of them.
 <!--end-->
 ## Local integration checks (3.0.0)
 

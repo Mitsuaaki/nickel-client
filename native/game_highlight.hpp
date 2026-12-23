@@ -40,6 +40,7 @@ struct HlSub{uint64_t index=0;bool present=false;};
 struct HlSceneRecord{uintptr_t scene=0;uint64_t base=0;uintptr_t lists[16]{};HlSub sub[16][8];std::vector<HlRange> ranges,skips;bool flag904=false;};
 using HlModules=nickel::visual::HighlightSettings;
 struct HlState{
+ std::atomic<uint64_t> droppedAt{0};   // 1.26.70: GetTickCount64 of the last graph where a second highlight style was left out (module panel)
  std::atomic<uint64_t> handOutAt{0};   // 1.26.70: GetTickCount64 of the last graph whose single pass was not a hand pass (HlHandPreWork)
  std::mutex guard;nickel::visual::HighlightPublication settings;
  std::vector<HlSceneRecord> scenes;nickel::visual::RainbowSlot rainbow[16]{};
@@ -264,7 +265,7 @@ inline uint64_t HlGraphWork(HlArgs& a){
     if(!merged)passes.push_back({slot,bit});}}
  }
  if(Unported70()&&!passes.empty()&&passes[0].slot!=1&&passes[0].slot!=2)s.handOutAt=GetTickCount64();
- const bool dropped=Unported70()&&passes.size()>1;if(dropped)passes.resize(1);   // port70: MC 0x5698290 (intermediate target) has no equivalent, targets are handles: first pass only
+ const bool dropped=Unported70()&&passes.size()>1;if(dropped){passes.resize(1);s.droppedAt=GetTickCount64();}   // port70: MC 0x5698290 (intermediate target) has no equivalent, targets are handles: first pass only
  uint64_t result=0;
  if(passes.empty()){for(const auto& rg:copy.ranges)HlSetItems(rg,false);result=HlCallPass(a,copy9,copy11,0,1);}
  else{for(size_t i=0;i<passes.size();++i){HlApplyPass(copy,passes[i].slot,passes[i].mask);result=HlCallPass(a,copy9,copy11,i,passes.size());}}

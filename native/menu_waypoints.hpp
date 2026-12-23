@@ -34,6 +34,7 @@ void OpenForm(Module* m,int index){
 bool SaveForm(Module* m){
  auto* list=EntriesSetting(m);if(!list)return false;std::string name=form.field[0];while(!name.empty()&&name.front()==' ')name.erase(name.begin());while(!name.empty()&&name.back()==' ')name.pop_back();
  if(name.empty()){form.error="Enter a name";return false;}
+ if(name.find(',')!=std::string::npos){form.error="A name can't contain a comma";return false;}   // it separates the saved waypoints
  Entry e;e.name=name;int* target[3]={&e.x,&e.y,&e.z};for(int i=0;i<3;++i){const std::string& t=form.field[1+i];char* stop=nullptr;const long v=strtol(t.c_str(),&stop,10);if(t.empty()||*stop){form.error="Coordinates must be whole numbers";return false;}*target[i]=(int)v;}
  e.dim=form.dim;e.color=form.colors[form.chosen].first;e.hasColor=form.colors[form.chosen].second;if(Serialize(e).size()>256){form.error="That name is too long";return false;}
  auto items=Split(list->text);for(size_t i=0;i<items.size();++i){Entry o;if((int)i!=form.index&&Parse(items[i],&o)&&o.name==name){form.error="A waypoint with that name already exists";return false;}}
