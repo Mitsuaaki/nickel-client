@@ -66,7 +66,7 @@ static void EndCameraSettings(const FrameOptions& frame) {
             camera.hurt[3] = color.w;
         }
         InterlockedExchange(&camera.hurtColor, tinted ? 1 : 0);
-        static bool told[7]{};
+        static bool told[8]{};
         auto once = [&](int i, bool when, const char* text) {
             if (when && !told[i]) {
                 told[i] = true;
@@ -77,8 +77,9 @@ static void EndCameraSettings(const FrameOptions& frame) {
         };
         once(0,
              camera.fault != 0,
-             "Zoom: a fault was caught in the game hook; Zoom is disabled until the game restarts");
+             "Zoom, Custom FOV: a fault was caught in the game hook; both are disabled until the game restarts");
         once(1, camera.fovSeen != 0, "Zoom: first field of view changed");
+        once(7, camera.customSeen != 0, "Custom FOV: first field of view changed");
         once(2, camera.lightSeen != 0, "Full Bright: first light block changed");
         once(3, camera.timeSeen != 0, "Time Changer: first time value replaced");
         once(4, camera.hurtSeen != 0, "Hurt Color: first hurt colour replaced");

@@ -203,6 +203,15 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   which has a ceiling, it is the height of the find. A chunk whose surface is not known is drawn at your feet, as
   before, and Outline Height > Your Feet does that for all of them. To check in game: flat land, a hill and an ocean,
   the Nether, an underground base seen from above, both choices of Outline Height, no hitch while chunks load.
+- Custom FOV (Visuals, off by default) sets the field of view in degrees, 30 to 140; the game's own slider ends at 110.
+  It works in the hook of Zoom: what the game computes is multiplied by the chosen angle over the angle of the game's
+  slider (option #0x2f, read again each frame), so sprint, bow and water still change the view. The result is kept
+  between 5 and 150 degrees, and Zoom applies after it. The game builds its projection and its culling from the result,
+  so name tags, ESP, waypoints and world lines follow; the hand has a projection of its own and keeps its size. The
+  Debug Overlay shows the value with Custom FOV, without Zoom. To check in game: angles above and below the slider,
+  sprint, bow, water, Zoom pressed and released, the hand, name tags and ESP on their targets, chunks at the edges of
+  the screen, the slider moved while the module is on, the module off again, and in Vibrant Visuals the shadows at the
+  edges of the screen (the game reads its slider a second time there, probably for the shadows).
 <!--end-->
 ## Local integration checks (3.0.0)
 

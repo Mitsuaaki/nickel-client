@@ -7550,6 +7550,30 @@ window.NICKEL_CATALOG = {
    ]
   },
   {
+   "id": "custom_fov",
+   "name": "Custom FOV",
+   "description": "Sets your field of view, even beyond the game's own limit",
+   "category": "Visuals",
+   "settings": [
+    {
+     "id": "fov",
+     "name": "Field of View",
+     "description": "Same degrees as the game's slider. Sprint and bow effects still apply",
+     "kind": "number",
+     "minimum": 30,
+     "maximum": 140,
+     "step": 1,
+     "number": 120,
+     "text": "",
+     "options": [],
+     "unit": "°",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    }
+   ]
+  },
+  {
    "id": "xray",
    "name": "Xray",
    "description": "Shows selected blocks through walls",
