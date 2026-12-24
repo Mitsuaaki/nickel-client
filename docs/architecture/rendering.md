@@ -8,6 +8,24 @@ How the overlay draws the menu, the HUD and world-space visuals.
 DX11 or DX12 and creates the matching Dear ImGui backend; on resize it releases its render targets first so the game's
 resize succeeds. Each frame it starts an ImGui frame, draws the menu, the HUD and world overlays, then presents.
 
+## Full Bright
+
+Full Bright reads its mode and intensity once per frame. Combined applies
+game lighting and a shadow lift. Game light uses the existing light texture
+callbacks and, on Vibrant Visuals, the frame effect. Neither lowers a
+stronger night vision value. Shadows only leaves those callbacks inactive.
+
+The shadow pass shares a single capture with Motion Blur and works with a
+stationary camera or on the first frame. It draws back into the original
+target at its actual pixel size before Nickel widgets. The shader scales
+RGB together, preserving black and leaving highlights at or above 76%
+unchanged. Stream Hide's separate DX12 surface cannot sample the scene.
+Only game lighting is available on that path.
+
+Run CTest with the full_bright and module_preferences filters to exercise
+both light callbacks, profiles and the DX11 and DX12 pixel probes. Compare 0% and 100% in a dark
+area after a world change and resize to check actual in-game lighting.
+
 ## Menu and HUD
 
 - `native/menu.cpp` draws the in-game menu (Right Shift), the settings panels, Settings, Configs, Scripting and

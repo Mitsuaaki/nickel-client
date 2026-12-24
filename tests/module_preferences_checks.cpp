@@ -72,6 +72,16 @@ int main() {
     auto* cached = ModuleById("fast_bow");
     CHECK(cached);
     load();
+    const auto* bright = ModuleById("full_bright");
+    CHECK(bright && Find(*bright, "mode"));
+    CHECK(put(L"full_bright", L"enabled", L"1"));
+    CHECK(put(L"full_bright", L"intensity", L"73.000000"));
+    load();
+    CHECK(bright->enabled && SettingNumber(*bright, "intensity", 0) == 73);
+    CHECK(Find(*bright, "mode")->text == "Combined");
+    CHECK(put(L"full_bright", L"mode", L"Shadows only"));
+    load();
+    CHECK(Find(*bright, "mode")->text == "Shadows only" && SettingNumber(*bright, "intensity", 0) == 73);
     CHECK(ModuleById("discord_presence")->enabled && !cached->enabled);
     CHECK(SettingNumber(*cached, "speed", 0) == 3);
     CHECK(put(L"fast_bow", L"enabled", L"1"));

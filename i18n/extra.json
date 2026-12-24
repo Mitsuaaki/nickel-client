@@ -1250,6 +1250,10 @@
   "Hotbar 9": "Slot 9"
  },
  "ru": {
+  "Combine game lighting with a desktop shadow boost, or use either separately": "Освещение игры и осветление теней на ПК можно использовать вместе или по отдельности",
+  "Combined": "Совмещённый",
+  "Game light": "Только освещение",
+  "Shadows only": "Только тени",
   "theme": "тема",
   "change": "изменить",
   "LANGUAGE": "ЯЗЫК",

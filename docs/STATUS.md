@@ -1,5 +1,12 @@
 # Current state and how to continue
 
+## Full Bright
+
+Visuals > Full Bright defaults to Combined for existing profiles. Game light
+keeps the light textures active alongside the optional Vibrant Visuals effect.
+Shadows only brightens dark pixels before Nickel draws the HUD. Setting
+intensity to zero disables both paths. See [Rendering](architecture/rendering.md).
+
 ## Xbox account controls
 
 The title-screen Xbox account entry and F4 open explicit account actions outside

@@ -1116,12 +1116,12 @@ bool GameMenuScreenShown(){
  return false;}
 ImDrawList* HudSink(){static ImDrawList* sink=nullptr;if(!sink)sink=IM_NEW(ImDrawList)(ImGui::GetDrawListSharedData());sink->_Data=ImGui::GetDrawListSharedData();return sink;}   // _Data refreshed: the ImGui context is recreated when the renderer restarts
 ImDrawList* HudList(){return hudShown?ImGui::GetBackgroundDrawList():HudSink();}
-void UpdateHudShown(){
+bool UpdateHudShown(){
  static ULONGLONG leftAt=0;const ULONGLONG now=GetTickCount64();
  const HWND root=gameWindowForKeys?GetAncestor(gameWindowForKeys,GA_ROOT):nullptr;const bool focused=root&&(GetForegroundWindow()==root||DevFocus());
  // Game features off (build refused): no player can be read, so the cursor alone says "in game" and the menu and HUD still open.
  uintptr_t gameBase{};uint32_t gameSize{};
- game::Context c{};const bool gameScreen=GameMenuScreenShown();const bool hasLocal=game::Local(&c)||!game::Supported(&gameBase,&gameSize);bool playing=hudShown;
+ game::Context c{};const bool gameScreen=GameMenuScreenShown();const bool inWorld=game::Local(&c);const bool hasLocal=inWorld||!game::Supported(&gameBase,&gameSize);bool playing=hudShown;
  if(opened||hudEditing||mapOpen||waypointsOpen||packsOpen||OwnProbe())playing=true;
  else if(!hasLocal)playing=false;
  else if(gameScreen)playing=false;   // focused or not: a pause / chat / inventory screen is on
@@ -1133,6 +1133,7 @@ void UpdateHudShown(){
  if(playing){leftAt=0;hudShown=true;}else{if(!leftAt)leftAt=now;if(now-leftAt>=120)hudShown=false;}
  game::hudHidden.store(!hudShown,std::memory_order_relaxed);
  if(!hudShown){auto* sink=HudSink();sink->_ResetForNewFrame();sink->PushClipRectFullScreen();sink->PushTextureID(ImGui::GetIO().Fonts->TexID);}
+ return inWorld&&!gameScreen;
 }
 #include "menu_script_host.hpp"
 #include "script_engine.hpp"
@@ -1207,23 +1208,37 @@ void DrawHud(ImTextureID logo){
  const auto options=runtime::ReadFrameOptions(ImGui::GetTime(),frameUi,connectionOptions[0].value,connectionOptions[1].value);
  auto* users=options.users;
  static Module* oreMap=ModuleById("seed_ore_esp");
- UpdateHudShown();ImDrawList* const worldList=ImGui::GetBackgroundDrawList();
- auto& io=ImGui::GetIO();ImDrawList* d=HudList();float stack=10;std::vector<std::string> drawn;ScriptsFrame(drawn);DrawCrosshair();lyricsLog=WriteLog;DrawSubtitles(drawn);
- // Motion Blur pixel shader: reprojection between adjacent camera frames.
- // The hand/body exclusion mask is not implemented.
+ const bool inWorldView=UpdateHudShown();ImDrawList* const worldList=ImGui::GetBackgroundDrawList();
+ auto& io=ImGui::GetIO();ImDrawList* d=HudList();float stack=10;std::vector<std::string> drawn;
+ const auto lighting=runtime::BrightnessPlan();
+ // The desktop pass runs once, before the HUD. Only blur needs a previous camera.
  bool motionCameraWanted=false;
- {static Module* item=ModuleById("motion_blur");static game::Mat4 previous{};static bool previousValid=false;static uint64_t previousTime=0;
-  const bool active=item&&item->enabled&&!opened&&!hudEditing&&RequestMotionBlur;
-  if(active){motionCameraWanted=true;game::InstallScreenHook(WriteLog);game::Mat4 current{},inverse{};uint64_t tick{};auto& view=game::View();AcquireSRWLockShared(&view.lock);memcpy(current.m,view.m,64);tick=view.tick;ReleaseSRWLockShared(&view.lock);
+ {
+  static Module* item=ModuleById("motion_blur");
+  static game::Mat4 previous{};static bool previousValid=false;static uint64_t previousTime=0;
+  game::Mat4 reprojection{};float strength=0,maximum=40;int samples=12;
+  const bool active=ModuleEnabled(item)&&!opened&&!hudEditing&&hudShown&&RequestPostProcess;
+  if(active){
+   motionCameraWanted=true;game::InstallScreenHook(WriteLog);
+   game::Mat4 current{},inverse{};uint64_t tick{};auto& view=game::View();
+   AcquireSRWLockShared(&view.lock);memcpy(current.m,view.m,64);tick=view.tick;ReleaseSRWLockShared(&view.lock);
    const bool valid=tick&&GetTickCount64()-tick<250&&!view.fault;
-   if(valid){if(previousValid&&tick>=previousTime&&tick-previousTime<250&&game::Inverse(current,&inverse)){
-     const game::Mat4 reprojection=previous*inverse;
-     auto number=[&](const char* id,float fallback){auto setting=Find(*item,id);return setting?(float)setting->number:fallback;};
-     if(auto texture=RequestMotionBlur(d,reprojection.m,number("strength",50)/100.f,(int)number("samples",12),number("max_blur",40)))d->AddImage(texture,ImVec2(0,0),io.DisplaySize);
-    }previous=current;previousTime=tick;previousValid=true;
-   }else previousValid=false;
+   if(valid&&previousValid&&tick>=previousTime&&tick-previousTime<250&&game::Inverse(current,&inverse)){
+    reprojection=previous*inverse;
+    strength=SettingNumber(*item,"strength",50)/100.f;
+    samples=(int)SettingNumber(*item,"samples",12);
+    maximum=SettingNumber(*item,"max_blur",40);
+   }
+   if(valid){previous=current;previousTime=tick;}
+   previousValid=valid;
   }else previousValid=false;
+  const bool world=lighting.shadows>0&&hudShown&&inWorldView
+                   &&!hudEditing&&!mapOpen&&!waypointsOpen&&!packsOpen;
+  if(RequestPostProcess&&(world||strength>0)){
+   RequestPostProcess(d,strength>0?reprojection.m:nullptr,strength,samples,maximum,world?lighting.shadows:0.f);
+  }
  }
+ ScriptsFrame(drawn);DrawCrosshair();lyricsLog=WriteLog;DrawSubtitles(drawn);
  // Editor veil: 0.2 s fade to #0c0913 at 45/255.
  static float hudFade=0;hudFade=std::clamp(hudFade+(hudEditing?1.f:-1.f)*io.DeltaTime/.2f,0.f,1.f);const float es=std::min(io.DisplaySize.x/1280.f,io.DisplaySize.y/720.f);
  if(hudFade>0)d->AddRectFilled(ImVec2(0,0),io.DisplaySize,Rgba(12,9,19,45.f/255.f*hudFade));
@@ -1735,7 +1750,7 @@ void DrawHud(ImTextureID logo){
    }
   }
  }
- runtime::ApplyModuleFrame(options);
+ runtime::ApplyModuleFrame(options,lighting);
  static Module* critHelper=ModuleById("crit_helper");
  if(!opened&&!hudEditing&&critHelper&&critHelper->enabled&&Flag(*critHelper,"show_combo",true)){
   auto& state=game::CritHelper();
@@ -2895,7 +2910,7 @@ int DevGameKeys(void* states,int written,int capacity){   // GameInputKeyState: 
  return n;}
 unsigned DevButtons(){return (DevKey(VK_LBUTTON)?1u:0u)|(DevKey(VK_RBUTTON)?2u:0u);}
 void DevLook(long long* x,long long* y){*x+=devLookTotal[0].load();*y+=devLookTotal[1].load();}
-std::atomic<bool> vsyncDisabled{false};std::atomic<bool> streamHide{false};ImTextureID (*RequestBlur)(ImDrawList*)=nullptr;ImTextureID (*RequestMotionBlur)(ImDrawList*,const float*,float,int,float)=nullptr;void (*WriteLog)(const char*)=nullptr;const char* backendName=nullptr;ImTextureID (*UpdateImage)(int,const unsigned char*,int,int)=nullptr;ImTextureID (*GetImage)(int)=nullptr;
+std::atomic<bool> vsyncDisabled{false};std::atomic<bool> streamHide{false};ImTextureID (*RequestBlur)(ImDrawList*)=nullptr;bool (*RequestPostProcess)(ImDrawList*,const float*,float,int,float,float)=nullptr;void (*WriteLog)(const char*)=nullptr;const char* backendName=nullptr;ImTextureID (*UpdateImage)(int,const unsigned char*,int,int)=nullptr;ImTextureID (*GetImage)(int)=nullptr;
 #include "menu_waypoints.hpp"
 #include "menu_packs.hpp"
 #include "menu_seed.hpp"

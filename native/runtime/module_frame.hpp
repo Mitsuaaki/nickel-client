@@ -24,7 +24,7 @@ struct HookRequests {
 #include "script_subscriptions.hpp"
 #include "camera_effects.hpp"
 
-static void ApplyModuleFrame(const FrameOptions& frame) {
+static void ApplyModuleFrame(const FrameOptions& frame, const nickel::lighting::Plan& lighting) {
     HookRequests hooks;
     SyncVisualSettings(frame);
     BeginCameraSettings(frame);
@@ -51,6 +51,6 @@ static void ApplyModuleFrame(const FrameOptions& frame) {
     SyncTargeting(frame, hooks);
     SyncInteraction(frame, hooks);
     SyncScriptEvents(hooks);
-    EndCameraSettings(frame);
+    EndCameraSettings(frame, lighting);
 }
 } // namespace runtime

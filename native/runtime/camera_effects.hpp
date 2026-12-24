@@ -1,47 +1,38 @@
 // Full brightness, time, bob and hurt tint after hooks are ready.
 #pragma once
 
-static void EndCameraSettings(const FrameOptions& frame) {
+// Profiles without the mode setting use both paths.
+static nickel::lighting::Plan BrightnessPlan() {
+    static Module* item = ModuleById("full_bright");
+    if (!item) return {};
+    const auto* mode = Find(*item, "mode");
+    return nickel::lighting::plan(item->enabled, mode ? std::string_view(mode->text) : std::string_view{},
+                                  SettingNumber(*item, "intensity", 100));
+}
+
+static void EndCameraSettings(const FrameOptions& frame, const nickel::lighting::Plan& lighting) {
     {
-        static Module* bright = ModuleById("full_bright");
         static Module* clock = ModuleById("time_changer");
         static Module* bob = ModuleById("no_camera_bob");
         static Module* hurt = ModuleById("hurt_color");
         auto& camera = game::Camera();
-        const bool lit = bright && bright->enabled;
-        if (lit) {
+        if (lighting.game > 0) {
             game::InstallLightHooks(WriteLog);
-            float intensity = 100;
-            for (auto& setting : bright->settings) {
-                if (setting.kind == "number") {
-                    intensity = (float)setting.number;
-                }
-            }
-            camera.brightness = intensity / 100;
-            // Keep the last known renderer across transient option read failures during world changes.
+            // Option reads can fail briefly during world changes. The base light stays active either way.
             static double next = 0;
             const double now = frame.time;
-            if (!camera.fullBright || now >= next) {
+            if (camera.brightness.load(std::memory_order_relaxed) <= 0 || now >= next || next > now + 2) {
                 int mode = 0;
                 if (game::OptionValue(0x2bf, &mode)) {
-                    // Vibrant Visuals is only reachable through the effect hook; without it keep the light path.
                     const bool effect = mode == 2 && game::InstallEffectHook(WriteLog) == 1;
-                    static bool warned = false;
-                    if (mode == 2 && !effect && !warned) {
-                        warned = true;
-                        if (WriteLog) {
-                            WriteLog("Full Bright: frame effects hook unavailable; using the light path, which may not "
-                                     "show under Vibrant Visuals");
-                        }
-                    }
-                    InterlockedExchange(&camera.vibrant, effect ? 1 : 0);
+                    camera.vibrant.store(effect, std::memory_order_relaxed);
                     next = now + 2;
                 } else {
                     next = now + .25;
                 }
             }
         }
-        InterlockedExchange(&camera.fullBright, lit ? 1 : 0);
+        camera.brightness.store(lighting.game, std::memory_order_relaxed);
         const bool timed = clock && clock->enabled;
         if (timed) {
             game::InstallTimeHook(WriteLog);
@@ -66,7 +57,7 @@ static void EndCameraSettings(const FrameOptions& frame) {
             camera.hurt[3] = color.w;
         }
         InterlockedExchange(&camera.hurtColor, tinted ? 1 : 0);
-        static bool told[7]{};
+        static bool told[9]{};
         auto once = [&](int i, bool when, const char* text) {
             if (when && !told[i]) {
                 told[i] = true;
@@ -84,7 +75,9 @@ static void EndCameraSettings(const FrameOptions& frame) {
         once(4, camera.hurtSeen != 0, "Hurt Color: first hurt colour replaced");
         once(5,
              camera.lightFault != 0,
-             "Full Bright: a fault was caught in a game hook; Full Bright is disabled until the game restarts");
+             "Full Bright: light texture path disabled after a fault");
+        once(7, camera.visionSeen != 0, "Full Bright: first Vibrant Visuals effect changed");
+        once(8, camera.visionFault != 0, "Full Bright: frame effect path disabled after a fault");
         once(6,
              camera.hurtFault != 0,
              "Hurt Color: a fault was caught in a game hook; Hurt Color is disabled until the game restarts");
