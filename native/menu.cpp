@@ -1116,12 +1116,12 @@ bool GameMenuScreenShown(){
  return false;}
 ImDrawList* HudSink(){static ImDrawList* sink=nullptr;if(!sink)sink=IM_NEW(ImDrawList)(ImGui::GetDrawListSharedData());sink->_Data=ImGui::GetDrawListSharedData();return sink;}   // _Data refreshed: the ImGui context is recreated when the renderer restarts
 ImDrawList* HudList(){return hudShown?ImGui::GetBackgroundDrawList():HudSink();}
-void UpdateHudShown(){
+bool UpdateHudShown(){
  static ULONGLONG leftAt=0;const ULONGLONG now=GetTickCount64();
  const HWND root=gameWindowForKeys?GetAncestor(gameWindowForKeys,GA_ROOT):nullptr;const bool focused=root&&(GetForegroundWindow()==root||DevFocus());
  // Game features off (build refused): no player can be read, so the cursor alone says "in game" and the menu and HUD still open.
  uintptr_t gameBase{};uint32_t gameSize{};
- game::Context c{};const bool gameScreen=GameMenuScreenShown();const bool hasLocal=game::Local(&c)||!game::Supported(&gameBase,&gameSize);bool playing=hudShown;
+ game::Context c{};const bool gameScreen=GameMenuScreenShown();const bool inWorld=game::Local(&c);const bool hasLocal=inWorld||!game::Supported(&gameBase,&gameSize);bool playing=hudShown;
  if(opened||hudEditing||mapOpen||waypointsOpen||packsOpen||OwnProbe())playing=true;
  else if(!hasLocal)playing=false;
  else if(gameScreen)playing=false;   // focused or not: a pause / chat / inventory screen is on
@@ -1133,6 +1133,7 @@ void UpdateHudShown(){
  if(playing){leftAt=0;hudShown=true;}else{if(!leftAt)leftAt=now;if(now-leftAt>=120)hudShown=false;}
  game::hudHidden.store(!hudShown,std::memory_order_relaxed);
  if(!hudShown){auto* sink=HudSink();sink->_ResetForNewFrame();sink->PushClipRectFullScreen();sink->PushTextureID(ImGui::GetIO().Fonts->TexID);}
+ return inWorld&&!gameScreen;
 }
 #include "menu_script_host.hpp"
 #include "script_engine.hpp"
@@ -1190,6 +1191,7 @@ static void Port70Sweep(){
 #include "menu_accounts.hpp"
 #include "menu_frame_ui.hpp"
 #include "runtime/module_frame.hpp"
+#include "hud_true_sight.hpp"
 
 // Blink / Fake Lag real-position indicator: the local player's box where the server last saw it (`real`, at the state
 // vector's height, as PlayerAuthInput carries it), drawn as Backtrack draws its targets.
@@ -1207,23 +1209,37 @@ void DrawHud(ImTextureID logo){
  const auto options=runtime::ReadFrameOptions(ImGui::GetTime(),frameUi,connectionOptions[0].value,connectionOptions[1].value);
  auto* users=options.users;
  static Module* oreMap=ModuleById("seed_ore_esp");
- UpdateHudShown();ImDrawList* const worldList=ImGui::GetBackgroundDrawList();
- auto& io=ImGui::GetIO();ImDrawList* d=HudList();float stack=10;std::vector<std::string> drawn;ScriptsFrame(drawn);DrawCrosshair();lyricsLog=WriteLog;DrawSubtitles(drawn);
- // Motion Blur pixel shader: reprojection between adjacent camera frames.
- // The hand/body exclusion mask is not implemented.
+ const bool inWorldView=UpdateHudShown();ImDrawList* const worldList=ImGui::GetBackgroundDrawList();
+ auto& io=ImGui::GetIO();ImDrawList* d=HudList();float stack=10;std::vector<std::string> drawn;
+ const auto lighting=runtime::BrightnessPlan();
+ // The desktop pass runs once, before the HUD. Only blur needs a previous camera.
  bool motionCameraWanted=false;
- {static Module* item=ModuleById("motion_blur");static game::Mat4 previous{};static bool previousValid=false;static uint64_t previousTime=0;
-  const bool active=item&&item->enabled&&!opened&&!hudEditing&&RequestMotionBlur;
-  if(active){motionCameraWanted=true;game::InstallScreenHook(WriteLog);game::Mat4 current{},inverse{};uint64_t tick{};auto& view=game::View();AcquireSRWLockShared(&view.lock);memcpy(current.m,view.m,64);tick=view.tick;ReleaseSRWLockShared(&view.lock);
+ {
+  static Module* item=ModuleById("motion_blur");
+  static game::Mat4 previous{};static bool previousValid=false;static uint64_t previousTime=0;
+  game::Mat4 reprojection{};float strength=0,maximum=40;int samples=12;
+  const bool active=ModuleEnabled(item)&&!opened&&!hudEditing&&hudShown&&RequestPostProcess;
+  if(active){
+   motionCameraWanted=true;game::InstallScreenHook(WriteLog);
+   game::Mat4 current{},inverse{};uint64_t tick{};auto& view=game::View();
+   AcquireSRWLockShared(&view.lock);memcpy(current.m,view.m,64);tick=view.tick;ReleaseSRWLockShared(&view.lock);
    const bool valid=tick&&GetTickCount64()-tick<250&&!view.fault;
-   if(valid){if(previousValid&&tick>=previousTime&&tick-previousTime<250&&game::Inverse(current,&inverse)){
-     const game::Mat4 reprojection=previous*inverse;
-     auto number=[&](const char* id,float fallback){auto setting=Find(*item,id);return setting?(float)setting->number:fallback;};
-     if(auto texture=RequestMotionBlur(d,reprojection.m,number("strength",50)/100.f,(int)number("samples",12),number("max_blur",40)))d->AddImage(texture,ImVec2(0,0),io.DisplaySize);
-    }previous=current;previousTime=tick;previousValid=true;
-   }else previousValid=false;
+   if(valid&&previousValid&&tick>=previousTime&&tick-previousTime<250&&game::Inverse(current,&inverse)){
+    reprojection=previous*inverse;
+    strength=SettingNumber(*item,"strength",50)/100.f;
+    samples=(int)SettingNumber(*item,"samples",12);
+    maximum=SettingNumber(*item,"max_blur",40);
+   }
+   if(valid){previous=current;previousTime=tick;}
+   previousValid=valid;
   }else previousValid=false;
+  const bool world=lighting.shadows>0&&hudShown&&inWorldView
+                   &&!hudEditing&&!mapOpen&&!waypointsOpen&&!packsOpen;
+  if(RequestPostProcess&&(world||strength>0)){
+   RequestPostProcess(d,strength>0?reprojection.m:nullptr,strength,samples,maximum,world?lighting.shadows:0.f);
+  }
  }
+ ScriptsFrame(drawn);DrawCrosshair();lyricsLog=WriteLog;DrawSubtitles(drawn);
  // Editor veil: 0.2 s fade to #0c0913 at 45/255.
  static float hudFade=0;hudFade=std::clamp(hudFade+(hudEditing?1.f:-1.f)*io.DeltaTime/.2f,0.f,1.f);const float es=std::min(io.DisplaySize.x/1280.f,io.DisplaySize.y/720.f);
  if(hudFade>0)d->AddRectFilled(ImVec2(0,0),io.DisplaySize,Rgba(12,9,19,45.f/255.f*hudFade));
@@ -1735,7 +1751,7 @@ void DrawHud(ImTextureID logo){
    }
   }
  }
- runtime::ApplyModuleFrame(options);
+ runtime::ApplyModuleFrame(options,lighting);
  static Module* critHelper=ModuleById("crit_helper");
  if(!opened&&!hudEditing&&critHelper&&critHelper->enabled&&Flag(*critHelper,"show_combo",true)){
   auto& state=game::CritHelper();
@@ -1774,10 +1790,22 @@ void DrawHud(ImTextureID logo){
   InterlockedExchange(&filter.optimize,optimize?1:0);worldCameraWanted=optimize||motionCameraWanted;
   static bool told[4]{};auto once=[&](int i,bool when,const char* text){if(when&&!told[i]){told[i]=true;if(WriteLog)WriteLog(text);}};
   once(0,filter.fault!=0,"Render filters: a fault was caught in a game hook; fog and block entity filters are disabled until the game restarts");once(1,filter.particleSeen!=0,"No Particle: first particle hidden");once(2,filter.fogSeen!=0,"No Render: first fog cleared");once(3,filter.actorSeen!=0,"Render filters: first actor skipped");}
- // True Sight runs from the guarded level-render-prep hook; disabling it stops further changes.
- {static Module* sight=ModuleById("true_sight");const bool active=sight&&sight->enabled;
-  InterlockedExchange(&game::Sight().playersOnly,active&&Flag(*sight,"players_only",true)?1:0);
-  if(active&&game::InstallWorldHook(WriteLog)==1)game::levelPrepStart=game::SightGuarded;InterlockedExchange(&game::Sight().enabled,active?1:0);
+ // Partial visibility uses only the depth-tested player geometry. Never unhide the full skin underneath.
+ static Module* sight=ModuleById("true_sight");
+ const bool sightActive=ModuleEnabled(sight);
+ const int sightPercent=sightActive?std::clamp(int(SettingNumber(*sight,"visibility",100)),0,100):0;
+ const bool useSilhouettes=nickel::sight::partial(sightPercent);
+ {
+  InterlockedExchange(&game::Sight().playersOnly,!sightActive||Flag(*sight,"players_only",true)?1:0);
+  InterlockedExchange(&game::Sight().percent,sightPercent);
+  if(sightActive&&game::InstallWorldHook(WriteLog)==1){
+   game::levelPrepFinish=game::SightEnd;game::levelPrepStart=game::SightGuarded;
+  }
+  InterlockedExchange(&game::Sight().enabled,sightActive?1:0);
+  static bool reported=false;
+  if(!reported&&game::Sight().fault&&WriteLog){
+   reported=true;WriteLog("True Sight: native model reveal stopped after a render fault");
+  }
  }
  // Entity visuals share one read-only snapshot per frame. Invisible actors are detected through
  // ActorDataFlagComponent bit 5. No hook is needed beyond the camera reader.
@@ -1785,10 +1813,11 @@ void DrawHud(ImTextureID logo){
  {game::Context context{};if(game::Local(&context))worldFrame.actor=context.actor;}
  {std::lock_guard<std::mutex> lock(game::Shared().guard);worldFrame.worldSerial=game::Shared().worldSerial;}
  game::ReadDimension(&worldFrame.dimension);
+ sightui::reset(worldFrame,useSilhouettes);
  {static Module* esp=ModuleById("esp");static Module* tracers=ModuleById("tracers");static Module* arrows=ModuleById("arrows");static Module* teams=ModuleById("teams");
   const bool useEsp=esp&&esp->enabled,useTracers=tracers&&tracers->enabled,useArrows=arrows&&arrows->enabled,useReach=reachRange&&reachRange->enabled;static Module* bowAim=ModuleById("bow_aimbot");static Module* throwAim=ModuleById("throw_aimbot");const bool useBowIndicator=(bowAim&&bowAim->enabled&&Flag(*bowAim,"target_indicator",true))||(throwAim&&throwAim->enabled&&Flag(*throwAim,"target_indicator",true));
   static std::unordered_map<uint64_t,float> arrowAngles;if(!useArrows)arrowAngles.clear();
-  if(useEsp||useTracers||useArrows||useReach||useBowIndicator){worldCameraWanted=true;game::InstallScreenHook(WriteLog);auto& view=game::View();
+  if(useSilhouettes||useEsp||useTracers||useArrows||useReach||useBowIndicator){worldCameraWanted=true;game::InstallScreenHook(WriteLog);auto& view=game::View();
    float m[16],origin[3];uint64_t tick;AcquireSRWLockShared(&view.lock);memcpy(m,view.m,sizeof(m));memcpy(origin,view.origin,sizeof(origin));tick=view.tick;ReleaseSRWLockShared(&view.lock);
    if(tick&&GetTickCount64()-tick<250&&!view.fault){
     const float W=io.DisplaySize.x,H=io.DisplaySize.y;
@@ -1799,9 +1828,12 @@ void DrawHud(ImTextureID logo){
     nickel::visual::TeamRules rules=TeamRulesOf(teams);
     auto tint=[&](Module* item,const game::VisualEntity& entity){auto color=Find(*item,entity.teammate?"teammate_color":"color");return ImGui::ColorConvertFloat4ToU32(color?ParseColor(color->text):ImVec4(1,.541f,.239f,1));};
     std::array<game::VisualEntity,512> entities{};const float espRange=useEsp?num(*esp,"distance",128):0;
-    const int count=(useEsp||useTracers||useArrows||useReach)?game::ReadVisualEntities(entities.data(),(int)entities.size(),(useTracers||useArrows||useReach)?FLT_MAX:espRange,&rules):0;
+    const bool otherEntities=useEsp||useTracers||useArrows||useReach;
+    const int count=(useSilhouettes||otherEntities)?game::ReadVisualEntities(entities.data(),(int)entities.size(),
+        (useSilhouettes||useTracers||useArrows||useReach)?FLT_MAX:espRange,otherEntities?&rules:nullptr,!otherEntities):0;
     std::unordered_set<uint64_t> liveArrows;
     for(int i=0;i<count;++i){const auto& entity=entities[i];
+     if(useSilhouettes)sightui::draw(entity,sightPercent,origin,worldFrame);
      if(useArrows&&(!Flag(*arrows,"players_only",true)||entity.player)){
       const float dx=(entity.minimum[0]+entity.maximum[0])*.5f-origin[0],dy=(entity.minimum[1]+entity.maximum[1])*.5f-origin[1],dz=(entity.minimum[2]+entity.maximum[2])*.5f-origin[2];
       const float x=m[0]*dx+m[4]*dy+m[8]*dz+m[12],z=m[3]*dx+m[7]*dy+m[11]*dz+m[15];
@@ -2895,7 +2927,7 @@ int DevGameKeys(void* states,int written,int capacity){   // GameInputKeyState: 
  return n;}
 unsigned DevButtons(){return (DevKey(VK_LBUTTON)?1u:0u)|(DevKey(VK_RBUTTON)?2u:0u);}
 void DevLook(long long* x,long long* y){*x+=devLookTotal[0].load();*y+=devLookTotal[1].load();}
-std::atomic<bool> vsyncDisabled{false};std::atomic<bool> streamHide{false};ImTextureID (*RequestBlur)(ImDrawList*)=nullptr;ImTextureID (*RequestMotionBlur)(ImDrawList*,const float*,float,int,float)=nullptr;void (*WriteLog)(const char*)=nullptr;const char* backendName=nullptr;ImTextureID (*UpdateImage)(int,const unsigned char*,int,int)=nullptr;ImTextureID (*GetImage)(int)=nullptr;
+std::atomic<bool> vsyncDisabled{false};std::atomic<bool> streamHide{false};ImTextureID (*RequestBlur)(ImDrawList*)=nullptr;bool (*RequestPostProcess)(ImDrawList*,const float*,float,int,float,float)=nullptr;void (*WriteLog)(const char*)=nullptr;const char* backendName=nullptr;ImTextureID (*UpdateImage)(int,const unsigned char*,int,int)=nullptr;ImTextureID (*GetImage)(int)=nullptr;
 #include "menu_waypoints.hpp"
 #include "menu_packs.hpp"
 #include "menu_seed.hpp"

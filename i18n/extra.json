@@ -1250,6 +1250,12 @@
   "Hotbar 9": "Slot 9"
  },
  "ru": {
+  "Player visibility": "Видимость игроков",
+  "At 0% keep players hidden, at 100% show their skins, otherwise draw translucent silhouettes": "0% — скрыты, 1–99% — полупрозрачные фигуры, 100% — обычные скины",
+  "Combine game lighting with a desktop shadow boost, or use either separately": "Освещение игры и осветление теней на ПК можно использовать вместе или по отдельности",
+  "Combined": "Совмещённый",
+  "Game light": "Только освещение",
+  "Shadows only": "Только тени",
   "theme": "тема",
   "change": "изменить",
   "LANGUAGE": "ЯЗЫК",

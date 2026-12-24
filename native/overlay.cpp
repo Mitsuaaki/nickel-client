@@ -25,6 +25,7 @@
 #include <dcomp.h>
 #include <thread>
 #include "menu.hpp"
+#include "../include/nickel/full_bright.hpp"
 #include "inventory_input.hpp"
 #include "minimized_fps.hpp"
 #include "xbox_accounts.hpp"
@@ -286,6 +287,7 @@ ImTextureID RequestBlur(ImDrawList* list){
  return backend==Backend::DX11?(ImTextureID)(uintptr_t)blur.view11[3].Get():(ImTextureID)BlurSrv(6).ptr;
 }
 #include "post_process.hpp"
+#include "post_process_probe.hpp"
 // ---- Dynamic HUD images (Target HUD head, Spotify Manager cover, MiniMap terrain): RGBA pixels supplied by the
 // menu and uploaded to our own textures. DX12 uses heap descriptors 8 to 12, 15 and 16. Creating a slot or changing its size
 // waits on the queue (rare); a same-size update only stores a CPU copy and the copy is recorded into the frame's own
@@ -385,7 +387,7 @@ bool Initialize(IDXGISwapChain* swap){
   ImGui_ImplDX12_InitInfo info{};info.Device=device12.Get();info.CommandQueue=queue12.Get();info.NumFramesInFlight=(int)frames.size();backendFrames=(UINT)frames.size();info.RTVFormat=format;info.SrvDescriptorHeap=srvHeap.Get();info.LegacySingleSrvCpuDescriptor=srvHeap->GetCPUDescriptorHandleForHeapStart();info.LegacySingleSrvGpuDescriptor=srvHeap->GetGPUDescriptorHandleForHeapStart();
   if(!ImGui_ImplDX12_Init(&info)||!UploadImage12()){CleanupRenderer();return Why(10,"DX12 backend initialization failed");}
  }
- overlay::RequestBlur=RequestBlur;overlay::RequestMotionBlur=RequestMotionBlur;overlay::UpdateImage=UpdateImage;overlay::GetImage=GetImage;overlay::backendName=backend==Backend::DX11?"D3D11":"D3D12";overlay::WriteLog=Log;activeSwap=swap;rendererReady=true;if(readyEvent)SetEvent(readyEvent);Log(backend==Backend::DX11?"DX11 renderer ready; Right Shift opens the menu":"DX12 renderer ready; Right Shift opens the menu");return true;
+ overlay::RequestBlur=RequestBlur;overlay::RequestPostProcess=RequestPostProcess;overlay::UpdateImage=UpdateImage;overlay::GetImage=GetImage;overlay::backendName=backend==Backend::DX11?"D3D11":"D3D12";overlay::WriteLog=Log;activeSwap=swap;rendererReady=true;if(readyEvent)SetEvent(readyEvent);Log(backend==Backend::DX11?"DX11 renderer ready; Right Shift opens the menu":"DX12 renderer ready; Right Shift opens the menu");return true;
 }
 // ---- Stream Hide: a STATIC window (WS_EX 0x082800a0, WS_POPUP|WS_DISABLED) created on a dedicated thread,
 // opacity 255, WDA_EXCLUDEFROMCAPTURE, with a DirectComposition swap chain (CreateSwapChainForComposition on the game's
@@ -460,8 +462,24 @@ void DrawFrame(IDXGISwapChain* swap){
  // offline review (probe only): NICKEL_REVIEW_NO_MOUSE keeps the mouse out of the render (no cursor, no hover), whatever the real pointer does
  {static const bool noMouse=OwnProbeProcess()&&GetEnvironmentVariableW(L"NICKEL_REVIEW_NO_MOUSE",nullptr,0);if(noMouse){ImGui::GetIO().MouseDrawCursor=false;ImGui::GetIO().AddMousePosEvent(-FLT_MAX,-FLT_MAX);}}
  ImGui::NewFrame();
- if(OwnProbeProcess()&&GetEnvironmentVariableW(L"NICKEL_REVIEW_MOTION",nullptr,0)){float reprojection[16]={1,0,0,0,0,1,0,0,0,0,1,0,.04f,0,0,1};auto* draw=ImGui::GetBackgroundDrawList();if(auto image=RequestMotionBlur(draw,reprojection,.5f,12,40))draw->AddImage(image,ImVec2(0,0),ImGui::GetIO().DisplaySize);}
- float fade=overlay::MenuProgress(ImGui::GetIO().DeltaTime);overlay::DrawMenu(fade,logo);ImGui::Render();if(!ImGui::GetDrawData()->TotalVtxCount)return;
+ static const bool motionProbe=OwnProbeProcess()&&GetEnvironmentVariableW(L"NICKEL_REVIEW_MOTION",nullptr,0);
+ static const bool brightProbe=OwnProbeProcess()&&GetEnvironmentVariableW(L"NICKEL_REVIEW_BRIGHT",nullptr,0);
+ if(motionProbe&&!brightProbe){
+  float reprojection[16]={1,0,0,0,0,1,0,0,0,0,1,0,.04f,0,0,1};
+  auto* draw=ImGui::GetBackgroundDrawList();
+  RequestPostProcess(draw,reprojection,.5f,12,40,0);
+ }
+ const bool bareProbe=brightProbe&&!overlay::MenuIsOpen();
+ if(bareProbe){
+  brightprobe::checked=false;brightprobe::barePassed=false;
+  RequestPostProcess(ImGui::GetBackgroundDrawList(),nullptr,0,12,40,1);
+ }else{
+  float fade=overlay::MenuProgress(ImGui::GetIO().DeltaTime);overlay::DrawMenu(fade,logo);
+  if(brightProbe)brightprobe::paint(motionProbe);
+ }
+ ImGui::Render();
+ // A callback-only lighting pass has no UI vertices.
+ if(!ImGui::GetDrawData()->CmdListsCount)return;
  if(backend==Backend::DX11){
   if(!target11){ComPtr<ID3D11Texture2D> buffer;if(FAILED(swap->GetBuffer(0,IID_PPV_ARGS(&buffer)))||FAILED(device11->CreateRenderTargetView(buffer.Get(),nullptr,&target11)))return;}
   ComPtr<ID3D11RenderTargetView> previous;ComPtr<ID3D11DepthStencilView> depth;context11->OMGetRenderTargets(1,&previous,&depth);auto target=target11.Get();context11->OMSetRenderTargets(1,&target,nullptr);ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());++submittedFrames;target=previous.Get();context11->OMSetRenderTargets(1,&target,depth.Get());
@@ -469,6 +487,12 @@ void DrawFrame(IDXGISwapChain* swap){
   if(overlay::streamHide.load()&&!frames.empty()&&frames[0].buffer){auto d=frames[0].buffer->GetDesc();if(HidePrepare((UINT)d.Width,d.Height)){HideRender();return;}}else HideOff();
   ComPtr<IDXGISwapChain3> chain;if(FAILED(swap->QueryInterface(IID_PPV_ARGS(&chain))))return;auto index=chain->GetCurrentBackBufferIndex();if(index>=frames.size())return;auto& frame=frames[index];if(!FenceWait(frame.fence)||FAILED(frame.allocator->Reset())||FAILED(list12->Reset(frame.allocator.Get(),nullptr)))return;
   D3D12_RESOURCE_BARRIER barrier{};barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;barrier.Transition.pResource=frame.buffer.Get();barrier.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;barrier.Transition.StateBefore=D3D12_RESOURCE_STATE_PRESENT;barrier.Transition.StateAfter=D3D12_RESOURCE_STATE_RENDER_TARGET;list12->ResourceBarrier(1,&barrier);list12->OMSetRenderTargets(1,&frame.rtv,FALSE,nullptr);ID3D12DescriptorHeap* heaps[]={srvHeap.Get()};list12->SetDescriptorHeaps(1,heaps);RecordUploads();currentFrameIndex=index;currentFrame=&frame;ImGui_ImplDX12_RenderDrawData(ImGui::GetDrawData(),list12.Get());currentFrame=nullptr;std::swap(barrier.Transition.StateBefore,barrier.Transition.StateAfter);list12->ResourceBarrier(1,&barrier);if(FAILED(list12->Close()))return;ID3D12CommandList* lists[]={list12.Get()};queue12->ExecuteCommandLists(1,lists);frame.fence=++fenceValue;if(SUCCEEDED(queue12->Signal(fence12.Get(),frame.fence)))++submittedFrames;StampUploads(frame.fence);
+ }
+ if(bareProbe){
+  brightprobe::barePassed=motion.brightSeen&&!ImGui::GetDrawData()->TotalVtxCount&&brightprobe::read(swap,true);
+  if(brightprobe::barePassed)std::printf("PASS full_bright_without_widgets\n");
+ }else if(brightProbe&&motion.brightSeen&&!brightprobe::checked){
+  brightprobe::checked=true;brightprobe::passed=brightprobe::read(swap,false);
  }
 }
 // Both Present paths share this gate. Never delay the capture chain or wait under renderMutex.
@@ -653,4 +677,10 @@ extern "C" __declspec(dllexport) BOOL NickelProbeOpenMenu(){if(!OwnProbeProcess(
 extern "C" __declspec(dllexport) BOOL NickelProbeGetState(NickelProbeState* state){if(!OwnProbeProcess())return FALSE;if(!state||state->size!=sizeof(NickelProbeState)||state->version!=NickelProbeStateVersion)return FALSE;std::lock_guard<std::recursive_mutex> lock(renderMutex);if(context)ImGui::SetCurrentContext(context);state->rendererReady=rendererReady?TRUE:FALSE;state->menuOpen=overlay::MenuIsOpen()?TRUE:FALSE;state->submittedFrames=submittedFrames;return TRUE;}
 extern "C" __declspec(dllexport) BOOL NickelProbeStop(){if(!OwnProbeProcess())return FALSE;MH_DisableHook(MH_ALL_HOOKS);std::lock_guard<std::recursive_mutex> lock(renderMutex);insidePresent=true;if(backend==Backend::DX12&&!Flush12()){insidePresent=false;return FALSE;}CleanupRenderer();{std::lock_guard<std::mutex> queueLock(queueMutex);observedQueue.Reset();}MH_Uninitialize();insidePresent=false;Log("Own-process probe shutdown completed");return TRUE;}
 
-extern "C" __declspec(dllexport) BOOL NickelProbeMotionReady(){if(!OwnProbeProcess())return FALSE;std::lock_guard<std::recursive_mutex> lock(renderMutex);return motion.draws>0&&!motion.failed;}
+extern "C" __declspec(dllexport) BOOL NickelProbeMotionReady(){
+ if(!OwnProbeProcess())return FALSE;
+ std::lock_guard<std::recursive_mutex> lock(renderMutex);
+ if(GetEnvironmentVariableW(L"NICKEL_REVIEW_BRIGHT",nullptr,0))
+  return motion.brightSeen&&brightprobe::barePassed&&brightprobe::checked&&brightprobe::passed&&!motion.failed;
+ return motion.draws>0&&!motion.failed;
+}

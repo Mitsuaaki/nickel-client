@@ -24,7 +24,8 @@ void HandleKey(unsigned vk,long long lparam,unsigned long long generation);
 void ReleaseKey(unsigned vk,unsigned long long generation);
 // Provided by the renderer: adds the game blur to a draw list and returns the blurred texture (0 = unavailable)
 extern ImTextureID (*RequestBlur)(ImDrawList*);
-extern ImTextureID (*RequestMotionBlur)(ImDrawList*,const float*,float,int,float);
+// Render motion blur and shadow lift once, before the overlay widgets.
+extern bool (*RequestPostProcess)(ImDrawList*,const float*,float,int,float,float);
 // Provided by the renderer: one line in overlay.log (nullptr until the renderer is ready)
 extern void (*WriteLog)(const char*);
 // Provided by the renderer: dynamic HUD images (0 Target HUD head, 1 album art, 2 MiniMap terrain,

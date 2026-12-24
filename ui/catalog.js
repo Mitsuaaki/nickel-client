@@ -7476,6 +7476,26 @@ window.NICKEL_CATALOG = {
    "category": "Visuals",
    "settings": [
     {
+     "id": "mode",
+     "name": "Mode",
+     "description": "Combine game lighting with a desktop shadow boost, or use either separately",
+     "kind": "enum",
+     "minimum": 0,
+     "maximum": 2,
+     "step": 0.01,
+     "number": 0,
+     "text": "Combined",
+     "options": [
+      "Combined",
+      "Game light",
+      "Shadows only"
+     ],
+     "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    },
+    {
      "id": "intensity",
      "name": "Intensity",
      "description": "",
@@ -8155,6 +8175,22 @@ window.NICKEL_CATALOG = {
      "text": "",
      "options": [],
      "unit": "",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
+    },
+    {
+     "id": "visibility",
+     "name": "Player visibility",
+     "description": "At 0% keep players hidden, at 100% show their skins, otherwise draw translucent silhouettes",
+     "kind": "number",
+     "minimum": 0,
+     "maximum": 100,
+     "step": 1,
+     "number": 100,
+     "text": "",
+     "options": [],
+     "unit": "%",
      "dependsOn": -1,
      "dependsEqual": true,
      "dependsValue": 0
