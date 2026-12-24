@@ -7,6 +7,7 @@
 #include <vector>
 #include "game_events.hpp"
 #include "../include/nickel/visual_entity_rules.hpp"
+#include "../include/nickel/visual_sight.hpp"
 #include "../include/nickel/visual_world.hpp"
 #include "../include/nickel/visual_filter_rules.hpp"
 #include <array>
@@ -54,7 +55,7 @@ inline bool IsVisualBot(const Context& context,uint32_t entity,bool player,const
  else{local=Has(context.registry,entity,"LocalPlayerComponent");known=Element(context.registry,entity,"ActorUniqueIDComponent",8,&element)&&Read(element,&uid);}
  return nickel::visual::visual_bot(true,player,local,frame->roster,known,uid);
 }
-inline int ReadVisualEntities(VisualEntity* out,int capacity,float range,const nickel::visual::TeamRules* teams=nullptr) {
+inline int ReadVisualEntities(VisualEntity* out,int capacity,float range,const nickel::visual::TeamRules* teams=nullptr,bool hiddenPlayersOnly=false) {
  if(!out||capacity<=0||!std::isfinite(range)||range<=0)return 0;
  Context context{};uintptr_t owners{},positions{},mine{};float origin[3];
  if(!Local(&context)||!Storage(context.registry,Fnv("ActorOwnerComponent"),&owners)||!Storage(context.registry,Fnv("RenderPositionComponent"),&positions)||!InStorage(positions,context.entity,12,&mine)||!Floats(mine,origin,3))return 0;
@@ -69,6 +70,11 @@ inline int ReadVisualEntities(VisualEntity* out,int capacity,float range,const n
  int count=0;for(uint64_t at=begin;at<end&&count<capacity;at+=4) {
   uint32_t entity{};uintptr_t slot{},element{};uint64_t actor{},box{};float position[3],bounds[6],offset{};
   if(!Read(at,&entity))break;if(entity>=0xfffc0000u||entity==context.entity)continue;
+  if(hiddenPlayersOnly){
+   uint32_t packed{};uint64_t mask{};
+   if(!playerS||!flagsS||!Packed(playerS,entity,&packed)||!InStorage(flagsS,entity,0x18,&element)||
+      !Read(element,&mask)||!(mask&32))continue;
+  }
   if(!InStorage(positions,entity,12,&element)||!Floats(element,position,3))continue;
   const float dx=position[0]-origin[0],dy=position[1]-origin[1],dz=position[2]-origin[2];const float square=dx*dx+dy*dy+dz*dz;
   if(!nickel::visual::within_visual_range(square,range))continue;
@@ -90,33 +96,59 @@ inline int ReadVisualEntities(VisualEntity* out,int capacity,float range,const n
  }
  return count;
 }
-// True Sight clears bit 5 of ActorDataFlagComponent. It runs at the start of level render preparation
-// (game_world.hpp, levelPrepStart) rather than on LevelTick to avoid flicker, and never from the overlay thread.
-struct SightState { volatile long enabled=0,playersOnly=1,fault=0,seen=0; std::vector<uint32_t> cleared; };
+// Keep full visibility local to render preparation. Never write an old flag into a reused entity.
+struct SightState {
+ volatile long enabled=0,playersOnly=1,percent=100,fault=0,seen=0;
+};
+struct SightFrame {
+ struct Mask {uint32_t entity;uintptr_t owner,element;};
+ unsigned depth=0;
+ uintptr_t registry=0,local=0;
+ std::vector<Mask> cleared;
+};
 inline SightState& Sight(){static SightState* state=new SightState;return *state;}
-// On disable, the cleared invisibility is restored on entities still present: the server only resends the flag
-// when it changes, so without this they would stay visible.
-inline void SightRestore(const Context& context,uintptr_t flags){
- auto& state=Sight();for(uint32_t entity:state.cleared){uintptr_t element{};uint64_t value{};if(InStorage(flags,entity,0x18,&element)&&Read(element,&value))InterlockedOr64((volatile LONG64*)element,32ll);}
- state.cleared.clear();
+inline SightFrame& SightPass(){static thread_local SightFrame pass;return pass;}
+inline void SightRestore(){
+ auto& s=SightPass();
+ if(!s.depth||--s.depth||s.cleared.empty())return;
+ Context c{};uintptr_t flags{},owners{};
+ if(Local(&c)&&c.registry==s.registry&&c.actor==s.local&&
+    Storage(c.registry,Fnv("ActorOwnerComponent"),&owners)&&Storage(c.registry,Fnv("ActorDataFlagComponent"),&flags)){
+  for(const auto& mask:s.cleared){
+   uintptr_t row{},owner{},element{};
+   if(InStorage(owners,mask.entity,8,&row)&&Read(row,&owner)&&owner==mask.owner&&
+      InStorage(flags,mask.entity,0x18,&element)&&element==mask.element)
+    InterlockedOr64((volatile LONG64*)element,32ll);
+  }
+ }
+ s.cleared.clear();
 }
 inline void SightWork(){
- auto& state=Sight();if(state.fault)return;if(!state.enabled&&state.cleared.empty())return;
+ auto& frame=SightPass();if(frame.depth++)return;
+ auto& state=Sight();if(state.fault||!state.enabled)return;
+ const bool playersOnly=state.playersOnly!=0;
+ const int percent=int(state.percent);
+ if(playersOnly&&percent<100)return;
  Context context{};uintptr_t owners{},flags{};if(!Local(&context)||!Storage(context.registry,Fnv("ActorOwnerComponent"),&owners)||!Storage(context.registry,Fnv("ActorDataFlagComponent"),&flags))return;
- if(!state.enabled){SightRestore(context,flags);return;}
+ frame.registry=context.registry;frame.local=context.actor;
  uint64_t begin{},end{};if(!Read(owners+0x20,&begin)||!Read(owners+0x28,&end)||end<begin||(end-begin)%4||(end-begin)>4*65536)return;
  const auto roster=SnapshotVisualRoster(context);
  uintptr_t localS{},playerS{};if(!Storage(context.registry,Fnv("LocalPlayerComponent"),&localS))localS=0;if(!Storage(context.registry,Fnv("PlayerComponent"),&playerS))playerS=0;
+ // A missing player storage must not turn a hidden player into a fully visible mob.
+ if(!playerS&&(playersOnly||percent<100))return;
  const VisualBotStorages botStorages=ResolveVisualBotStorages(context.registry);
  for(uint64_t at=begin;at<end;at+=4){uint32_t entity{},packed{};uintptr_t element{};uint64_t value{};if(!Read(at,&entity))return;if(entity>=0xfffc0000u||entity==context.entity||(localS&&Packed(localS,entity,&packed)))continue;
   const bool player=playerS&&Packed(playerS,entity,&packed);
-  if(state.playersOnly&&!player)continue;
+  if(!nickel::sight::showModel(player,playersOnly,percent))continue;
   if(IsVisualBot(context,entity,player,roster,&botStorages))continue;
   if(!InStorage(flags,entity,0x18,&element)||!Read(element,&value)||!(value&32))continue;
+  uintptr_t row{},owner{};
+  if(!InStorage(owners,entity,8,&row)||!Read(row,&owner)||!owner)continue;
+  frame.cleared.push_back({entity,owner,element});
   InterlockedAnd64((volatile LONG64*)element,~32ll);InterlockedExchange(&state.seen,1);
-  if(state.cleared.size()<65536&&std::find(state.cleared.begin(),state.cleared.end(),entity)==state.cleared.end())state.cleared.push_back(entity);
  }
 }
+inline void SightEnd(){__try{SightRestore();}__except(EXCEPTION_EXECUTE_HANDLER){SightPass().cleared.clear();InterlockedExchange(&Sight().fault,1);}}
 inline void SightGuarded(){__try{SightWork();}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Sight().fault,1);}}
 
 }

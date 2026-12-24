@@ -82,6 +82,17 @@ int main() {
     CHECK(put(L"full_bright", L"mode", L"Shadows only"));
     load();
     CHECK(Find(*bright, "mode")->text == "Shadows only" && SettingNumber(*bright, "intensity", 0) == 73);
+    const auto* sight = ModuleById("true_sight");
+    CHECK(sight && SettingNumber(*sight, "visibility", -1) == 100);
+    CHECK(put(L"true_sight", L"visibility", L"37"));
+    load();
+    CHECK(SettingNumber(*sight, "visibility", -1) == 37);
+    CHECK(put(L"true_sight", L"visibility", L"0"));
+    load();
+    CHECK(SettingNumber(*sight, "visibility", -1) == 0);
+    CHECK(put(L"true_sight", L"visibility", L"101"));
+    load();
+    CHECK(SettingNumber(*sight, "visibility", -1) == 100);
     CHECK(ModuleById("discord_presence")->enabled && !cached->enabled);
     CHECK(SettingNumber(*cached, "speed", 0) == 3);
     CHECK(put(L"fast_bow", L"enabled", L"1"));

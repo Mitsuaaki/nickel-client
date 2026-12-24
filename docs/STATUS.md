@@ -7,6 +7,13 @@ keeps the light textures active alongside the optional Vibrant Visuals effect.
 Shadows only brightens dark pixels before Nickel draws the HUD. Setting
 intensity to zero disables both paths. See [Rendering](architecture/rendering.md).
 
+## True Sight
+
+Visuals > True Sight > Player visibility controls the appearance of
+invisible players. At 0% the player stays hidden, 1–99% draws a translucent
+silhouette, and 100% shows the normal model. Existing profiles default
+to 100%. Players Only still controls whether the module reveals mobs.
+
 ## Xbox account controls
 
 The title-screen Xbox account entry and F4 open explicit account actions outside

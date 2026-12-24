@@ -41,6 +41,18 @@ game's level render preparation and project points with `include/nickel/visual_p
 and highlight effects use the game's own passes (`game_highlight.hpp`, `game_materials.hpp`) rather than a second
 renderer.
 
+### True Sight
+
+The visibility slider applies only to invisible players. Intermediate
+values keep the game model hidden and submit a depth-tested figure with
+the chosen opacity. Its pose follows render position, yaw and movement.
+Changing world, dimension or actor clears the previous pose.
+
+At 100%, the native model is revealed during level render preparation.
+The cleanup runs on exit from the outermost call. It restores the
+invisibility bit only if the owner and flag component still match.
+The visual entity rules checks cover opacity, geometry and motion resets.
+
 ## Stream Hide
 
 With Stream Hide on, the menu is drawn in a separate window excluded from screen capture, so recordings show the game

@@ -8178,6 +8178,22 @@ window.NICKEL_CATALOG = {
      "dependsOn": -1,
      "dependsEqual": true,
      "dependsValue": 0
+    },
+    {
+     "id": "visibility",
+     "name": "Player visibility",
+     "description": "At 0% keep players hidden, at 100% show their skins, otherwise draw translucent silhouettes",
+     "kind": "number",
+     "minimum": 0,
+     "maximum": 100,
+     "step": 1,
+     "number": 100,
+     "text": "",
+     "options": [],
+     "unit": "%",
+     "dependsOn": -1,
+     "dependsEqual": true,
+     "dependsValue": 0
     }
    ]
   },
