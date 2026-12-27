@@ -207,8 +207,9 @@ static void SyncDeathPosition(const FrameOptions& frame) {
                     frame.ui.Persist(*wp, entries);
                     frame.ui.Persist(*wp);
                     if (Flag(*dp, "notify", true)) {
+                        // The death screen hides a card: the chat keeps the line.
                         frame.ui.Notify("Death Pos",
-                                        std::to_string(x) + " " + std::to_string(y) + " " + std::to_string(z));
+                                        std::to_string(x) + " " + std::to_string(y) + " " + std::to_string(z), true);
                     }
                 }
             }

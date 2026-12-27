@@ -15,7 +15,7 @@ public:
 
     virtual void Persist(const Module& module, const Setting* changed = nullptr) = 0;
     // A false return allows one-shot warnings to retry if the queue was full.
-    virtual bool Notify(const std::string& title, const std::string& body) = 0;
+    virtual bool Notify(const std::string& title, const std::string& body, bool chat = false) = 0;
     virtual void OpenPacks() = 0;
     virtual void BeginSeedDialog() = 0;
     virtual void FinishSeed(const nickel::seed::Result& result, bool chat, bool copy) = 0;

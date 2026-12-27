@@ -19,12 +19,8 @@ public:
 
     void Persist(const Module& module, const Setting* changed) override { Save(module, changed); }
 
-    bool Notify(const std::string& title, const std::string& body) override {
-        if (notices.size() >= 16) {
-            return false;
-        }
-        notices.push_back({5, title, body});
-        return true;
+    bool Notify(const std::string& title, const std::string& body, bool chat = false) override {
+        return TellPlayer(title, lang::Tr(body.c_str()), chat);
     }
 
     void OpenPacks() override {

@@ -1195,6 +1195,14 @@ void UpdateHudShown(){
  game::hudHidden.store(!hudShown,std::memory_order_relaxed);
  if(!hudShown){auto* sink=HudSink();sink->_ResetForNewFrame();sink->PushClipRectFullScreen();sink->PushTextureID(ImGui::GetIO().Fonts->TexID);}
 }
+namespace{
+// A message for the player while he plays, from any thread: a card of the Notifications module or, while that is off
+// (its default), a line in the chat that only he sees. chat = the line in any case. Kept until DrawHud, which holds
+// none of the locks a caller may hold (a script handler, the schematics).
+struct Told{Notice notice;bool chat;};std::mutex toldGuard;std::vector<Told> toldNotices;
+bool TellPlayer(const std::string& title,const std::string& body,bool chat=false){
+ std::lock_guard<std::mutex> lock(toldGuard);if(toldNotices.size()>=16)return false;toldNotices.push_back({{8,title,body},chat});return true;}
+}
 #include "menu_script_host.hpp"
 #include "script_engine.hpp"
 // Run the command on the client level tick. Only slash commands can leave the client.
@@ -1680,6 +1688,8 @@ void DrawHud(ImTextureID logo){
  // #2a2833 disc of 40 with the initial, title #f5f4fa, body #bfbbcb.
  // Only the offline kinds exist: module toggled by its key ("Enabled" / "Disabled") and configs.
  {static Module* notifications=ModuleById("notifications");struct Card{std::string title,body,fitted;float age=0,left=3,leaving=-1,y=-1;};static std::vector<Card> cards;
+  {std::vector<Told> told;{std::lock_guard<std::mutex> lock(toldGuard);told.swap(toldNotices);}
+   for(auto& t:told){const bool card=notifications&&notifications->enabled;if(card)notices.push_back(t.notice);if(!card||t.chat)game::ScSay(t.notice.body.empty()?t.notice.title:t.notice.title+": "+t.notice.body);}}
   if(!notifications||!notifications->enabled){cards.clear();notices.clear();}
   else{for(auto& notice:notices){if(notice.kind==5&&!Flag(*notifications,"module_toggles",true))continue;int live=0;for(auto& card:cards)if(card.leaving<0)++live;if(live>=4)for(auto& card:cards)if(card.leaving<0){card.leaving=0;break;}Card card;card.title=notice.title;card.body=notice.body;cards.push_back(card);}notices.clear();
    const float dt=std::clamp(io.DeltaTime,0.f,.1f);float target=16;

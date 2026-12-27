@@ -316,7 +316,7 @@ handlers is safe — `tick` is the conservative choice):
 ## 10. `client`
 | Function | Returns |
 | --- | --- |
-| `notify(title, text?)` | Nickel notification (at most 16 pending) |
+| `notify(title, text?)` | Nickel notification (at most 16 pending); a line in the player's own chat while the Notifications module is off, its default |
 | `time()` | milliseconds, monotonic (not wall-clock) |
 | `tick()` | game ticks counted since Nickel started counting (any script running) |
 | `after(ms, fn)` / `every(ms, fn)` | timer id; checked each frame on the render thread; `every` at least 1 ms |

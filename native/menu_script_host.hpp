@@ -96,9 +96,7 @@ public:
     }
 
     void Notify(const std::string& title, const std::string& text) override {
-        if (notices.size() < 16) {
-            notices.push_back({8, title, text});
-        }
+        TellPlayer(title, text);
     }
 
     void Log(const std::string& line) override {
