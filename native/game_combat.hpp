@@ -19,7 +19,9 @@
 #include "game_visual_entities.hpp"
 #include "game_utility_packets.hpp"
 #include "menu.hpp"
+#include <array>
 #include <random>
+#include <unordered_map>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -302,14 +304,19 @@ inline bool HitSelectCancel(uintptr_t,uintptr_t target){auto& s=HitSelect();if(!
  return s.delay.load()+hurt>10;}
 // Misplace: pulls the position in incoming MoveActorAbsolute (0x12, position at +0x3c) and MovePlayer (0x13, +0x38)
 // packets towards the local player by up to Offset Factor blocks, never closer than 0.5 blocks horizontally.
-struct MisplaceShared{std::atomic<bool> enabled{false},playersOnly{true};std::atomic<float> offset{1.0f};};
+struct MisplaceShared{std::atomic<bool> enabled{false},playersOnly{true};std::atomic<float> offset{1.0f};
+ std::mutex guard;uint64_t level=0;bool listPlayers=true;std::unordered_map<uint64_t,std::array<float,3>> real;float color[4]{1.f,0.35f,0.35f,0.25f};};   // last position sent by the server of each entity moved (Real Position Indicator)
 inline MisplaceShared& Misplace(){static auto* s=new MisplaceShared;return *s;}
+// Another world, or Players Only changed: the positions kept no longer count. Called with the guard held.
+inline void MisplacePrune(MisplaceShared& s,const Context& c){uint64_t level{};const bool players=s.playersOnly;if(!Read(c.actor+F_ACTOR(0x200),&level))level=0;
+ if(level!=s.level||players!=s.listPlayers){s.real.clear();s.level=level;s.listPlayers=players;}}
 inline void MisplaceReceive(uintptr_t packet){auto& s=Misplace();if(!s.enabled)return;uint64_t table{},get{};
  if(!Read(packet,&table)||!table||!Read(table+8,&get)||!get)return;const int id=reinterpret_cast<int(*)(uintptr_t)>(get)(packet);if(id!=0x12&&id!=0x13)return;
  float* pos=reinterpret_cast<float*>(packet+(id==0x13?0x38:0x3c));uint64_t runtime{};if(!Read(packet+0x30,&runtime))return;
  Context c{};uint64_t own{};uintptr_t actor{};if(!Local(&c)||(RuntimeId(c.actor,&own)&&own==runtime)||!ActorByRuntimeId(c.registry,runtime,&actor)||!actor)return;
  if(s.playersOnly){uintptr_t registry{};uint32_t entity{};if(!ActorEntity(actor,&registry,&entity)||!Has(registry,entity,"PlayerComponent"))return;}
  float local[3];if(!ActorPos(c.actor,local))return;const float dx=local[0]-pos[0],dz=local[2]-pos[2],d=std::sqrt(dx*dx+dz*dz);
+ {std::lock_guard<std::mutex> lock(s.guard);MisplacePrune(s,c);s.real[runtime]={pos[0],pos[1],pos[2]};}
  if(d>0.5f){const float step=std::min(s.offset.load(),d-0.5f);pos[0]+=dx/d*step;pos[2]+=dz/d*step;}}
 inline void CombatReceive(uintptr_t packet){static std::atomic<bool> fault{false};PvpBotReceive(packet);if(fault)return;__try{MisplaceReceive(packet);CrystalOptimizerReceive(packet);}__except(EXCEPTION_EXECUTE_HANDLER){fault=true;}}
 inline void StickyAimTick();   // game_sticky_aim.hpp

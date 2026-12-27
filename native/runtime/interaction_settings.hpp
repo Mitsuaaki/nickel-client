@@ -353,6 +353,19 @@ static void SyncMisplace(HookRequests& hooks) {
         if (auto o = Find(*mp, "offset_factor")) {
             s.offset = (float)o->number;
         }
+        {
+            auto col = Find(*mp, "indicator_color");
+            const ImVec4 c = col && col->kind == "color" && col->text.size() == 9 ? ParseColor(col->text)
+                                                                                  : ImVec4(1, .35f, .35f, .25f);
+            std::lock_guard<std::mutex> lock(s.guard);
+            s.color[0] = c.x;
+            s.color[1] = c.y;
+            s.color[2] = c.z;
+            s.color[3] = c.w;
+            if (!on) {
+                s.real.clear();
+            }
+        }
         if (on && game::InstallReceiveHooks(WriteLog) == 1) {
             game::receiveCombat = game::CombatReceive;
         }

@@ -162,13 +162,19 @@ inline void BacktrackTickWork(){auto& s=Backtrack();if(s.resetPending.exchange(f
 inline void BacktrackTick(){auto& s=Backtrack();if(s.fault)return;__try{BacktrackTickWork();}__except(EXCEPTION_EXECUTE_HANDLER){s.fault=true;}}
 
 // ---- indicator: wireframe box (actor box size) at the last real position of held / recent records
+inline void RealPositionBox(uintptr_t actor,const float* pos,const float* color,std::vector<WorldLine>* out){
+  float feet[3],cur[3],size[6];uint64_t bb{};if(!ActorFeet(actor,feet)||!ActorPos(actor,cur)||!Read(actor+F_ACTOR(0x248),&bb)||!bb||!Floats(bb,size,6))return;
+  const float hx=(size[3]-size[0])*0.5f,hz=(size[5]-size[2])*0.5f,h=size[4]-size[1],base=pos[1]-(cur[1]-feet[1]);
+  const float lo[3]={pos[0]-hx,base,pos[2]-hz},hi[3]={pos[0]+hx,base+h,pos[2]+hz};
+  static const int pick[8][3]={{0,0,0},{1,0,0},{1,0,1},{0,0,1},{0,1,0},{1,1,0},{1,1,1},{0,1,1}};static const int edges[12][2]={{0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},{0,4},{1,5},{2,6},{3,7}};
+  for(auto& e:edges){WorldLine line{};for(int j=0;j<3;++j){line.a[j]=pick[e[0]][j]?hi[j]:lo[j];line.b[j]=pick[e[1]][j]?hi[j]:lo[j];}memcpy(line.colorA,color,16);memcpy(line.colorB,color,16);line.thickness=1.5f;line.depth=true;out->push_back(line);}}
 inline void BacktrackLinesWork(const float*,std::vector<WorldLine>* out){auto& s=Backtrack();if(!s.enabled||!s.indicator)return;Context c{};if(!Local(&c))return;
  std::lock_guard<std::recursive_mutex> lock(s.guard);const int64_t now=LagNs();const double window=(double)s.delay.load()+250.0;float color[4];memcpy(color,s.color,16);
  for(auto& kv:s.records){if(!s.held.count(kv.first)&&(double)(now-kv.second.at)/1e6>window)continue;uintptr_t actor{};if(!BacktrackActor(c,kv.first,&actor))continue;
-  float feet[3],cur[3],size[6];uint64_t bb{};if(!ActorFeet(actor,feet)||!ActorPos(actor,cur)||!Read(actor+F_ACTOR(0x248),&bb)||!bb||!Floats(bb,size,6))continue;
-  const float hx=(size[3]-size[0])*0.5f,hz=(size[5]-size[2])*0.5f,h=size[4]-size[1],base=kv.second.pos[1]-(cur[1]-feet[1]);
-  const float lo[3]={kv.second.pos[0]-hx,base,kv.second.pos[2]-hz},hi[3]={kv.second.pos[0]+hx,base+h,kv.second.pos[2]+hz};
-  static const int pick[8][3]={{0,0,0},{1,0,0},{1,0,1},{0,0,1},{0,1,0},{1,1,0},{1,1,1},{0,1,1}};static const int edges[12][2]={{0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},{0,4},{1,5},{2,6},{3,7}};
-  for(auto& e:edges){WorldLine line{};for(int j=0;j<3;++j){line.a[j]=pick[e[0]][j]?hi[j]:lo[j];line.b[j]=pick[e[1]][j]?hi[j]:lo[j];}memcpy(line.colorA,color,16);memcpy(line.colorB,color,16);line.thickness=1.5f;line.depth=true;out->push_back(line);}}}
+  RealPositionBox(actor,kv.second.pos,color,out);}}
 inline bool BacktrackLines(const float* camera,std::vector<WorldLine>& out){__try{BacktrackLinesWork(camera,&out);return true;}__except(EXCEPTION_EXECUTE_HANDLER){return false;}}
+// Misplace: the same box where the server last put each entity it moves. An entity that is gone leaves the list.
+inline void MisplaceLinesWork(std::vector<WorldLine>* out){auto& s=Misplace();if(!s.enabled)return;Context c{};if(!Local(&c))return;std::lock_guard<std::mutex> lock(s.guard);MisplacePrune(s,c);
+ for(auto it=s.real.begin();it!=s.real.end();){uintptr_t actor{};if(!BacktrackActor(c,it->first,&actor)){it=s.real.erase(it);continue;}RealPositionBox(actor,it->second.data(),s.color,out);++it;}}
+inline bool MisplaceLines(std::vector<WorldLine>& out){__try{MisplaceLinesWork(&out);return true;}__except(EXCEPTION_EXECUTE_HANDLER){return false;}}
 }
