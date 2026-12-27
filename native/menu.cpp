@@ -306,7 +306,7 @@ bool MenuKeyIs(unsigned long long wparam,long long lparam){const int code=menuBi
 std::vector<MenuOption*> MenuToggles(){std::vector<MenuOption*> all;for(auto& o:interfaceOptions)all.push_back(&o);for(auto& o:connectionOptions)all.push_back(&o);all.push_back(&chatOption);for(auto& o:schematicOptions)all.push_back(&o);return all;}
 void LoadMenuSettings();
 // Config keybinds (Configs screen): key code and name per config. LoadConfig reloads everything from the config file.
-std::map<std::string,int> configKeys;std::map<std::string,std::string> configKeyNames;extern std::vector<std::string> configListed;extern std::string configSelected;bool LoadConfig(const std::string& name,bool keepPlayerMenu=false);void BindConfigKey(const std::string& name,unsigned vk,long long lparam);
+std::map<std::string,int> configKeys;std::map<std::string,std::string> configKeyNames;extern std::vector<std::string> configListed;extern std::string configSelected;bool LoadConfig(const std::string& name,bool keepPlayerMenu=false);std::vector<std::string> ConfigNames();void LoadConfigKeys(const std::vector<std::string>& names);void BindConfigKey(const std::string& name,unsigned vk,long long lparam);
 double resetArmed=-1;extern bool hudEditing;extern std::string hudSelected;
 
 float Animate(const std::string& id,float target,float dt,float speed=16){auto& value=animation[id];value+=(target-value)*(1-std::exp(-speed*dt));if(std::fabs(target-value)<.001f)value=target;return value;}
@@ -460,6 +460,7 @@ void InitializeMenu(HMODULE module){
  }
  ReadPreferences();
  LoadMenuSettings();ThemeLoad();{wchar_t name[128]{};GetPrivateProfileStringW(L"menu",L"current-config",L"",name,128,configPath.c_str());currentConfig=Utf8(name);}
+ LoadConfigKeys(ConfigNames());   // the keys of configs work before the Configs page was ever opened
  // Offline review (probe only): tab and module to display.
  if(OwnProbe()){char value[64]{};
   if(GetEnvironmentVariableA("NICKEL_REVIEW_CONFIG",value,sizeof(value)))configSelected=value;   // offline review of the details panel
@@ -1831,7 +1832,6 @@ void DrawHud(ImTextureID logo){
  // ---- Visuals: No Particle, No Render, Optimizations (game_filter.hpp).
  // Particles defaults to Critical Hit + Sharpness.
  {static Module* particle=ModuleById("no_particle");static Module* hidden=ModuleById("no_render");static Module* lighter=ModuleById("optimizations");auto& filter=game::Filter();game::effectHidden=game::EffectHidden;game::actorVerdict=game::ActorVerdict;
-  static bool particleDefault=false;if(particle&&!particleDefault){particleDefault=true;wchar_t saved[8]{};for(auto& setting:particle->settings)if(setting.id=="particles"&&setting.text.empty()&&!GetPrivateProfileStringW(L"no_particle",L"particles",L"",saved,8,configPath.c_str()))setting.text="Critical Hit,Sharpness";}
   const bool noParticle=particle&&particle->enabled;if(noParticle){long mask=0;if(auto list=Find(*particle,"particles")){const std::string wanted=","+list->text+",";for(int i=0;i<15;++i)if(wanted.find(std::string(",")+particleOptions[i]+",")!=std::string::npos)mask|=1L<<i;}
    InterlockedExchange(&filter.particleMask,mask);game::InstallParticleHook(WriteLog);if(mask&1)game::InstallEffectHook(WriteLog);}InterlockedExchange(&filter.particles,noParticle?1:0);
   const bool noRender=hidden&&hidden->enabled;if(noRender){auto flag=[&](const char* id,bool fallback){return Flag(*hidden,id,fallback)?1L:0L;};
@@ -2625,7 +2625,7 @@ std::wstring ConfigKeyFile(){return ConfigFolder()+L"\\keys.dat";}
 void LoadConfigKeys(const std::vector<std::string>& names){configKeys.clear();configKeyNames.clear();for(auto& name:names){const int code=GetPrivateProfileIntW(L"keys",Wide(name).c_str(),0,ConfigKeyFile().c_str());wchar_t text[65]{};GetPrivateProfileStringW(L"names",Wide(name).c_str(),L"",text,65,ConfigKeyFile().c_str());if(code>0&&text[0]){configKeys[name]=code;configKeyNames[name]=Utf8(text);}}}
 void SetConfigKey(const std::string& name,int code,const std::string& keyName){if(code>0){configKeys[name]=code;configKeyNames[name]=keyName;}else{configKeys.erase(name);configKeyNames.erase(name);}
  WriteSetting(L"keys",Wide(name).c_str(),code>0?std::to_wstring(code).c_str():nullptr,ConfigKeyFile().c_str());WriteSetting(L"names",Wide(name).c_str(),code>0?Wide(keyName).c_str():nullptr,ConfigKeyFile().c_str());}
-// The player's own [menu], [fonts] and Stream Hide stay when the config has none (PUBLIC configs: the site strips the menu,
+// The player's own [menu], [fonts], theme and Stream Hide stay when the config has none (PUBLIC configs: the site strips the menu,
 // so every menu key and Settings toggle would fall back to its default), and always with keepPlayerMenu (the PUBLIC page).
 // A config saved before the sign of chat commands and their switch existed leaves both as they are: a command typed with
 // the player's sign would otherwise go to everyone on the server.
@@ -2634,13 +2634,13 @@ bool LoadConfig(const std::string& name,bool keepPlayerMenu){
    (GetFileAttributesW(ConfigFile(currentConfig).c_str())==INVALID_FILE_ATTRIBUTES||!CopyIni(configPath,ConfigFile(currentConfig),false)))){
   SayAndNotify("Save pending. Current config kept.");return false;}
  auto failed=[](){SayAndNotify("Could not load config. Current config kept.");return false;};
- std::vector<const wchar_t*> keep;for(const wchar_t* section:{L"menu",L"fonts",L"stream_hide"})if(keepPlayerMenu||::nickel::pub::ReadIniSection(ConfigFile(name),section).empty())keep.push_back(section);
+ std::vector<const wchar_t*> keep;for(const wchar_t* section:{L"menu",L"fonts",L"stream_hide",L"interface"})if(keepPlayerMenu||::nickel::pub::ReadIniSection(ConfigFile(name),section).empty())keep.push_back(section);
  const std::wstring loading=configPath+L".load."+std::to_wstring(GetCurrentProcessId());   // the config as UTF-16LE, so the preferences keep their BOM (IniText)
  if(!CopyIni(ConfigFile(name),loading,true))return failed();const bool copied=::nickel::pub::CopyConfigKeepingSections(loading,configPath,keep);DeleteFileW(loading.c_str());if(!copied)return failed();
  const std::wstring own=::nickel::pub::ReadIniSection(ConfigFile(name),L"menu");const auto has=[&](const std::wstring& key){for(const wchar_t* line=own.c_str();*line;line+=wcslen(line)+1)if(!_wcsnicmp(line,key.c_str(),key.size())&&line[key.size()]==L'=')return true;return false;};
  if(!has(L"command-prefix"))WriteSetting(L"menu",L"command-prefix",std::to_wstring((int)nickel::command::prefix.load()).c_str(),configPath.c_str());
  if(!has(Wide(chatOption.key)))WriteSetting(L"menu",Wide(chatOption.key).c_str(),chatOption.value?L"1":L"0",configPath.c_str());
- ReadPreferences();LoadMenuSettings();
+ ReadPreferences();LoadMenuSettings();ThemeLoad();
  for(auto& place:hudPlaces){place.second.loaded=false;place.second.pending=false;}hudDragging.clear();++hudIniVersion;   // HUD positions of the loaded config
 selected=-1;listening=-1;settingsDirty=false;configEdited=false;SetCurrentConfig(name);Say("Loaded config '"+name+"'");if(notices.size()<16)notices.push_back({7,"Configs","Loaded config '"+name+"'"});return true;}
 // per-config keybind, captured inside its row

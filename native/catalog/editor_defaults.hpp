@@ -71,6 +71,13 @@ inline void PrepareMenuCatalog(std::vector<Module>& list) {
     }
     AddEditorSettings(list);
     for (auto& item : list) {
+        if (item.id == "no_particle") {
+            for (auto& setting : item.settings) {
+                if (setting.id == "particles") {
+                    setting.text = "Critical Hit,Sharpness";
+                }
+            }
+        }
         if (item.id == "discord_presence" || item.id == "minimized_fps") {
             item.enabled = true;
         }
