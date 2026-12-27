@@ -37,7 +37,8 @@ inline void FovGuarded(float* value){__try{FovWork(value);}__except(EXCEPTION_EX
 inline float* FovDetour(void* self,float* out,void* c,void* d){float* result=fovOriginal(self,out,c,d);if(result&&!Camera().fault)FovGuarded(result);return result;}
 
 using LightFunction=void**(*)(void*,void**,void*,void*);inline LightFunction lightOriginal[2]{};
-inline void LightWork(void** result){auto& shared=Camera();if(!shared.fullBright||shared.vibrant)return;uint64_t block{};if(!Read((uintptr_t)result,&block)||!block)return;uint8_t night{};float scale{};if(!Read(block+0x24,&night)||!Read(block+0x28,&scale))return;
+// Runs with Vibrant Visuals too: the option can be on while the game still lights the world from this texture.
+inline void LightWork(void** result){auto& shared=Camera();if(!shared.fullBright)return;uint64_t block{};if(!Read((uintptr_t)result,&block)||!block)return;uint8_t night{};float scale{};if(!Read(block+0x24,&night)||!Read(block+0x28,&scale))return;
  float wanted=shared.brightness;if(night==1&&wanted<=scale)wanted=scale;*(float*)(block+0x28)=wanted;*(uint8_t*)(block+0x24)=1;InterlockedExchange(&shared.lightSeen,1);}
 inline void LightGuarded(void** result){__try{LightWork(result);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Camera().lightFault,1);}}
 // Xray (BaseLightTextureEvent): +0x24 = 1, +0x28 = 1.0 on the base light texture (not the Nether one).
@@ -47,7 +48,7 @@ inline void** LightDetour0(void* a,void** b,void* c,void* d){void** result=light
  if(result&&lightXray&&!Camera().xrayFault){__try{LightXrayWork(result);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Camera().xrayFault,1);}}return result;}
 inline void** LightDetour1(void* a,void** b,void* c,void* d){void** result=lightOriginal[1](a,b,c,d);if(result&&!Camera().lightFault)LightGuarded(result);return result;}
 using VisionFunction=uint64_t(*)(void*,void*,void*,void*);inline VisionFunction visionOriginal=nullptr;
-inline void VisionWork(void* second){auto& shared=Camera();if(!shared.fullBright||!shared.vibrant||!second)return;uint8_t kind{};uint64_t effect{};if(!Read((uintptr_t)second+8,&kind)||kind!=3||!Read((uintptr_t)second,&effect)||!effect)return;*(uint8_t*)effect=1;*(float*)(effect+4)=shared.brightness;InterlockedExchange(&shared.lightSeen,1);}
+inline void VisionWork(void* second){auto& shared=Camera();if(!shared.fullBright||!shared.vibrant||!second)return;uint8_t kind{};uint64_t effect{};if(!Read((uintptr_t)second+8,&kind)||kind!=3||!Read((uintptr_t)second,&effect)||!effect)return;if(*(uint8_t*)effect==1&&*(float*)(effect+4)>=shared.brightness)return;*(uint8_t*)effect=1;*(float*)(effect+4)=shared.brightness;InterlockedExchange(&shared.lightSeen,1);}
 inline void VisionGuarded(void* second){__try{VisionWork(second);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Camera().lightFault,1);}}
 inline bool (*effectHidden)(void*)=nullptr;   // game_filter.hpp filter (No Particle, No Render): true = effect is not inserted
 inline uint64_t VisionDetour(void* a,void* b,void* c,void* d){if(effectHidden&&effectHidden(b))return 0;if(!Camera().lightFault)VisionGuarded(b);return visionOriginal(a,b,c,d);}
