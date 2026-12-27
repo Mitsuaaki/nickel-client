@@ -1983,7 +1983,8 @@ inline void PearlChaserWork(){
   for(auto& e:take){const uintptr_t thrower=PcThrower(c,e,maxDistance,teammates);if(!thrower)continue;float land[3]{},start[3]{};
    if(!PcLanding(c,thrower,e,land)||!PcStartRaw(c,start)||PcDist(start,land)<3.0f)continue;
    ActionSequence q;q.module=kActPearlChaser;q.silent=silentSwitch?1:0;if(delay>0)q.steps.push_back(StepWait((double)delay*50.0));
-   q.steps.push_back(StepRotationReady(kRotPearlChaser,0.01f));q.steps.push_back(StepFindName("ender_pearl"));q.steps.push_back(StepUse());q.steps.push_back(StepSwitchBack());
+   q.steps.push_back(StepRotationReady(kRotPearlChaser,0.01f));q.steps.push_back(StepFindName("ender_pearl"));q.steps.push_back(StepUse(kRotPearlChaser));q.steps.push_back(StepSwitchBack());
+   q.conditions.push_back([delay](uintptr_t,int64_t start){return ActionMs(start)<=(double)delay*50.0+1500.0;});   // aim never ready (menu open, another module turns the player): the pearl goes back
    q.done=[](int result){PcFinish(result);};ActionSubmit(std::move(q));
    memcpy(s.landing,land,12);s.pitchKnown=false;s.fixed=true;break;}}
  if(s.fixed.load())PcAim(c,s,silentAim,tolerance);}

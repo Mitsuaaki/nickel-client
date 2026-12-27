@@ -874,6 +874,7 @@ inline void MlgStartPickup(const int32_t* cell) {
     q.conditions.push_back([](uintptr_t, int64_t start) { return ActionMs(start) <= 1000.0; });
     q.steps.push_back(StepFindName("bucket"));
     q.steps.push_back(StepUse(kRotMovementD));
+    q.steps.push_back(StepSwitchBack());
     q.done = [](int) { AutoMlgReset(false); RotRelease(kRotMovementD); };
     ActionSubmit(std::move(q));
 }

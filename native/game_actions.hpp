@@ -19,6 +19,7 @@
 #include "game_packets.hpp"
 #include "game_events.hpp"
 #include "game_rotation.hpp"
+#include "game_movement.hpp"
 #include "game_utility_packets.hpp"
 #include <algorithm>
 #include <windows.h>
@@ -498,6 +499,9 @@ struct ScaffoldShared{std::mutex guard;bool enabled=false,lockY=false,ghost=true
  int32_t y=0;bool hasY=false;int64_t placedAt=0;bool hasPlaced=false,placed=false;std::atomic<bool> active{false},fault{false};};
 inline ScaffoldShared& Scaffold(){static auto* s=new ScaffoldShared;return *s;}
 inline ActionStep StepScaffoldCheck(AbrPlace cell,float reach){return [cell,reach](ActionCtx& x){const float r=std::min(AbrReach(*x.c,x.actor),reach);AbrPlace p{};return AbrFind(*x.c,x.actor,cell.pos,r,&p)?1:2;};}
+// Swimming, flying and gliding are not falls: Clutch leaves them alone (bit 32 of the flags: gliding).
+inline bool ClutchFalling(const Context& c){uintptr_t flags{};uint64_t bits{};if(LocalHas(c,0x78e89f39u)||LocalHas(c,0x832a2768u)||LocalFlying(c))return false;
+ return !(Element(c.registry,c.entity,"ActorDataFlagComponent",0x18,&flags)&&Read(flags,&bits)&&((bits>>32)&1));}
 inline void ScaffoldWork(){auto& s=Scaffold();ScaffoldShared cfg;{std::lock_guard<std::mutex> lock(s.guard);if(!s.enabled&&!s.clutch)return;cfg.lockY=s.lockY;cfg.ghost=s.ghost;cfg.extend=s.extend;cfg.placements=s.placements;cfg.range=s.range;cfg.delay=s.delay;cfg.switchDelay=s.switchDelay;
   cfg.clutch=!s.enabled;cfg.clutchDrop=s.clutchDrop;if(cfg.clutch){cfg.lockY=false;cfg.ghost=s.clutchGhost;cfg.extend=1;cfg.placements=1;cfg.range=2;cfg.delay=0;}}
  Context c{};if(!Local(&c))return;uint64_t st{};float pos[6]{},lift=0;if(!Read(c.actor+F_ACTOR(0x240),&st)||!st)return;for(int i=0;i<6;++i)Read(st+0x18*(i/3)+(i%3)*4,&pos[i]);
@@ -507,7 +511,7 @@ inline void ScaffoldWork(){auto& s=Scaffold();ScaffoldShared cfg;{std::lock_guar
  const float reach=AbrReach(c,c.actor);const uint64_t region=ActorRegion(c);if(!region)return;
  // On the ground too: the last tick on an edge (centre already over the hole) is the only moment the cell beside the
  // edge is still free; one tick later the feet are inside it and only the layer below is left, with nothing to lean on.
- if(cfg.clutch){const int32_t cx=(int32_t)floorf(pos[0]),cz=(int32_t)floorf(pos[2]);for(int k=1;k<=cfg.clutchDrop;++k){const int32_t below[3]={cx,feetY-k,cz};if(!BlockReplaceable(RegionBlock(c,region,below)))return;}   // something to land on (or an unloaded column): not a fall to save
+ if(cfg.clutch){if(!ClutchFalling(c))return;const int32_t cx=(int32_t)floorf(pos[0]),cz=(int32_t)floorf(pos[2]);for(int k=1;k<=cfg.clutchDrop;++k){const int32_t below[3]={cx,feetY-k,cz};if(!BlockReplaceable(RegionBlock(c,region,below)))return;}   // something to land on (or an unloaded column): not a fall to save
   for(int k=1;k<=cfg.clutchDrop;++k){const int32_t cell[3]={cx,feetY-k,cz};AbrPlace lean{};if(AbrFind(c,c.actor,cell,reach,&lean)){s.y=feetY-k;break;}}}   // the highest layer under the feet with a block to lean on (a jump or a hit can carry you more than a block above the edge)
  float pitch{},yaw{};RotRead(c.actor,&pitch,&yaw);const float speed=sqrtf(pos[3]*pos[3]+pos[5]*pos[5]);const float yr=yaw*0.017453292f;
  const float dirx=speed>0.01f?pos[3]/speed:-sinf(yr),dirz=speed>0.01f?pos[5]/speed:cosf(yr);
