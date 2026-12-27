@@ -1704,12 +1704,13 @@ void DrawHud(ImTextureID logo){
  // ---- Debug Overlay: font 14 x Scale, line 16, padding 2, black background at Background Opacity, text #e0e0e0,
  // black shadow 160. Left column: header, performance, position / world / player / network; right column (right-
  // aligned): display. Refreshed "Update Rate" times per second from game::ReadDebug. "Rotation" names the module whose
- // request the rotation manager applies (RotOwner), "None" otherwise. Time and FOV depend on the Time Changer / Zoom hooks.
+ // request the rotation manager applies (RotOwner), "None" otherwise. Time and FOV come from the hooks installed here.
  {static Module* debug=ModuleById("debug_overlay");
   static std::array<float,240> samples{};static size_t sampleCount=0,sampleNext=0;
   static double next=0,lastFrame=0;
   if(!debug||!debug->enabled){lastFrame=next=0;sampleCount=sampleNext=0;}
-  if(debug&&debug->enabled){static std::vector<std::string> left,right;static int frames=0;static float worst=0,total=0;const double now=ImGui::GetTime();if(lastFrame>0&&now>lastFrame){
+  if(debug&&debug->enabled){game::InstallFovHook(WriteLog);if(Flag(*debug,"world",true))game::InstallTimeHook(WriteLog);
+   static std::vector<std::string> left,right;static int frames=0;static float worst=0,total=0;const double now=ImGui::GetTime();if(lastFrame>0&&now>lastFrame){
     const float ms=(float)((now-lastFrame)*1000);
     samples[sampleNext++%samples.size()]=ms;sampleCount=std::min(samples.size(),sampleCount+1);
     total+=ms;worst=std::max(worst,ms);++frames;}lastFrame=now;
@@ -1736,7 +1737,7 @@ void DrawHud(ImTextureID logo){
       else if(owner)for(auto& [id,key]:owners)if(id==owner){Module* m=ModuleById(key);named=m?m->name:key;who=named.c_str();break;}
       if(owner&&!strcmp(who,"None"))who="Script";add(group,"Rotation: %s",who);}
      int dimension=0;static const char* names[3]={"Overworld","Nether","The End"};add(group,"Dimension: %s",game::ReadDimension(&dimension)&&dimension>=0&&dimension<3?names[dimension]:"Unknown");close();}
-    if(live&&Flag(*debug,"world",true)){if(game::Camera().timeTick>=0){const int tick=game::Camera().timeTick,day=tick/24000,hours=((tick%24000)/1000+6)%24,minutes=(tick%1000)*60/1000;add(group,"Time: %02d:%02d (day %d, tick %d)",hours,minutes,day,tick);}
+    if(live&&Flag(*debug,"world",true)){if(game::Camera().timeTick>=0&&GetTickCount64()-game::Camera().lastClockSample.load()<3000){const int tick=game::Camera().timeTick,day=tick/24000,hours=((tick%24000)/1000+6)%24,minutes=(tick%1000)*60/1000;add(group,"Time: %02d:%02d (day %d, tick %d)",hours,minutes,day,tick);}
      if(known&&extra.entities>=0)add(group,"Entities: %d",extra.entities);close();}
     if(live&&Flag(*debug,"player",true)){static const char* modes[7]={"Survival","Creative","Adventure","Unknown","Unknown","Default","Spectator"};if(known&&extra.gameMode!=-2)add(group,"Game Mode: %s",extra.gameMode>=0&&extra.gameMode<7?modes[extra.gameMode]:"Unknown");
      char health[24]="?",hunger[24]="?";if(known&&extra.healthKnown)snprintf(health,sizeof(health),"%.1f",extra.health);if(known&&extra.hungerKnown)snprintf(hunger,sizeof(hunger),"%.0f",extra.hunger);add(group,"Health: %s  Hunger: %s",health,hunger);
