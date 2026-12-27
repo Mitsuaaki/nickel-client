@@ -239,16 +239,19 @@ inline void BaseFinderWork(){auto& s=BaseFinder();auto& st=BfData();BfConfig cfg
    if(sub.flowing>0)r.liquid=true;if(!sub.counts.empty()){r.ymin=std::min(r.ymin,sub.ymin);r.ymax=std::max(r.ymax,sub.ymax);}segs.insert(segs.end(),sub.segs.begin(),sub.segs.end());}
   r.flags=BfFlags(r.nat);r.surface=BfSurface(ch->second.subs,minY);auto old=st.results.find(key);const bool fresh=old==st.results.end();const uint16_t oldFlags=fresh?0:old->second.flags;st.results[key]=r;st.toScore.insert(key);
   if(fresh&&cfg.chunkAges)st.ages[key]=BfDbAge(st.dim,key,r.liquid?2:0);
-  if(!fresh&&oldFlags!=r.flags){static const int nb[4][2]={{1,0},{-1,0},{0,1},{0,-1}};const int cx=(int)(int32_t)(key>>32),cz=(int)(int32_t)(uint32_t)key;
+  if(oldFlags!=r.flags){static const int nb[4][2]={{1,0},{-1,0},{0,1},{0,-1}};const int cx=(int)(int32_t)(key>>32),cz=(int)(int32_t)(uint32_t)key;
    for(auto& d:nb){const uint64_t k2=((uint64_t)(uint32_t)(cx+d[0])<<32)|(uint32_t)(cz+d[1]);if(st.results.count(k2))st.toScore.insert(k2);}}
   for(auto& sg:segs){if(st.skip&&((sg.type==1&&(r.flags&4))||(sg.type==0&&(r.flags&1))))continue;st.pass.push_back(sg);}}
  // ages: subchunks where a liquid started flowing
  if(cfg.chunkAges&&!flowing.empty()){std::sort(flowing.begin(),flowing.end());flowing.erase(std::unique(flowing.begin(),flowing.end()),flowing.end());
   for(auto& [key,ch]:st.chunks){if(!ch.read)continue;for(uint64_t a:flowing)if(a>=ch.begin&&a<ch.begin+0x68ull*ch.count){st.ages[key]=BfDbAge(st.dim,key,1);break;}}}
- // scoring (0.5 ms)
- while(!st.toScore.empty()&&!late1(1.0)){const uint64_t key=*st.toScore.begin();st.toScore.erase(st.toScore.begin());auto rr=st.results.find(key);if(rr==st.results.end())continue;const BfResult& r=rr->second;
-  const int cx=(int)(int32_t)(key>>32),cz=(int)(int32_t)(uint32_t)key;uint16_t N=r.flags;static const int nb[4][2]={{1,0},{-1,0},{0,1},{0,-1}};
-  for(auto& d:nb){auto f=st.results.find(((uint64_t)(uint32_t)(cx+d[0])<<32)|(uint32_t)(cz+d[1]));if(f!=st.results.end())N|=f->second.flags;}
+ // scoring (0.5 ms). With Skip Natural Structures the flags of the four neighbours decide what counts: a chunk waits
+ // until they are analysed. Scored before, the edge of a village or of a mineshaft was announced as a base.
+ for(auto next=st.toScore.begin();next!=st.toScore.end()&&!late1(1.0);){const uint64_t key=*next;auto rr=st.results.find(key);if(rr==st.results.end()){next=st.toScore.erase(next);continue;}const BfResult& r=rr->second;
+  const int cx=(int)(int32_t)(key>>32),cz=(int)(int32_t)(uint32_t)key;uint16_t N=r.flags;bool waits=false;static const int nb[4][2]={{1,0},{-1,0},{0,1},{0,-1}};
+  for(auto& d:nb){const uint64_t k2=((uint64_t)(uint32_t)(cx+d[0])<<32)|(uint32_t)(cz+d[1]);auto f=st.results.find(k2);if(f!=st.results.end())N|=f->second.flags;
+   else if(st.skip){auto ch=st.chunks.find(k2);waits|=ch!=st.chunks.end()&&(!ch->second.read||st.toAggregate.count(k2)!=0);}}
+  if(waits){++next;continue;}next=st.toScore.erase(next);
   std::vector<BfLine> lines;int score{},storage{};const int verdict=BfScore(st,r,N,&lines,&score,&storage);if(!verdict){st.finds.erase(key);continue;}
   const int type=verdict==2?1:(r.ymax<50&&st.dim==0?2:0);int best=-1,bx=cx*16+8,by=r.ymin==0x7fffffff?0:r.ymin,bz=cz*16+8;std::vector<std::array<int,3>> spots;
   for(auto& p:r.pos){if(p.id>=st.signals.size())continue;const BfSignal& s=st.signals[p.id];if(!st.sig[s.signal]||(st.skip&&(s.mask&N)))continue;spots.push_back({p.x,p.y,p.z});

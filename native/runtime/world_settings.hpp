@@ -107,6 +107,10 @@ static void SyncBaseFinder(const FrameOptions& frame) {
                 }
             }
         }
+        static bool waypointsShown = false; // Auto Waypoint has switched Waypoints on since it was activated
+        if (!on || !Flag(*bf, "auto_waypoint", false)) {
+            waypointsShown = false;
+        }
         if (on) {
             game::InstallMapHooks(WriteLog);
             game::utilityTick = game::UtilityTick;
@@ -139,6 +143,10 @@ static void SyncBaseFinder(const FrameOptions& frame) {
                                     entries->text += ",";
                                 }
                                 entries->text += line;
+                            }
+                            if (!waypointsShown) { // the marks are only drawn while Waypoints is on, as in Death Pos
+                                waypointsShown = true;
+                                wp->enabled = true;
                             }
                             frame.ui.Persist(*wp, entries);
                             frame.ui.Persist(*wp);
