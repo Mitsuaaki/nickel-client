@@ -74,9 +74,10 @@ inline void XrayReloadChunks(){Context c{};if(!Client(&c))return;uintptr_t base{
  if(!Read(c.client,&table)||!Read(table+VT_CLIENT(0x5c8),&fn)||!fn||!CallGetter(fn,c.client,&lr)||!lr||!Read(lr+0x30,&head)||!head||!Read(head,&node))return;
  for(int guard=0;guard<64&&node&&node!=head;++guard){uint64_t player{};if(Read(node+0x18,&player)&&player)reinterpret_cast<void(*)(uint64_t,int,int)>(base+Rva(0x7921b70))(player,1,1);if(!Read(node,&node))break;}}
 // Screen rendering must run on the game thread: the rebuild is requested here and done on the next ScreenView.
-inline void ConfigureXray(bool on,const std::string& text){auto& x=Xray();AcquireSRWLockExclusive(&x.lock);const bool changed=text!=x.text||(on!=(x.enabled!=0));if(text!=x.text){x.text=text;x.names.clear();x.gen.fetch_add(1,std::memory_order_release);size_t from=0;
+// After a fault Xray counts as off: one last rebuild gives the normal world back.
+inline void ConfigureXray(bool on,const std::string& text){auto& x=Xray();on=on&&!x.fault;AcquireSRWLockExclusive(&x.lock);const bool changed=text!=x.text||(on!=(x.enabled!=0));if(text!=x.text){x.text=text;x.names.clear();x.gen.fetch_add(1,std::memory_order_release);size_t from=0;
   while(from<text.size()){size_t to=text.find(',',from);if(to==std::string::npos)to=text.size();if(to>from)x.names.insert(text.substr(from,to-from));from=to+1;}}
- ReleaseSRWLockExclusive(&x.lock);InterlockedExchange(&x.enabled,on&&!x.fault?1:0);lightXray=on;if(changed)InterlockedExchange(&x.reload,1);}
+ ReleaseSRWLockExclusive(&x.lock);InterlockedExchange(&x.enabled,on?1:0);lightXray=on;if(changed)InterlockedExchange(&x.reload,1);}
 inline void XrayScreenTick(){auto& x=Xray();static ULONGLONG lastBump=0;const ULONGLONG now=GetTickCount64();if(now-lastBump>10000){lastBump=now;x.gen.fetch_add(1,std::memory_order_release);}   // block legacies can be freed and reused: refresh the verdicts regularly
  if(InterlockedExchange(&x.reload,0)){x.gen.fetch_add(1,std::memory_order_release);__try{XrayReloadChunks();}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&x.fault,1);}}}
 inline int InstallXrayHooks(void(*log)(const char*)){
