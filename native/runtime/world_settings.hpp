@@ -1,7 +1,7 @@
 // Schematics, waypoints, block interaction and player actions.
 #pragma once
 
-static void SyncSchematics(const FrameOptions& frame) {
+static void SyncSchematics(const FrameOptions& frame, HookRequests& hooks) {
     // Schematics (game_schematic.hpp): the .schem command is always available in a world; settings come from the
     // SCHEMATICS section; placement uses the held right click.
     {
@@ -18,6 +18,9 @@ static void SyncSchematics(const FrameOptions& frame) {
             sc.range = schematicRange;
             sc.delay = schematicDelay;
             sc.perTick = schematicPerTick;
+            if (sc.autoPlace && sc.ghost && !sc.list.empty()) {
+                hooks.wantActions = true; // Ghost place: every block is an action sequence
+            }
         }
         sc.rightHeld = frame.ui.UseHeld();
         if (sc.restock && (game::InstallScreenHook(WriteLog)!=1 || game::InstallEvents(WriteLog)!=1 ||
@@ -480,7 +483,7 @@ static void SyncActionHooks(HookRequests& hooks) {
 }
 
 static void SyncWorldActions(const FrameOptions& frame, HookRequests& hooks) {
-    SyncSchematics(frame);
+    SyncSchematics(frame, hooks);
     SyncBaseFinder(frame);
     SyncDeathPosition(frame);
     SyncBedBreaker(hooks);

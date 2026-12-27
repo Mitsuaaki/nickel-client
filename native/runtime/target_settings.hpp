@@ -571,7 +571,6 @@ static void SyncAnchorOptimizer() {
             if (game::InstallScreenHook(WriteLog) == 1) {
                 game::screenUtility = game::ActionGameUpdate;
                 game::actionCombatFrame = CombatActionFrames;
-                game::actionReceive = game::ActionReceive;
             }
         }
     }

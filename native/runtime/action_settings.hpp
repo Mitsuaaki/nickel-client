@@ -273,7 +273,7 @@ static void SyncDelayedPackets(const FrameOptions& frame) {
             }
         }
         if (ready && (game::Blink().bothWays || game::FakeLag().freezeMode)
-            && game::InstallReceiveHooks(WriteLog) == 1) {
+            && game::InstallEvents(WriteLog) == 1 && game::InstallReceiveHooks(WriteLog) == 1) {
             game::receiveLag = game::LagReceive;
         }
     } // incoming packets held too

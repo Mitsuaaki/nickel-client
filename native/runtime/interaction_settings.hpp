@@ -52,6 +52,9 @@ static void SyncMovementEvents(const FrameOptions& frame, HookRequests& hooks) {
                 s.face = Flag(*aj, "face_knockback", false);
                 wantPackets = true;
                 wantUpdate = true;
+                if (game::InstallFreeCameraHooks(WriteLog) == 1) {
+                    game::sprintUtility = game::JumpInput; // the jump goes in with the next movement input
+                }
             }
             if (s.enabled != e) {
                 s.enabled = e;
@@ -183,7 +186,7 @@ static void SyncBacktrack(const FrameOptions& frame) {
             if (game::InstallSendHook(WriteLog) == 1) {
                 game::sendBacktrack = game::BacktrackSend; // edit 3 (outgoing)
             }
-            if (game::InstallReceiveHooks(WriteLog) == 1) {
+            if (game::InstallEvents(WriteLog) == 1 && game::InstallReceiveHooks(WriteLog) == 1) {
                 game::receiveBacktrack = game::BacktrackReceive;
             }
         }

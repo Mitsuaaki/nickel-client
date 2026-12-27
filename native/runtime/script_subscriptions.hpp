@@ -41,6 +41,10 @@ static void SyncScriptEvents(HookRequests& hooks) {
     if (game::Replenish().enabled) {
         hooks.wantReceive = true;
     }
+    // The action queue must see the slot packets of the server (ActionReceive), whatever module uses it.
+    if (game::actionReceive) {
+        hooks.wantReceive = true;
+    }
     if (hooks.wantReceive && game::InstallEvents(WriteLog) == 1 && game::InstallReceiveHooks(WriteLog) == 1) {
         game::receiveUtility = game::UtilityReceive;
     }
