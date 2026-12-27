@@ -81,6 +81,7 @@ inline bool AutoSignReceiveWork(uintptr_t packet){auto& s=AutoSign();std::string
   const int32_t* p=reinterpret_cast<const int32_t*>(packet+0x30);const size_t before=s.spots.size();
   s.spots.erase(std::remove_if(s.spots.begin(),s.spots.end(),[&](const SignSpot& q){return q.x==p[0]&&q.y==p[1]&&q.z==p[2];}),s.spots.end());if(s.spots.size()==before)return false;
   for(auto& line:s.lines){if(!text.empty())text+="\n";text+=line;}if(text.size()>256)text.resize(256);both=s.both;}
+ if(text.empty())return false;   // no Text: the normal sign editor opens
  Context c{};if(!Local(&c))return false;const uint64_t region=ActorRegion(c);if(!region)return false;const uint64_t be=RegionBlockEntity(c,region,reinterpret_cast<const int32_t*>(packet+0x30));if(!be)return false;
  const uint8_t type=*reinterpret_cast<uint8_t*>(be+0x14);if(type!=0x32&&type!=4)return false;
  using SetMessage=void(*)(uint64_t,int,std::string*);{std::string a=text;reinterpret_cast<SetMessage>(c.base+Rva(0x4c5b880))(be,0,&a);}if(both){std::string b=text;reinterpret_cast<SetMessage>(c.base+Rva(0x4c5b880))(be,1,&b);}
