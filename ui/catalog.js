@@ -1011,7 +1011,7 @@ window.NICKEL_CATALOG = {
      "text": "#ffffffff",
      "options": [],
      "unit": "",
-     "dependsOn": 3,
+     "dependsOn": 4,
      "dependsEqual": true,
      "dependsValue": 1
     }
