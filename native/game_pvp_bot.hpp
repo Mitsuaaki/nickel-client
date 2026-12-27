@@ -106,6 +106,17 @@ inline void PvpAimUpdate(PvpAim& a,const PvpSnap& s){float x=s.they.vel[0],z=s.t
  if(a.valid&&a.id==s.id){z=z*0.25f+a.vel[2]*0.75f;x=0.25f*x+a.vel[0]*0.75f;y=a.vel[1]*0.75f;}
  a.vel[0]=x;a.vel[1]=y;a.vel[2]=z;a.id=s.id;a.valid=true;}
 struct PvpMove{float vec[2]{};bool active=false;};
+// Blocks per tick by which the target itself moves away from the player (its positions, not the gap: the bot runs too).
+struct PvpFlee{uint64_t id=0;float pos[2]{},speed=0;};
+inline void PvpFleeUpdate(PvpFlee& f,const PvpSnap& s){const float x=s.they.centre[0],z=s.they.centre[2];float v=0;
+ if(f.id==s.id&&s.flat>0.f)v=((x-f.pos[0])*(x-s.me.centre[0])+(z-f.pos[1])*(z-s.me.centre[2]))/s.flat;
+ if(std::fabs(v)>1.f)v=0;   // positions missed in between (an open screen) or a teleport, not a run
+ f.speed=f.id==s.id?f.speed*0.75f+v*0.25f:0.f;f.id=s.id;f.pos[0]=x;f.pos[1]=z;}
+// A fall of three blocks or more `ahead` blocks along v (a unit vector or shorter). An unloaded column counts as ground.
+inline bool PvpDrop(const Context& c,const PvpSnap& s,const float* v,float ahead){const uint64_t region=ActorRegion(c);if(!region)return false;
+ int32_t cell[3]={(int32_t)floorf(s.me.centre[0]+v[0]*ahead),(int32_t)floorf(s.me.centre[1]+0.01f),(int32_t)floorf(s.me.centre[2]+v[1]*ahead)};
+ for(int k=0;k<=3;++k,--cell[1])if(!BlockReplaceable(RegionBlock(c,region,cell)))return false;return true;}
+inline bool PvpFeetFree(const Context& c);
 // mode 0 off, 1 keep distance (forward 1 beyond 2.6, -0.5 below 2.0), 2 straight at the target, 3 away from it.
 inline void PvpMoveUpdate(PvpMove& m,const PvpSnap& s,int mode){m.active=mode!=0;if(!mode){m.vec[0]=m.vec[1]=0;return;}
  float v[2]={0.f,1.f};if(s.flat>0.f){v[0]=(s.they.centre[0]-s.me.centre[0])/s.flat;v[1]=(s.they.centre[2]-s.me.centre[2])/s.flat;}
@@ -121,7 +132,7 @@ struct PvpBehavior{virtual ~PvpBehavior(){}virtual bool Eval(PvpCtx&,float*)=0;v
 
 struct PvpRefill{std::shared_ptr<std::atomic<bool>> moved=std::make_shared<std::atomic<bool>>(false);int64_t at=0;bool atValid=false;double delay=0;};
 struct PvpState{std::vector<std::unique_ptr<PvpBehavior>> behaviours;PvpBehavior* cur=nullptr;PvpRefill refill;PvpClicker clicker;PvpMove move;PvpCombo combo;PvpAim aim;PvpTracker tracker;
- uint64_t curId=0;bool curValid=false,hasLast=false,built=false,noDebuff=false;float lastPos[3]{};uint32_t attackBase=0;};
+ uint64_t curId=0;bool curValid=false,hasLast=false,built=false,noDebuff=false;float lastPos[3]{};uint32_t attackBase=0;PvpFlee flee;};
 struct PvpPending{std::string item;std::shared_ptr<std::atomic<bool>> done;};
 struct PvpBotShared{std::mutex guard,state,pendingGuard;PvpState st;std::atomic<bool> enabled{false},resetPending{false};PvpBotConfig cfg;std::vector<PvpPending> pending;
  volatile long faultLevel=0,faultGame=0,faultScreen=0,faultSprint=0,faultReceive=0,faultFrame=0;};
@@ -146,6 +157,7 @@ inline bool PvpRunnerTick(PvpRunner& r,bool silent,float speed){if(!r.active)ret
  return false;}
 inline void PvpSubmitSequence(const PvpPending& p){ActionSequence q;q.module=kPvpBotAction;q.silent=0;q.rotation=false;   // rotation flag off: the planner must not release another module's rotation id
  auto built=std::make_shared<int64_t>(ActionNs());
+ q.conditions.push_back([](uintptr_t,int64_t start){return PvpBot().enabled.load()&&ActionMs(start)<=1200.0;});   // bot off or aim never ready: the slot held before comes back
  q.steps.push_back(StepFindName(p.item));q.steps.push_back(StepWait(50.0));
  q.steps.push_back([built](ActionCtx&){return RotReadyFor(kRotPvpBot,6.0f)||ActionMs(*built)>400.0?1:0;});
  q.steps.push_back(StepUse(kRotPvpBot));q.steps.push_back(StepSwitchBack());
@@ -233,7 +245,8 @@ struct PvpPearl:PvpBehavior{bool out;int64_t selfNs=0;bool selfValid=false;PvpRu
  int Mode()override{return 3;}bool Active()override{return runner.active;}void Cancel()override{runner.Reset();}};
 
 inline void PvpBuild(PvpState& st,bool noDebuff){st=PvpState{};st.built=true;st.noDebuff=noDebuff;
- {auto& m=st.clicker;const int64_t now=CombatNs();m.startNs=now;m.started=true;m.nextMs=0;m.turnNs=now;m.turnValid=true;m.turnValue=0;m.retargetNs=now;m.retargetValid=true;}   // timers of a fresh state are already running{auto& e=Shared();std::lock_guard<std::mutex> l(e.guard);st.attackBase=e.attackSerial;}
+ {auto& m=st.clicker;const int64_t now=CombatNs();m.startNs=now;m.started=true;m.nextMs=0;m.turnNs=now;m.turnValid=true;m.turnValue=0;m.retargetNs=now;m.retargetValid=true;}   // timers of a fresh state are already running
+ {auto& e=Shared();std::lock_guard<std::mutex> l(e.guard);st.attackBase=e.attackSerial;}   // Last Hit: only attacks made from now on
  st.behaviours.push_back(std::make_unique<PvpEngage>());st.behaviours.push_back(std::make_unique<PvpChase>());
  if(noDebuff){st.behaviours.push_back(std::make_unique<PvpHeal>());st.behaviours.push_back(std::make_unique<PvpPearl>(false));st.behaviours.push_back(std::make_unique<PvpPearl>(true));}}
 
@@ -260,10 +273,20 @@ inline PvpBehavior* PvpSelect(PvpState& st,PvpCtx& x){if(st.cur&&st.cur->Active(
  bool found=false;float limit=0;for(auto& e:list)if(e.b==st.cur){found=true;limit=e.p+0.1f;break;}
  for(auto& e:list){if(e.b==st.cur||(found&&e.p<=limit))return st.cur;if(e.b->Start(x)){if(st.cur)st.cur->Cancel();return e.b;}}
  return found?st.cur:nullptr;}
-inline void PvpReset(PvpState& st){for(auto& b:st.behaviours)b->Cancel();InvCancel(kPvpBotInventory);st.refill.atValid=false;st.cur=nullptr;st.curValid=false;st.hasLast=false;
+inline void PvpReset(PvpState& st){for(auto& b:st.behaviours)b->Cancel();ActionCancel(kPvpBotAction);InvCancel(kPvpBotInventory);st.refill.atValid=false;st.cur=nullptr;st.curValid=false;st.hasLast=false;
  st.combo=PvpCombo{};st.aim=PvpAim{};{PvpClicker k;st.clicker=k;}st.move=PvpMove{};RotRelease(kRotPvpBot);}
 
 // ---- LevelTick
+// Edge Safety: no step on the ground towards a drop. Combo Jump: a jump after an opponent who runs during a combo, with
+// ground all along the jump.
+inline void PvpFooting(const Context& c,const PvpBotConfig& k,PvpState& st,const PvpSnap& s){auto& m=st.move;if(!m.active||!ActionOnGround(c.actor))return;
+ const float len=std::sqrt(m.vec[0]*m.vec[0]+m.vec[1]*m.vec[1]);if(!(len>0.01f))return;const float v[2]={m.vec[0]/len,m.vec[1]/len};
+ if(LocalHas(c,0x78e89f39u)||LocalHas(c,0x832a2768u))return;
+ if(k.edgeSafety&&(PvpDrop(c,s,v,0.6f)||PvpDrop(c,s,v,1.2f))){m.vec[0]=m.vec[1]=0;return;}
+ const bool towards=v[0]*(s.they.centre[0]-s.me.centre[0])+v[1]*(s.they.centre[2]-s.me.centre[2])>0.f;
+ if(!k.comboJump||!towards||s.flat<3.2f||st.flee.speed<0.1f||s.combo[0]<1||s.combo[2]>40||PvpComboed(s)||!PvpFeetFree(c))return;
+ for(float ahead=1.f;ahead<=4.f;ahead+=1.f)if(PvpDrop(c,s,v,ahead))return;
+ JumpRequest(c.actor);}
 inline void PvpBotLevelWork(){auto& s=PvpBot();if(!s.enabled)return;PvpBotConfig k;{std::lock_guard<std::mutex> l(s.guard);k=s.cfg;}
  Context c{};if(!Local(&c)||!StickyHasInput(c))return;std::lock_guard<std::mutex> lock(s.state);PvpState& st=s.st;
  if(s.resetPending.exchange(false)||!st.built||st.noDebuff!=k.noDebuff)PvpBuild(st,k.noDebuff);
@@ -278,7 +301,8 @@ inline void PvpBotLevelWork(){auto& s=PvpBot();if(!s.enabled)return;PvpBotConfig
  PvpCtx x{&c,target,&snap,&st.aim,&k,&st.clicker,&st.tracker,&st};
  PvpBehavior* cur=PvpSelect(st,x);st.cur=cur;
  if(!cur){PvpMoveUpdate(st.move,snap,0);return;}
- const bool done=cur->Tick(x);PvpMoveUpdate(st.move,snap,cur->Mode());if(done){cur->Cancel();st.cur=nullptr;}}
+ const bool done=cur->Tick(x);const bool heldBack=!k.chase&&snap.flat>6.0f&&cur->Mode()==1;   // Chase off: aim at a target that runs, do not follow it
+ PvpMoveUpdate(st.move,snap,heldBack?0:cur->Mode());PvpFleeUpdate(st.flee,snap);PvpFooting(c,k,st,snap);if(done){cur->Cancel();st.cur=nullptr;}}
 inline void PvpBotLevelTick(){auto& s=PvpBot();if(s.faultLevel)return;__try{PvpBotLevelWork();}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&s.faultLevel,1);if(actionLog)actionLog("PvP Bot: fault in the tick, tick stopped until restart");}}
 
 // ---- GameUpdate: clicker
