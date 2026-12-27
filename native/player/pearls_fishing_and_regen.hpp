@@ -142,7 +142,7 @@ inline void PearlAimTickWork(){auto& s=PearlAim();if(!s.enabled)return;Context c
  float p[3],yaw{},pitch{};if(!PearlAimPoint(k,target,origin,1.0f,p))return;PearlAimAngles(origin,p,&yaw,&pitch);
  RotRequest r;r.module=kRotPearlAimbot;r.yaw=yaw;r.pitch=pitch;r.relative=false;r.priority=3;bool submit=true;
  if(k.silent)r.mode=2;
- else{float cp{},cy{};if(!RotRead(c.actor,&cp,&cy))return;submit=std::fabs(fmodf(yaw-cy,360.0f))>0.1f||std::fabs(pitch-cp)>0.1f;r.mode=0;}
+ else{float cp{},cy{};if(!RotRead(c.actor,&cp,&cy))return;submit=std::fabs(remainderf(yaw-cy,360.0f))>0.1f||std::fabs(pitch-cp)>0.1f;r.mode=0;}
  if(submit)RotSubmit(std::move(r));
  if(k.mode!=1)return;uint64_t id{};const bool has=RuntimeId(target,&id);
  std::lock_guard<std::mutex> l(s.guard);s.trackId=id;s.tracking=has;s.trackAt=ActionNs();s.trackTimed=true;}
@@ -155,7 +155,7 @@ inline void PearlAimUpdateWork(){auto& s=PearlAim();if(!s.enabled)return;PearlAi
  if(!std::isfinite(eye[0])||!std::isfinite(eye[1])||!std::isfinite(eye[2]))return;
  float cp{},cy{};if(!RotRead(c.actor,&cp,&cy))return;if(!k.silent){float fp{},fy{};if(FreeLookCameraAngles(c,&fp,&fy)){cp=fp;cy=fy;}}
  float p[3],yaw{},pitch{};if(!PearlAimPoint(k,target,eye,alpha,p))return;PearlAimAngles(eye,p,&yaw,&pitch);
- const float dy=fmodf(yaw-cy,360.0f),dp=pitch-cp;const float sm=k.smoothing;float kk=12.0f;
+ const float dy=remainderf(yaw-cy,360.0f),dp=pitch-cp;const float sm=k.smoothing;float kk=12.0f;
  if(std::isfinite(sm)){if(sm!=1.0f){const float x=fmaf(sm,-72.0f,84.0f);kk=1.0f<sm?(12.0f<x?12.0f:x):(x<12.0f?12.0f:x);}}else if(std::isinf(sm))kk=sm*-72.0f;else kk=sm+sm;
  float f=AimExp(kk,RotFrameDt());f=f<0.0f?0.0f:(f>1.0f?1.0f:f);
  RotRequest r;r.module=kRotPearlAimbot;r.relative=true;r.yaw=dy*f;r.pitch=k.vertical?dp*f:0.0f;r.mode=k.silent?2:1;r.priority=3;RotSubmit(std::move(r));}

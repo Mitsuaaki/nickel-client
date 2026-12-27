@@ -9,7 +9,7 @@
 // - Settle (empty stack): drop requests of disabled modules, pick the visible request (mode != 3) with the
 // highest priority (tie: lowest id); the others lose their callback; apply it; fire the callback once
 // within 0.01 deg.
-// - Apply: relative -> target = current + target; yaw delta fmodf(target - current, 360), pitch delta
+// - Apply: relative -> target = current + target; yaw delta target - current by the short way (within 180), pitch delta
 // target - current; factor 1 - exp(-smoothing*dt) when smoothing > 0; deltas clamped to the max step;
 // mode < 2 turns through the game (RVA 0x6da57d0); modes 1 and 2 write rotation + head; mode 2 is
 // remembered for the camera.
@@ -62,17 +62,17 @@ inline RotRequest* RotBest(RotManager& m,uintptr_t actor,bool silent){RotRequest
   if(!best||best->priority<r.priority||(best->priority==r.priority&&r.module<best->module))best=&r;}return best;}
 // Target reached.
 inline bool RotReached(RotManager& m,const RotRequest& r,uintptr_t actor,float tolerance){if(!m.selValid||m.selId!=r.module||r.fresh)return false;float p{},y{};if(!RotRead(actor,&p,&y))return false;
- return std::fabs(fmodf(r.yaw-y,360.f))<=tolerance&&std::fabs(r.pitch-p)<=tolerance;}
+ return std::fabs(remainderf(r.yaw-y,360.f))<=tolerance&&std::fabs(r.pitch-p)<=tolerance;}
 inline float RotClampPitch(float v){return v>90.f?90.f:(v<-90.f?-90.f:v);}
 // Apply a request.
 inline void RotApply(RotManager& m,RotRequest& r,uintptr_t actor){Context c{};Client(&c);RotOnce(1,"Rotations: first request applied");
  if(r.fresh||!r.hasOut){float cp{},cy{};if(!RotRead(actor,&cp,&cy))return;
   if(r.relative){r.yaw=fmodf(r.yaw+cy,360.f);r.pitch=RotClampPitch(r.pitch+cp);r.relative=false;}
-  float dy=fmodf(r.yaw-cy,360.f),dp=r.pitch-cp,factor=1.f;
+  float dy=remainderf(r.yaw-cy,360.f),dp=r.pitch-cp,factor=1.f;
   if(r.speed>0.f){float step=m.dt;if(r.tag==1){uint64_t mc{},timer{};float tps=20.f;if(Read(c.client+F_CLIENT(0x1d0),&mc)&&mc&&Read(mc+F_MINECRAFT(0xe8),&timer)&&timer)Read(timer,&tps);step=tps<=0.f?0.05f:1.f/tps;}
    factor=1.f-expf(-(step<0?0:step)*r.speed);factor=factor<0?0:(factor>1?1:factor);}
   dy*=factor;dp*=factor;if(r.hasMax){const float s=r.maxStep;dy=dy>s?s:(dy<-s?-s:dy);dp=dp>s?s:(dp<-s?-s:dp);}
-  const float yaw=fmodf(dy+cy,360.f),pitch=RotClampPitch(dp+cp);
+  const float yaw=remainderf(dy+cy,360.f),pitch=RotClampPitch(dp+cp);
   if(r.mode<2){float turn[2]={-dp,dy};reinterpret_cast<void(*)(uintptr_t,float*)>(c.base+Rva(0x6da57d0))(actor,turn);}   // game turn function
   r.out[0]=pitch;r.out[1]=r.hasHead?r.head:yaw;r.out[2]=yaw;r.hasOut=true;r.fresh=false;}
  bool keep=false;
