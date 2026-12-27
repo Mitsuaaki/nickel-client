@@ -1278,7 +1278,7 @@ void DrawHud(ImTextureID logo){
  auto* users=options.users;
  static Module* oreMap=ModuleById("seed_ore_esp");
  UpdateHudShown();ImDrawList* const worldList=ImGui::GetBackgroundDrawList();
- auto& io=ImGui::GetIO();ImDrawList* d=HudList();float stack=10;std::vector<std::string> drawn;ScriptsFrame(drawn);DrawCrosshair();lyricsLog=WriteLog;DrawSubtitles(drawn);
+ auto& io=ImGui::GetIO();ImDrawList* d=HudList();float stack=10;std::vector<std::string> drawn;
  // Motion Blur pixel shader: reprojection between adjacent camera frames.
  // The hand/body exclusion mask is not implemented.
  bool motionCameraWanted=false;
@@ -1294,6 +1294,8 @@ void DrawHud(ImTextureID logo){
    }else previousValid=false;
   }else previousValid=false;
  }
+ // After Motion Blur, which covers what is already in the list with the blurred picture.
+ ScriptsFrame(drawn);DrawCrosshair();lyricsLog=WriteLog;DrawSubtitles(drawn);
  // Editor veil: 0.2 s fade to #0c0913 at 45/255.
  static float hudFade=0;hudFade=std::clamp(hudFade+(hudEditing?1.f:-1.f)*io.DeltaTime/.2f,0.f,1.f);const float es=std::min(io.DisplaySize.x/1280.f,io.DisplaySize.y/720.f);
  if(hudFade>0)d->AddRectFilled(ImVec2(0,0),io.DisplaySize,Rgba(12,9,19,45.f/255.f*hudFade));
