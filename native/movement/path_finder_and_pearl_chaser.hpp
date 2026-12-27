@@ -1616,24 +1616,30 @@ inline bool AutoBlockUsable(uint64_t block);   // game_auto_block.hpp: blocks th
 // Auto Eat (module): when hunger or health is at its threshold or below, selects food in the hotbar and holds the use
 // button, as the player would, until the meal is over (hunger went up, or 1900 ms), then returns to the slot held before.
 // The server ends a meal by its own clock, 1600 ms after its start: hunger that goes up sooner (Fast Eat) is only what the
-// game expects, and leaving the food then would cancel the meal. 150 ms more cover an uneven connection.
+// game expects, and leaving the food then would cancel the meal. 150 ms more cover an uneven connection. The button is
+// released at that moment: held on, it would start another meal, and the server's clock with it.
 // It waits until the player has not pressed a mouse button for 600 ms (fighting, mining, using
 // an item), while an interface is open and while the crosshair is on a chest, a door or another block that a right click
 // uses, and stops if the player picks another slot. Low health eats golden apples
 // first (then waits 4 s for their regeneration instead of eating the next one), other food only below full hunger.
 struct AutoEatShared{std::mutex guard;bool enabled=false,onHunger=true,onHealth=false;float hunger=14,health=10;
- bool eating=false,golden=false;int32_t back=-1,slot=-1;int64_t start=0,fed=0,rest=0,busy=0;float before=0;};
+ bool eating=false,golden=false;int32_t back=-1,slot=-1,left=-1;int64_t start=0,fed=0,rest=0,busy=0;float before=0;};
 inline AutoEatShared& AutoEat(){static auto* s=new AutoEatShared;return *s;}
 inline bool AutoEatGolden(uint64_t stack){std::string n;if(!ActionName(stack,&n))return false;if(n.compare(0,10,"minecraft:")==0)n.erase(0,10);return n=="golden_apple"||n=="enchanted_golden_apple";}
 // Hotbar slot of the meal: a golden apple when golden, else ordinary food (PfEdible); -1 when there is none.
 inline int AutoEatSlot(const Context& c,bool golden){const uint64_t box=ActionContainer(c.actor);const int size=std::min(ActionSize(c,box),9);
  for(int i=0;i<size;++i){const uint64_t stack=ActionStackAt(c,box,i);if(stack&&(golden?AutoEatGolden(stack):PfEdible(c,stack)))return i;}return -1;}
+// Ticks left of the item in use, as the game counts them; -1 while nothing is used.
+inline int32_t ItemUseLeft(const Context& c){uintptr_t use{};uint64_t stack{},item{};int32_t left{};
+ return Element(c.registry,c.entity,"ItemInUseComponent",0x10,&use)&&Read(use,&stack)&&stack&&Read(stack,&item)&&item&&Read(use+8,&left)?left:-1;}
+inline bool FastEatOn(){auto& p=Players();std::lock_guard<std::mutex> lock(p.guard);return p.fastEat;}
 inline void AutoEatWork(){auto& s=AutoEat();std::lock_guard<std::mutex> lock(s.guard);Context c{};const bool local=Local(&c);
  auto stop=[&](bool restore){if(!s.eating)return;overlay::ClearButton(1);if(restore&&local)if(int32_t* sel=ActionSelected(c.actor))*sel=s.back;s.eating=false;s.rest=ActionNs();};
  if(!s.enabled||!local||menuPause||!CombatNoInterface()){stop(true);return;}
  int32_t* sel=ActionSelected(c.actor);float hunger=20,health=20,top=0;const bool hungerKnown=Attribute(c.registry,c.entity,V70(1,2),&hunger,&top),healthKnown=PlayerHealth(c,&health);
  if(!sel||!hungerKnown){stop(true);return;}
  if(s.eating){if(*sel!=s.slot){stop(false);return;}   // the player picked another slot: it stays theirs
+  const int32_t left=ItemUseLeft(c);if(FastEatOn()&&s.left>=0&&(left<0||left>s.left))overlay::ClearButton(1);s.left=left;
   if(hunger<=s.before)s.fed=0;else if(!s.fed)s.fed=ActionNs();
   if((s.fed&&ActionMs(s.fed)>150.0&&ActionMs(s.start)>1650.0)||ActionMs(s.start)>1900.0){stop(true);return;}
   return;}
@@ -1645,7 +1651,7 @@ inline void AutoEatWork(){auto& s=AutoEat();std::lock_guard<std::mutex> lock(s.g
  {uint64_t hit{};int32_t kind=-1,pos[3]{};const uint64_t region=ActorRegion(c);
   if(region&&CrosshairHit(c,&hit,&kind)&&kind==0&&Read(hit+0x20,&pos[0])&&Read(hit+0x24,&pos[1])&&Read(hit+0x28,&pos[2])&&AutoBlockUsable(RegionBlock(c,region,pos)))return;}
  // one press held for the whole meal (stop() releases it): a press per frame would count as that many clicks
- s.back=*sel;s.slot=slot;*sel=slot;s.before=hunger;s.start=ActionNs();s.fed=0;s.eating=true;overlay::ForceButton(1,true,1900000000);}
+ s.back=*sel;s.slot=slot;*sel=slot;s.before=hunger;s.start=ActionNs();s.fed=0;s.left=-1;s.eating=true;overlay::ForceButton(1,true,1900000000);}
 // A fault (world change) stops Auto Eat for this world instead of the game; /EHa unwinds the lock_guard.
 inline void AutoEatTick(){static volatile long stopped_=0;if(!game::FeatureStopped(&stopped_))__try{AutoEatWork();}__except(game::FeatureFault("AutoEat",&stopped_,GetExceptionInformation())){game::FeatureFlush();}}
 inline void PfStartProcess(PfController& k,const PfSelf& s,int proc){PfReset(k,&s);k.proc=proc;(void)s;}
