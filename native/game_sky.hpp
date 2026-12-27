@@ -20,6 +20,9 @@ struct SkyState{SRWLOCK lock=SRWLOCK_INIT;SkyConfig config;float saved[16]{};int
 inline SkyState& Sky(){static SkyState* s=new SkyState;return *s;}
 inline int64_t SkyNow(){LARGE_INTEGER f{},c{};QueryPerformanceFrequency(&f);QueryPerformanceCounter(&c);return (int64_t)((double)c.QuadPart*1e9/(double)f.QuadPart);}
 inline bool SkyOverworld(){int dimension=-1;return ReadDimension(&dimension)&&dimension==0;}
+// Frames the game gets to read the sky material again with fancy skies forced. After that the vanilla sky comes back: the
+// material was already loaded when Nickel was injected, and only a new start of the game reads it again.
+inline constexpr int skyWait=300;
 struct SkyEvent{uint64_t* desc;int index;int extra;bool cancel;};
 
 inline void SkyInsertWork(SkyEvent& ev){
@@ -33,7 +36,7 @@ inline void SkyInsertWork(SkyEvent& ev){
    memcpy(m,o,64);return;}
   InterlockedExchange(&Materials().overridePack,c.overridePack?1:0);s.active=false;const int state=(int)Materials().skyState;
   if(state==0||(state==2&&!c.overridePack)||(state==3&&c.overridePack)){const int loads=(int)Materials().skyLoads;
-   if(s.waiting&&s.loadsSeen==loads){const int before=s.frames;if(before!=0x550){s.frames=before+1;if(before>0x3b&&before+1!=0x550){s.active=true;ev.cancel=true;}}}
+   if(s.waiting&&s.loadsSeen==loads){const int before=s.frames;if(before!=skyWait){s.frames=before+1;if(before>0x3b&&before+1!=skyWait){s.active=true;ev.cancel=true;}}}
    else{s.waiting=true;s.loadsSeen=loads;s.frames=1;}return;}
   s.waiting=false;if(state!=1&&state!=2)return;s.active=true;
   Context context{};if(!Client(&context))return;const uint64_t get=Virtual0(context,context.client,VT_CLIENT(0x5c8));uint64_t holder{},fog{};if(!get||!CallGetter(get,context.client,&holder)||!holder||!Read(holder+F_LEVELRENDERER(0x480),&fog)||!fog)return;
@@ -58,11 +61,12 @@ inline void SkyInsertDetour(void* builder,uint64_t* desc){
  for(int i=1;i<=extra;++i){AcquireSRWLockExclusive(&s.lock);SkyEvent more{desc,i,0,false};SkyInsertGuarded(more);ReleaseSRWLockExclusive(&s.lock);if(more.cancel)continue;uint64_t again[2]={desc[0],desc[1]};skyInsertOriginal(builder,again);}}
 using FancySkiesFunction=bool(*)(void*);inline FancySkiesFunction fancySkiesOriginal=nullptr;
 inline bool FancySkiesDetour(void* self){bool result=fancySkiesOriginal(self);auto& s=Sky();if(!s.config.enabled||s.fault)return result;
- const int state=(int)Materials().skyState;if(state==3&&!s.config.overridePack)return result;if(state==4)return result;if(!(s.waiting&&s.frames==0x550))result=true;return result;}
+ const int state=(int)Materials().skyState;if(state==3&&!s.config.overridePack)return result;if(state==4)return result;if(!(s.waiting&&s.frames==skyWait))result=true;return result;}
 inline void SkyFogWork(void* object){auto& s=Sky();if(!s.config.enabled)return;const uint64_t fog=(uint64_t)object;
  const bool off=!(s.active&&SkyOverworld());if(*(const uint8_t*)(fog+F_LEVELRENDERERPLAYER(0x968))||*(const uint8_t*)(fog+F_LEVELRENDERERPLAYER(0x96b))||*(const uint8_t*)(fog+F_LEVELRENDERERPLAYER(0x96a))||off)return;
  const int mode=s.config.mode<0||s.config.mode>4?0:s.config.mode;memcpy((void*)(fog+F_LEVELRENDERERPLAYER(0x424)),skyModes[mode].color,16);}
 inline void SkyFogListener(void* fog){__try{SkyFogWork(fog);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Sky().fault,1);}}
+inline bool SkyUnavailable(){auto& s=Sky();return s.config.enabled&&s.waiting&&s.frames==skyWait;}
 inline void ConfigureSky(const SkyConfig& c){auto& s=Sky();AcquireSRWLockExclusive(&s.lock);s.config=c;if(!c.enabled)s.active=false;ReleaseSRWLockExclusive(&s.lock);InterlockedExchange(&Materials().overridePack,c.overridePack?1:0);}
 inline int InstallSkyHooks(void(*log)(const char*)){
  static int status=0;if(status)return status;status=-1;Sky().log=log;

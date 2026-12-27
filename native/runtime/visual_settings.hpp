@@ -386,7 +386,7 @@ static void SyncXray() {
     } // reload goes through the screen hook (game thread)
 }
 
-static void SyncCustomSky() {
+static void SyncCustomSky(const FrameOptions& frame) {
     // ---- Custom Sky (native/game_sky.hpp): hooks installed on first activation; the Sky material is patched at injection.
     {
         static Module* sky = ModuleById("custom_sky");
@@ -410,6 +410,15 @@ static void SyncCustomSky() {
         if (c.enabled || configured) {
             configured = true;
             game::ConfigureSky(c);
+        }
+        static bool told = false;
+        if (!c.enabled) {
+            told = false;
+        } else if (!told && game::SkyUnavailable()) {
+            told = true;
+            frame.ui.Notify("Custom Sky",
+                            "The game had already loaded its sky. Restart Minecraft and load Nickel before joining a "
+                            "world.");
         }
     }
 }
@@ -499,7 +508,7 @@ static void SyncVisualSettings(const FrameOptions& frame) {
         SyncFreeLook();
         SyncHighlights();
         SyncXray();
-        SyncCustomSky();
+        SyncCustomSky(frame);
         static int tagState = -1;
         const int wanted = ownTag && ownTag->enabled ? 1 : 0;
         if (wanted != tagState && (wanted || tagState == 1)) {

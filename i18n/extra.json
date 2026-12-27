@@ -1182,7 +1182,8 @@
   "Refused update host {0}.": "Serveur de mise à jour refusé : {0}.",
   "Too many redirects.": "Trop de redirections.",
   "The downloaded file does not match the signed release. Nothing was installed.": "Le fichier téléchargé ne correspond pas à la version signée. Rien n'a été installé.",
-  "The update failed and the previous launcher could not be put back; rename Nickel.exe.old to Nickel.exe.": "La mise à jour a échoué et l'ancien lanceur n'a pas pu être remis ; renomme Nickel.exe.old en Nickel.exe."
+  "The update failed and the previous launcher could not be put back; rename Nickel.exe.old to Nickel.exe.": "La mise à jour a échoué et l'ancien lanceur n'a pas pu être remis ; renomme Nickel.exe.old en Nickel.exe.",
+  "The game had already loaded its sky. Restart Minecraft and load Nickel before joining a world.": "Le jeu avait déjà chargé son ciel. Redémarre Minecraft et charge Nickel avant de rejoindre un monde."
  },
  "zh": {
   "theme": "主题",
