@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "lang.hpp"
 
@@ -50,6 +51,23 @@ int main() {
     // brackets around Arabic are mirrored so they still open and close the same words
     const std::string bracket = Utf8({'(', 0x0628, 0x0639, ')'});
     Check(lang::Visual(bracket.c_str()) == Utf8({'(', 0x0639, 0x0628, ')'}), "brackets are mirrored");
+
+    // where a line may end: spaces, and between Chinese or Japanese characters (menu help was cut after one line)
+    const auto pieces = [](const std::string& text) {
+        std::vector<std::string> out;
+        for (size_t at = 0; at < text.size();) {
+            const size_t end = lang::PieceEnd(text, at);
+            out.push_back(text.substr(at, end - at));
+            at = end < text.size() && (text[end] == ' ' || text[end] == '\n') ? end + 1 : end;
+        }
+        return out;
+    };
+    Check(pieces("Hold the key, then click.") == std::vector<std::string>{"Hold", "the", "key,", "then", "click."}, "Latin text only breaks at spaces");
+    Check(pieces(Utf8({0x0417, 0x0430, ' ', 0x00E9, 0x0142})).size() == 2, "Cyrillic and accented letters stay together");
+    Check(pieces(Utf8({0x6309, 0x4F4F, 0x3002, 0x952E})) == std::vector<std::string>{Utf8({0x6309}), Utf8({0x4F4F, 0x3002}), Utf8({0x952E})}, "Chinese breaks between characters, never before a full stop");
+    Check(pieces(Utf8({0x300C, 0x6309, 0x300D, 'H', 'o', 'l', 'd', 0x6A21})) == std::vector<std::string>{Utf8({0x300C, 0x6309, 0x300D}), "Hold", Utf8({0x6A21})}, "brackets hold their word and a Latin word stays whole");
+    Check(pieces(Utf8({0x30AD, 0x30FC, 0x3063})).size() == 1, "a long vowel mark and a small kana never start a line");
+    Check(lang::PieceEnd("\xE6\x8C", 0) == 2, "a text cut inside a character ends there");
 
     lang::S().current = 0;
     std::printf("%s\n", failed ? "lang checks FAILED" : "lang checks passed");

@@ -54,6 +54,19 @@ inline void Encode(const std::vector<char32_t>& in,std::string& out){out.clear()
 inline bool Arabic(char32_t c){return (c>=0x590&&c<=0x8FF)||(c>=0xFB1D&&c<=0xFDFF)||(c>=0xFE70&&c<=0xFEFF);}
 inline bool Strong(char32_t c){return (c>='0'&&c<='9')||(c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>=0xC0&&c<0x590);}
 
+// Chinese and Japanese put no space between words: a line may also end between two characters when one of them is wide.
+inline bool Wide(char32_t c){return (c>=0x2E80&&c<=0x9FFF)||(c>=0xF900&&c<=0xFAFF)||(c>=0xFF00&&c<=0xFFEF);}
+inline bool Among(char32_t c,const char32_t* set){for(;*set;++set)if(*set==c)return true;return false;}
+// Never first on a line: closing punctuation, small kana, the long vowel mark. Never last: opening brackets.
+inline bool Closing(char32_t c){return Among(c,U"!),.:;?]}\u2026\u201D\u3001\u3002\u3005\u3009\u300B\u300D\u300F\u3011\u3015\u3041\u3043\u3045\u3047\u3049\u3063\u3083\u3085\u3087\u30A1\u30A3\u30A5\u30A7\u30A9\u30C3\u30E3\u30E5\u30E7\u30FB\u30FC\uFF01\uFF09\uFF0C\uFF0E\uFF1A\uFF1B\uFF1F\uFF3D\uFF5D");}
+inline bool Opening(char32_t c){return Among(c,U"([{\u201C\u3008\u300A\u300C\u300E\u3010\u3014\uFF08\uFF3B\uFF5B");}
+// End of the piece of `text` that starts at `at` and stays on one line: up to the next space, line break or such a place.
+inline size_t PieceEnd(std::string_view text,size_t at){char32_t before=0;while(at<text.size()&&text[at]!=' '&&text[at]!='\n'){const unsigned char c=(unsigned char)text[at];
+  size_t length=c>=0xF0?4:c>=0xE0?3:c>=0xC0?2:1;if(length>text.size()-at)length=text.size()-at;char32_t cp=length==1?c:c&(0x7F>>length);
+  for(size_t k=1;k<length;++k)cp=(cp<<6)|((unsigned char)text[at+k]&63);
+  if(before&&(Wide(before)||Wide(cp))&&!Closing(cp)&&!Opening(before))return at;
+  before=cp;at+=length;}return at;}
+
 // Drawing order of one line that contains Arabic: the whole line reversed, then each run of Latin letters and
 // digits (with the spaces and punctuation between them) put back in its own order; brackets are mirrored.
 inline const char* Visual(const char* text){if(!text)return text;bool high=false;for(const char* p=text;*p;++p)if((unsigned char)*p>=0xD6){high=true;break;}if(!high)return text;

@@ -1051,7 +1051,7 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
     if(!entries.empty()&&!((items||blocks)&&!fixed))cy+=28;
     static std::map<std::string,std::string> typed;auto& buffer=typed[m.id+"/"+setting.id];char raw[65]{};strncpy_s(raw,buffer.c_str(),_TRUNCATE);ImGui::SetCursorScreenPos(R(25,cy));ImGui::SetNextItemWidth(248*s);
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding,0);ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,ImVec2(10*s,7*s));ImGui::PushStyleColor(ImGuiCol_FrameBg,ImVec4(.1f,.1f,.125f,.92f));
-    const bool enter=ImGui::InputTextWithHint("##add",fixed?(m.id=="no_particle"?"Add a particle...":"Add an option..."):items?"Add an item...":blocks?"Add a block...":"Add an entry...",raw,sizeof(raw),ImGuiInputTextFlags_EnterReturnsTrue);buffer=raw;ImGui::PopStyleColor();ImGui::PopStyleVar(2);cy+=34;std::string add;
+    const bool enter=ImGui::InputTextWithHint("##add",lang::Visual(lang::Tr(fixed?(m.id=="no_particle"?"Add a particle...":"Add an option..."):items?"Add an item...":blocks?"Add a block...":"Add an entry...")),raw,sizeof(raw),ImGuiInputTextFlags_EnterReturnsTrue);buffer=raw;ImGui::PopStyleColor();ImGui::PopStyleVar(2);cy+=34;std::string add;
     if(!buffer.empty()){
      if(items||blocks){static const std::vector<std::string> particleNames(particleOptions,particleOptions+15);const auto& names=fixed?(setting.options.empty()?particleNames:setting.options):RegistryNames(blocks);
       if(names.empty()){Label(d,regular,13*s,R(31,cy+5),"Load a world to select",Rgba(120,120,132,opacity));cy+=26;}
@@ -2674,7 +2674,7 @@ bool UiButton(ImDrawList* d,const std::string& id,const char* label,ImVec2 lo,fl
 bool UiInput(const char* id,const char* hint,char* buffer,size_t size,ImVec2 at,float width,float height,float padLeft,float s,float a){
  const float U=242.f/210.f;ImGui::SetCursorScreenPos(at);ImGui::SetNextItemWidth(width*s);ImGui::PushStyleVar(ImGuiStyleVar_Alpha,a);ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding,0);ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,ImVec2(padLeft*s,std::max(0.f,(height*s-ImGui::GetFontSize())/2)));
  ImGui::PushStyleColor(ImGuiCol_FrameBg,ImVec4(.1f,.1f,.125f,.96f));ImGui::PushStyleColor(ImGuiCol_FrameBgHovered,ImVec4(.12f,.12f,.15f,.96f));ImGui::PushStyleColor(ImGuiCol_FrameBgActive,ImVec4(.12f,.12f,.15f,.96f));
- const bool entered=ImGui::InputTextWithHint(id,hint,buffer,size,ImGuiInputTextFlags_EnterReturnsTrue);ImGui::PopStyleColor(3);ImGui::PopStyleVar(3);return entered;}
+ const bool entered=ImGui::InputTextWithHint(id,lang::Visual(lang::Tr(hint)),buffer,size,ImGuiInputTextFlags_EnterReturnsTrue);ImGui::PopStyleColor(3);ImGui::PopStyleVar(3);return entered;}
 std::string CleanConfigName(std::string wanted){wanted.erase(std::remove_if(wanted.begin(),wanted.end(),[](unsigned char ch){return ch<32||strchr("\\/:*?\"<>|=[]",ch);}),wanted.end());while(!wanted.empty()&&wanted.back()==' ')wanted.pop_back();while(!wanted.empty()&&wanted.front()==' ')wanted.erase(wanted.begin());return wanted;}
 void DrawConfigs(ImVec2 origin,float s,float opacity){
  const float U=242.f/210.f,left=257,right=menuW-22,top=72;auto& io=ImGui::GetIO();auto* d=ImGui::GetWindowDrawList();auto P=[&](float x,float y){return ImVec2(origin.x+x*s,origin.y+y*s);};
@@ -2905,7 +2905,7 @@ const bool waiting=listening==-100-i;const char* value=waiting?"Press a key...":
  {const float a=row("profile-add","Add profile","Name a profile, then pick its items."),right=areaW-12*U;
   ImGui::SetCursorScreenPos(at(right-56*U-6*U-168*U,12*U));ImGui::SetNextItemWidth(168*U*s);
   ImGui::PushStyleVar(ImGuiStyleVar_Alpha,a);ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding,0);ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,ImVec2(9*U*s,std::max(0.f,(28*U*s-ImGui::GetFontSize())/2)));ImGui::PushStyleColor(ImGuiCol_FrameBg,ImVec4(.1f,.1f,.125f,.96f));ImGui::PushStyleColor(ImGuiCol_FrameBgHovered,ImVec4(.12f,.12f,.15f,.96f));ImGui::PushStyleColor(ImGuiCol_FrameBgActive,ImVec4(.12f,.12f,.15f,.96f));
-  const bool entered=ImGui::InputTextWithHint("##profile-input","Profile name",profileInput,sizeof(profileInput),ImGuiInputTextFlags_EnterReturnsTrue);ImGui::PopStyleColor(3);ImGui::PopStyleVar(3);
+  const bool entered=ImGui::InputTextWithHint("##profile-input",lang::Visual(lang::Tr("Profile name")),profileInput,sizeof(profileInput),ImGuiInputTextFlags_EnterReturnsTrue);ImGui::PopStyleColor(3);ImGui::PopStyleVar(3);
   std::string wanted=profileInput;while(!wanted.empty()&&wanted.back()==' ')wanted.pop_back();while(!wanted.empty()&&wanted.front()==' ')wanted.erase(wanted.begin());wanted.erase(std::remove(wanted.begin(),wanted.end(),'|'),wanted.end());
   if((button("profile-add","Add",right,56*U,0,!wanted.empty(),a)||entered)&&!wanted.empty()){itemProfiles.push_back({wanted,false});profileInput[0]=0;SaveMenuProfiles();}}
  for(int i=0;i<(int)itemProfiles.size();++i){auto& profile=itemProfiles[i];

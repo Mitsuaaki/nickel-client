@@ -367,13 +367,11 @@ std::vector<std::string> WrapText(ImFont* font, float size, const std::string& s
     std::vector<std::string> lines;
     std::string line;
     size_t at = 0;
+    bool spaced = false; // a space stood before this piece (none between two Chinese or Japanese characters)
     while (at < text.size()) {
-        size_t end = text.find_first_of(" \n", at);
-        if (end == std::string::npos) {
-            end = text.size();
-        }
+        const size_t end = lang::PieceEnd(text, at);
         const std::string word = text.substr(at, end - at);
-        const std::string candidate = line.empty() ? word : line + " " + word;
+        const std::string candidate = line.empty() ? word : line + (spaced ? " " : "") + word;
         if (!line.empty() && TextWidth(font, size, candidate.c_str()) > width) {
             lines.push_back(line);
             line = word;
@@ -390,7 +388,8 @@ std::vector<std::string> WrapText(ImFont* font, float size, const std::string& s
                 break;
             }
         }
-        at = end + 1;
+        spaced = end < text.size() && (text[end] == ' ' || text[end] == '\n');
+        at = spaced ? end + 1 : end;
     }
     if ((int)lines.size() < maxLines && !line.empty()) {
         lines.push_back(line);
