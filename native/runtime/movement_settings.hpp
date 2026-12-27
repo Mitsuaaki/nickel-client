@@ -388,6 +388,10 @@ static void SyncVehicleMovement(const FrameOptions& frame) {
         }
         if (ModuleEnabled(ef) && game::InstallScreenHook(WriteLog) == 1) {
             game::combatScreen = CombatScreens;
+            game::screenUtility = game::ActionGameUpdate; // Firework: runs the rocket sequence
+            game::actionReceive = game::ActionReceive;
+            game::inventoryScreen = game::InventoryFrame; // From Inventory: runs the queued move
+            game::inventoryReceive = game::InventoryReceive;
         }
         if (ModuleEnabled(ef) && game::InstallEvents(WriteLog) == 1 && game::InstallReceiveHooks(WriteLog) == 1) {
             game::receiveUtility = game::UtilityReceive;
@@ -505,7 +509,10 @@ static void SyncNavigation(HookRequests& hooks) {
                 game::sprintPathFinder = game::PfSprint;
                 game::sprintUtility = game::JumpInput;
             }
-            game::InstallScreenHook(WriteLog);
+            if (game::InstallScreenHook(WriteLog) == 1) {
+                game::inventoryScreen = game::InventoryFrame; // .build takes blocks from the inventory
+                game::inventoryReceive = game::InventoryReceive;
+            }
             game::InstallWorldHook(WriteLog);
         } else if (was) {
             was = false;

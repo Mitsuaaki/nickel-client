@@ -154,7 +154,10 @@ inline void MoveCElytraFirework(const Context& c,float horizontal){auto& m=MoveC
  if((double)(ActionNs()-m.lastRocket.load())/1000000.0<=(double)m.fireworkDelay.load())return;
  // [a rocket still attached to the player is not detected here, see the integration notes]
  if(m.sequenceBusy)return;
- if(!ActionHasItem(c,c.actor,"firework_rocket")){m.inventoryRequest=m.fromInventory.load();return;}
+ if(!ActionHasItem(c,c.actor,"firework_rocket")){
+  bool stored=false;   // asked only when there is a rocket to move: without one the inventory would be opened again and again
+  if(m.fromInventory){const uint64_t box=ActionContainer(c.actor);for(int i=9,n=ActionSize(c,box);i<n&&!stored;++i)stored=ActionNameIs(ActionStackAt(c,box,i),"firework_rocket");}
+  m.inventoryRequest=stored;return;}
  ActionSequence q;q.module=kElytraAction;q.silent=m.silent?1:0;
  q.conditions.push_back([](uintptr_t,int64_t start){const double e=ActionMs(start);return e<500.0||e==500.0;});
  q.steps.push_back(StepFindName("firework_rocket"));
