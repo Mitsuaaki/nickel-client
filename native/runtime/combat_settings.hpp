@@ -38,22 +38,28 @@ static void SyncAutoClicker(const FrameOptions& frame, HookRequests& hooks) {
                 game::AutoClickerReset(s);
             }
         }
-        if (on) {
-            static double nextProfiles = 0;
-            if (frame.time >= nextProfiles) {
-                nextProfiles = frame.time + 1;
-                std::vector<std::string> weapons;
-                for (auto& prof : itemProfiles) {
-                    if (prof.weapon) {
-                        for (auto& it : prof.items) {
-                            weapons.push_back(it);
-                        }
+        // Weapons of the item profiles, for the Weapons Only option of every module. A profile without items stands
+        // for the items whose identifier contains its name.
+        static double nextProfiles = 0;
+        if (frame.time >= nextProfiles) {
+            nextProfiles = frame.time + 1;
+            std::vector<std::string> weapons, names;
+            for (auto& prof : itemProfiles) {
+                if (prof.weapon) {
+                    if (prof.items.empty()) {
+                        names.push_back(game::BareItemName(prof.name));
+                    }
+                    for (auto& it : prof.items) {
+                        weapons.push_back(it);
                     }
                 }
-                auto& cs = game::Combat();
-                std::lock_guard<std::mutex> lock(cs.guard);
-                cs.weaponItems = std::move(weapons);
             }
+            auto& cs = game::Combat();
+            std::lock_guard<std::mutex> lock(cs.guard);
+            cs.weaponItems = std::move(weapons);
+            cs.weaponNames = std::move(names);
+        }
+        if (on) {
             if (game::InstallScreenHook(WriteLog) == 1) {
                 game::combatScreen = CombatScreens;
                 hooks.wantRotations = true;

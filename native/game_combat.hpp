@@ -110,12 +110,14 @@ inline void PacketAttackSword(const Context& c,uintptr_t target){const int32_t* 
 inline bool HitSelectCancel(uintptr_t local,uintptr_t target);   // below
 
 // ---- weapon check (Weapons Only)
-struct CombatShared{std::mutex guard;std::vector<std::string> weaponItems;std::string screen;};
+struct CombatShared{std::mutex guard;std::vector<std::string> weaponItems,weaponNames;std::string screen;};   // item profiles marked Weapon: their items, or the name of those without items
 inline CombatShared& Combat(){static auto* s=new CombatShared;return *s;}
 inline std::string BareItemName(std::string n){const size_t at=n.find(':');if(at!=std::string::npos)n=n.substr(at+1);for(auto& ch:n)ch=(char)tolower((unsigned char)ch);return n;}
 inline bool IsWeapon(const Context& c){std::string name;if(!ActionName(ActionHeld(c,c.actor),&name))return false;name=BareItemName(name);
  auto ends=[&](const char* s){const size_t n=strlen(s);return name.size()>=n&&name.compare(name.size()-n,n,s)==0;};if(ends("_sword")||ends("_axe"))return true;
- auto& s=Combat();std::lock_guard<std::mutex> lock(s.guard);for(auto& w:s.weaponItems)if(BareItemName(w)==name)return true;return false;}
+ auto& s=Combat();std::lock_guard<std::mutex> lock(s.guard);for(auto& w:s.weaponItems)if(BareItemName(w)==name)return true;
+ for(auto& w:s.weaponNames)if(!w.empty()&&name.find(w)!=std::string::npos)return true;
+ return false;}
 
 // ---- Auto Clicker (ScreenViewRenderEvent, priority 2)
 inline bool(*volatile critClick)(uintptr_t local,uintptr_t target)=nullptr;
