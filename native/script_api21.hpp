@@ -31,7 +31,10 @@ bool ScriptRotOptions(lua_State* L,int idx,game::RotRequest& r){if(!lua_istable(
  lua_rawgetfield(L,idx,"priority");if(lua_isstring(L,-1)){std::string v=lua_tostring(L,-1);std::transform(v.begin(),v.end(),v.begin(),[](unsigned char c){return (char)std::tolower(c);});
   if(v=="ambient")r.priority=0;else if(v=="aim")r.priority=1;else if(v=="combat")r.priority=2;else if(v=="action")r.priority=3;else if(v=="view")r.priority=4;else{lua_pop(L,1);luaL_error(L,"unknown value \"%s\"",v.c_str());}}lua_pop(L,1);
  lua_rawgetfield(L,idx,"smooth");if(lua_isnumber(L,-1))r.speed=(float)lua_tonumber(L,-1);lua_pop(L,1);return true;}
-bool scriptWantsRotations=false;
+bool scriptWantsRotations=false,scriptWantsActions=false;
+// mod:useItem requests. ScriptsTickWork submits them: a handler holds scriptGuard, and the action queue sends packets
+// (which ask for scriptGuard) while it holds its own lock.
+struct ScriptUse{game::ActionSequence sequence;uint64_t level;};std::mutex scriptUseGuard;std::vector<ScriptUse> scriptUses;
 void ScriptSubmitRotation(const ScriptModule& m,float yaw,float pitch,lua_State* L,int optionsIdx){game::RotRequest r;r.module=scriptRotId(m);r.yaw=yaw;r.pitch=std::clamp(pitch,-90.f,90.f);r.mode=2;r.priority=1;
  ScriptRotOptions(L,optionsIdx,r);const int index=m.index;r.predicate=[index](uintptr_t){return index>=0&&Host().At(index).enabled;};game::Rotations().enabled[r.module]=true;scriptWantsRotations=true;game::RotSubmit(std::move(r));}
 int ModRotate21(lua_State* L){Script* s=ScriptOf(L);if(s->loading)luaL_error(L,"modules can rotate once the script has loaded");ScriptModule& m=ModuleOf(L,1);ScriptSubmitRotation(m,(float)luaL_checknumber(L,2),(float)luaL_checknumber(L,3),L,4);return 0;}
@@ -79,7 +82,8 @@ int ModUseItem21(lua_State* L){Script* s=ScriptOf(L);if(s->loading)luaL_error(L,
  q.steps.push_back(game::StepUse());if(slot>0){if(rs>0)q.steps.push_back(game::StepWait(rs));q.steps.push_back(game::StepSwitchBack());}
  Script* owner=s;q.done=[owner,doneRef,disable,index](int result){std::lock_guard<std::recursive_mutex> lock(scriptGuard);if(disable&&index>=0)SetModuleEnabled(Host(),index,false);
   if(doneRef){bool alive=false;for(auto& sp:scripts)if(sp.get()==owner&&owner->state==1&&owner->L)alive=true;if(alive){lua_State* Ls=owner->L;lua_getref(Ls,doneRef);lua_pushboolean(Ls,result==0);ScriptCall(*owner,Ls,1,0);lua_unref(Ls,doneRef);}}};
- game::ActionSubmit(std::move(q));return 0;}
+ scriptWantsActions=true;game::Context here{};uint64_t level{};if(!game::Local(&here)||!game::Read(here.actor+F_ACTOR(0x200),&level)){q.done(1);return 0;}
+ std::lock_guard<std::mutex> lock(scriptUseGuard);scriptUses.push_back({std::move(q),level});return 0;}
 int PlayerUseItemOn(lua_State* L){game::Context c{};if(!game::Local(&c))return 0;float v[3];if(!ReadVector(L,1,v))luaL_error(L,"expected a vector");int face=1;
  if(lua_isstring(L,2)){std::string f=lua_tostring(L,2);for(int i=0;i<6;++i)if(_stricmp(f.c_str(),scriptFaces[i])==0)face=i;}
  const int32_t pos[3]={(int32_t)std::floor(v[0]),(int32_t)std::floor(v[1]),(int32_t)std::floor(v[2])};int32_t* sel=game::ActionSelected(c.actor);if(!sel)return 0;const uint64_t stack=game::ActionHeld(c,c.actor);float me[3]{};if(!game::ActionPosition(c.actor,me))return 0;
@@ -172,13 +176,15 @@ int ContainerPut(lua_State* L){ScriptBox b;if(!ScriptOpenBox(&b))luaL_error(L,"n
  if(game::ActionCursorBusy(b.c,b.c.actor))return ContainerPair(L,"Busy");int free=-1;for(int i=0,m=game::ActionSize(b.c,b.box);i<m;++i)if(!game::StackItem(game::ActionStackAt(b.c,b.box,i))){free=i;break;}if(free<0)return ContainerPair(L,"ContainerFull");
  const int count=std::clamp((int)luaL_optinteger(L,2,have),1,have);if(count!=have)return InvResult(L,5);return InvResult(L,game::PbTransfer(b.c,b.c.actor,1,0xc,slot-1,(uint8_t)b.e,free,count));}
 int ContainerClose(lua_State* L){(void)L;ScriptBox b;if(!ScriptOpenBox(&b))return 0;const uint8_t w=b.window,t=(uint8_t)b.type;game::InvSend(b.c,0x2f,[&](uint64_t p){*(uint8_t*)(p+0x30)=w;*(uint8_t*)(p+0x31)=t;*(uint8_t*)(p+0x32)=0;});return 0;}
-// ---- path (Path Finder)
-int PathGoto(lua_State* L){float v[3];if(!ReadVector(L,1,v))luaL_error(L,"expected a vector");game::PfGoto((int)std::floor(v[0]),(int)std::floor(v[1]),(int)std::floor(v[2]),std::max(0,(int)luaL_optinteger(L,2,0)));return 0;}
-int PathFollow(lua_State* L){const char* name=luaL_checkstring(L,1);game::PfFollow(name,lua_isnumber(L,2)?(int)lua_tonumber(L,2):0);return 0;}
-int PathMine(lua_State* L){luaL_checktype(L,1,LUA_TTABLE);std::vector<std::string> names;const int n=lua_objlen(L,1);for(int i=1;i<=n;++i){lua_rawgeti(L,1,i);if(lua_isstring(L,-1))names.push_back(lua_tostring(L,-1));lua_pop(L,1);}
+// ---- path (Path Finder): the module does the work, so a request made while it is off is refused instead of kept for later
+bool PathOn(){const int i=Host().Find("path_finder");return i>=0&&Host().At(i).enabled;}
+void PathReady(lua_State* L){if(!PathOn())luaL_error(L,"Path Finder is off: turn the module on first");}
+int PathGoto(lua_State* L){PathReady(L);float v[3];if(!ReadVector(L,1,v))luaL_error(L,"expected a vector");game::PfGoto((int)std::floor(v[0]),(int)std::floor(v[1]),(int)std::floor(v[2]),std::max(0,(int)luaL_optinteger(L,2,0)));return 0;}
+int PathFollow(lua_State* L){PathReady(L);const char* name=luaL_checkstring(L,1);game::PfFollow(name,lua_isnumber(L,2)?(int)lua_tonumber(L,2):0);return 0;}
+int PathMine(lua_State* L){PathReady(L);luaL_checktype(L,1,LUA_TTABLE);std::vector<std::string> names;const int n=lua_objlen(L,1);for(int i=1;i<=n;++i){lua_rawgeti(L,1,i);if(lua_isstring(L,-1))names.push_back(lua_tostring(L,-1));lua_pop(L,1);}
  if(names.empty())luaL_error(L,"path.mine needs at least one block name");game::PfMine(names,std::max(0,(int)luaL_optinteger(L,2,0)));return 0;}
-int PathWander(lua_State* L){game::PfWander(lua_isnumber(L,1)?std::clamp((int)lua_tonumber(L,1),1,4096):0);return 0;}
-int PathStop(lua_State*){game::PfStop();return 0;}int PathPause(lua_State*){game::PfPause();return 0;}int PathResume(lua_State*){game::PfResume();return 0;}
+int PathWander(lua_State* L){PathReady(L);game::PfWander(lua_isnumber(L,1)?std::clamp((int)lua_tonumber(L,1),1,4096):0);return 0;}
+int PathStop(lua_State*){if(PathOn())game::PfStop();return 0;}int PathPause(lua_State*){if(PathOn())game::PfPause();return 0;}int PathResume(lua_State*){if(PathOn())game::PfResume();return 0;}
 int PathIsActive(lua_State* L){lua_pushboolean(L,game::PfIsActive());return 1;}
 int PathStatus(lua_State* L){std::string state,process,detail;int remaining=0;game::PfStatus(&state,&process,&detail,&remaining);lua_createtable(L,0,4);lua_pushstring(L,state.c_str());lua_setfield(L,-2,"state");
  lua_pushstring(L,process.c_str());lua_setfield(L,-2,"process");lua_pushstring(L,detail.c_str());lua_setfield(L,-2,"detail");lua_pushnumber(L,remaining);lua_setfield(L,-2,"remaining");return 1;}
@@ -196,9 +202,8 @@ int ProjectileAim(lua_State* L){const int kind=ScriptProjectileKind(L,1);float t
  const float dir[3]={v[0]/n,v[1]/n,v[2]/n};const float vel[3]={p.speed*dir[0],p.speed*dir[1],p.speed*dir[2]};float miss{};if(!game::PcFlight(c,region,p,start,vel,target,&miss)||miss>tolerance)return 0;
  lua_pushnumber(L,std::atan2(-dir[0],dir[2])*57.2958f);lua_pushnumber(L,-std::atan2(dir[1],std::sqrt(dir[0]*dir[0]+dir[2]*dir[2]))*57.2958f);return 2;}
 // ---- player.simulate
-std::atomic<float> scriptInputStrafe{0},scriptInputForward{0};std::atomic<uint8_t> scriptInputFlags{0};   // last SprintIntent input (bit 4 jump, bit 0 sneak, bit 1 sprint)
 int PlayerSimulate(lua_State* L){game::Context c{};if(!game::Local(&c)||!game::ActorRegion(c))return 0;game::SimInput in;float pitch=0,yaw=0;game::RotRead(c.actor,&pitch,&yaw);in.yaw=yaw;in.pitch=pitch;
- const uint8_t flags=scriptInputFlags.load();in.strafe=scriptInputStrafe.load();in.forward=scriptInputForward.load();in.jump=flags&0x10;in.sneak=flags&1;in.sprint=flags&2;
+ if(const uintptr_t now=game::Move3Input(c)){uint8_t flags{};game::Read(now+0x24,&in.strafe);game::Read(now+0x28,&in.forward);game::Read(now+0x60,&flags);in.jump=flags&0x10;in.sneak=flags&1;in.sprint=flags&2;}   // the current input, as MsInputFrom reads it
  if(lua_istable(L,1)){auto num=[&](const char* k,float& out,float lo,float hi){lua_rawgetfield(L,1,k);if(lua_isnumber(L,-1))out=std::clamp((float)lua_tonumber(L,-1),lo,hi);lua_pop(L,1);};
   num("strafe",in.strafe,-1,1);num("forward",in.forward,-1,1);num("pitch",in.pitch,-90,90);lua_rawgetfield(L,1,"yaw");if(lua_isnumber(L,-1))in.yaw=(float)lua_tonumber(L,-1);lua_pop(L,1);
   in.jump=OptBool(L,1,"jump",in.jump);in.sneak=OptBool(L,1,"sneak",in.sneak);in.sprint=OptBool(L,1,"sprint",in.sprint);}
@@ -223,8 +228,7 @@ void ScriptsTeleport(uintptr_t packet){if(!ScriptsWant(ScriptEvent::Teleport))re
 void ScriptsPearlSend(uintptr_t packet){if(game::PacketId(packet)!=0x1e)return;game::Context c{};if(!game::Local(&c))return;if(game::ActionNameHas(game::ActionHeld(c,c.actor),"ender_pearl"))scriptPearlAt=game::ActionNs();}
 // SprintIntent (#19): input state at *(ev+0x40): +0x24 strafe, +0x28 forward, byte +0x60 (bit 4 jump, bit 0 sneak,
 // bit 1 sprint).
-void ScriptsMove(uint64_t input,uint64_t state,uint64_t moveVec){if(input){game::Context c{};uint64_t mine{};if(game::Local(&c)&&game::Read(c.actor+F_ACTOR(0x240),&mine)&&mine==state){scriptInputStrafe=*(float*)(input+0x24);scriptInputForward=*(float*)(input+0x28);scriptInputFlags=*(uint8_t*)(input+0x60);}}   // player.simulate default input
- if(!ScriptsWant(ScriptEvent::Move)||!input)return;{game::Context c{};uint64_t mine{};if(!game::Local(&c)||!game::Read(c.actor+F_ACTOR(0x240),&mine)||mine!=state)return;}float strafe=*(float*)(input+0x24),forward=*(float*)(input+0x28);uint8_t flags=*(uint8_t*)(input+0x60);
+void ScriptsMove(uint64_t input,uint64_t state,uint64_t moveVec){if(!ScriptsWant(ScriptEvent::Move)||!input)return;{game::Context c{};uint64_t mine{};if(!game::Local(&c)||!game::Read(c.actor+F_ACTOR(0x240),&mine)||mine!=state)return;}float strafe=*(float*)(input+0x24),forward=*(float*)(input+0x28);uint8_t flags=*(uint8_t*)(input+0x60);
  bool jump=flags&0x10,sneak=flags&1,sprint=flags&2;float s2=strafe,f2=forward;bool j2=jump,k2=sneak,r2=sprint;
  Dispatch(ScriptEvent::Move,[&](lua_State* L){NewEvent(L);lua_pushnumber(L,forward);lua_setfield(L,-2,"forward");lua_pushnumber(L,strafe);lua_setfield(L,-2,"strafe");lua_pushboolean(L,jump);lua_setfield(L,-2,"jump");
    lua_pushboolean(L,sneak);lua_setfield(L,-2,"sneak");lua_pushboolean(L,sprint);lua_setfield(L,-2,"sprint");return 1;},

@@ -30,6 +30,10 @@ static void SyncScriptEvents(HookRequests& hooks) {
         if (ScriptsWantRotations()) {
             hooks.wantRotations = true;
         }
+        if (ScriptsWantActions() && game::InstallScreenHook(WriteLog) == 1) { // mod:useItem
+            game::screenUtility = game::ActionGameUpdate;
+            game::actionReceive = game::ActionReceive;
+        }
         if ((want & Bit(ScriptEvent::Attack)) && game::InstallEvents(WriteLog) == 1) {
             game::scriptAttack = ScriptsAttack;
         }

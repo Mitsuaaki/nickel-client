@@ -30,6 +30,9 @@ bool ScriptsWant(ScriptEvent event);
 // True once a script module has submitted a rotation (the shared rotation manager must stay attached).
 bool ScriptsWantRotations();
 
+// True once a script module has queued an item use (the action queue must run).
+bool ScriptsWantActions();
+
 // True when an enabled module handles render2d or render3d during the last frame (world projection needed).
 bool ScriptsWantCamera();
 

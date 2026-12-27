@@ -504,7 +504,10 @@ void ScriptsTickWork(){
   if(std::isfinite(lift)&&lift>=0.f&&lift<8.f){const float dest[3]={t0[0],t0[1]+lift,t0[2]};game::LookTpMove(c.actor,dest);}}
  uint64_t state{};if(local&&game::Read(c.actor+F_ACTOR(0x240),&state)&&state){float* v=reinterpret_cast<float*>(state+0x18);   // velocity: movement state +0x18 (see ReadPlayer in game_read.hpp)
   if(velocity)memcpy(v,v0,12);if(add)for(int i=0;i<3;++i)v[i]+=a0[i];if(jump)v[1]=std::max(v[1],.42f);}
- Fire(ScriptEvent::Tick);}
+ Fire(ScriptEvent::Tick);
+ // mod:useItem requests, without scriptGuard; one made in another world or outside one ends there
+ std::vector<ScriptUse> uses;{std::lock_guard<std::mutex> lock(scriptUseGuard);uses.swap(scriptUses);}
+ uint64_t world{};const bool here=local&&game::Read(c.actor+F_ACTOR(0x200),&world);for(auto& use:uses){if(here&&use.level==world)game::ActionSubmit(std::move(use.sequence));else use.sequence.done(1);}}
 void ScriptsTick(){static volatile long stopped_=0;if(!game::FeatureStopped(&stopped_))__try{ScriptsTickWork();}__except(game::FeatureFault("ScriptsTick",&stopped_,GetExceptionInformation())){game::FeatureFlush();}}
 
 // ---------------------------------------------------------------- commands (".name args" typed in chat, intercepted on send;
@@ -561,6 +564,7 @@ ScriptEventMask ScriptsWantedEvents(){std::lock_guard<std::recursive_mutex> lock
 bool ScriptFollowsKey(const std::string& id){std::lock_guard<std::recursive_mutex> lock(scriptGuard);for(auto& sp:scripts)if(sp->state==1)for(auto& m:sp->mods)if(m.index>=0&&m.activation==1&&Host().At(m.index).id==id)return true;return false;}
 bool ScriptsWant(ScriptEvent event){return (ScriptsWantedEvents()&nickel::script::Bit(event))!=0;}
 bool ScriptsWantRotations(){return scriptWantsRotations;}
+bool ScriptsWantActions(){return scriptWantsActions;}
 bool ScriptsWantCamera(){return scriptWantsCamera;}
 
 // ---------------------------------------------------------------- packets (game thread)

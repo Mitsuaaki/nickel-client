@@ -366,7 +366,7 @@ namespaced. No enchantments, custom names or NBT.
 `wander(radius?)` (1..4096), `stop()`, `pause()`, `resume()` — all return nothing. `isActive()` → boolean.
 `status()` → `{state = "Idle"/"Planning"/"Moving"/"Acting"/"Paused", process = "None"/"Goto"/"Wander"/"Follow"/
 "Mine"/"Tunnel"/"Chop"/"Build", detail, remaining}`. The `pathEnd` event fires when it stops being active.
-**UNSURE** whether the Path Finder module must be enabled for requests to run.
+The Path Finder module must be on: `goto`, `follow`, `mine` and `wander` raise an error while it is off.
 
 ## 15. `projectile`
 Item names: `bow`/`arrow`, `snowball`, `egg`/`blue_egg`/`brown_egg`, `ender_pearl`, `fishing_rod`/`fishing_hook`
