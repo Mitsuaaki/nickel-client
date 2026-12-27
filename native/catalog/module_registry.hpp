@@ -52,6 +52,10 @@ public:
 
     // Binds the module `id` to key `vk`, shown as `name` in the menu.
     virtual void BindKey(const std::string& id, const std::string& name, int vk) = 0;
+
+    // Binds the module `id` to the key its script asks for. Kept, so that loading a config without a key for this module
+    // gives it back.
+    virtual void BindDefaultKey(const std::string& id, const std::string& name, int vk) { BindKey(id, name, vk); }
 };
 
 } // namespace overlay

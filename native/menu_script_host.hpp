@@ -77,6 +77,11 @@ public:
         keycodes[id] = vk;
     }
 
+    void BindDefaultKey(const std::string& id, const std::string& name, int vk) override {
+        scriptDefaultKeys[id] = {name, vk};
+        BindKey(id, name, vk);
+    }
+
     bool GameKeyDown(int vk) const override {
         const HWND game = gameWindowForKeys ? GetAncestor(gameWindowForKeys, GA_ROOT) : nullptr;
         return ScriptKeyDown(vk, GetForegroundWindow(), game, GetAsyncKeyState);

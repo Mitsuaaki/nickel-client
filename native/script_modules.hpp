@@ -83,7 +83,7 @@ inline int DeclareScriptModule(ModuleRegistry& registry,
         if (!savedName.empty() && savedKey > 0) {
             registry.BindKey(id, savedName, savedKey);
         } else if (savedKey != 0 && defaultKey != 0) {
-            registry.BindKey(id, defaultKeyName, defaultKey);
+            registry.BindDefaultKey(id, defaultKeyName, defaultKey);
         }
     }
     Module& module = registry.At(index);

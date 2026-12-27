@@ -404,12 +404,15 @@ void GradientEnds(const std::string& module,const std::string& text,std::string 
 // Catalogue defaults, kept so that loading a config starts from a clean state.
 std::vector<Module> defaults;
 // Keys of a new profile. A cleared key is saved (0, or an empty text), so it does not come back.
+std::map<std::string,std::pair<std::string,int>> scriptDefaultKeys;   // key each script module asks for (BindDefaultKey)
 void ApplyDefaultKeys(){
  const auto absent=[](const wchar_t* section,const wchar_t* key){wchar_t text[4]{};GetPrivateProfileStringW(section,key,L"?",text,4,configPath.c_str());return text[0]==L'?';};
  const auto open=[](int vk){return !nickel::bind::commandKey(binds::entries,vk);};
  if(!keycodes.count("item_inspect")&&absent(L"item_inspect",L"keycode")&&open('V')){keybinds["item_inspect"]="V";keycodes["item_inspect"]='V';}
  for(auto& item:modules)if(item.id=="minimap"&&absent(L"minimap",L"world_map_key")&&open('M'))
   for(auto& key:item.settings)if(key.id=="world_map_key"&&key.text.empty())key.text="M|77";
+ for(auto& [id,key]:scriptDefaultKeys)if(!keycodes.count(id)&&absent(Wide(id).c_str(),L"keycode"))
+  if(std::any_of(modules.begin(),modules.end(),[&](const Module& item){return item.id==id;})){keybinds[id]=key.first;keycodes[id]=key.second;}
 }
 // Preferences are local state only; no gameplay callbacks are invoked here.
 void ReadPreferences(){
