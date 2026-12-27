@@ -294,7 +294,29 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   because Nickel holds the back buffers between frames. A method table entry that a third program changes again is not
   taken back.
   Still to do: the real RTSS with its OSD (the loss was reproduced with a stand-in only), Stream Hide in a DX12 game.
-<!--end-->
+## Modules that stayed silent, and options that did nothing
+
+Every line was seen in game on the local test server (1.26.71.1) unless it says otherwise.
+
+- Hooks: Auto Jump Reset, Ghost place (Schematics), Blink, Fake Lag, Backtrack Freeze, the Time and FOV lines of Debug
+  Overlay, Elytra Fly rockets, `.build` and `mod:useItem` worked only after another module had installed their hook.
+  Test such a module alone, on a fresh start of the game. The test words `do:use`, `do:clicks` and `do:slot` install
+  the action queue themselves and hide the fault.
+- Messages of modules and scripts go to the player's own chat while Notifications is off, its default.
+- Scripts: `path.goto` and the like raise an error while Path Finder is off. A module's default key (`key=`) comes back
+  when a loaded config does not name one. Scripts read the real keyboard: `do:key` does not reach them.
+- PvP Bot: Last Hit, Chase off and Edge Safety work. Combo Jump was not seen in a fight.
+- Misplace draws the real position box when asked. It does not follow small relative moves of an entity.
+- Weapons Only counts swords, axes and the item profiles marked Weapon. A mace needs a profile.
+- Auto Lava never takes TNT for its trap. Aimed turns go the short way across north.
+- Full Bright also lights the world when the game says Vibrant Visuals but still lights from the usual texture.
+- Custom Sky needs Nickel to be loaded before the game has loaded its sky. Otherwise it says so once and the vanilla sky
+  comes back.
+- Configs: their keys work from the start, the theme follows the config, No Particle keeps its default list.
+- A key prompt ends when its panel or tab is left. Field hints are translated. Chinese and Japanese texts wrap.
+- Elytra Fly "From Inventory", the Xray fault path, Restock and Combo Jump still need a test in game.
+- Auto Crystal: without Velocity the explosion pushes the player back, the aim leaves the base and the loop stops.
+- Rapid Fire: test it with a real mouse button. A button held by `do:key` gives one arrow only.
 ## Local integration checks (3.0.0)
 
 The local launcher and in-game menu both use version 3.0.0. Keep this build
