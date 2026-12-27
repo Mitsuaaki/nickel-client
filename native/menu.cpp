@@ -407,7 +407,7 @@ std::vector<Module> defaults;
 std::map<std::string,std::pair<std::string,int>> scriptDefaultKeys;   // key each script module asks for (BindDefaultKey)
 void ApplyDefaultKeys(){
  const auto absent=[](const wchar_t* section,const wchar_t* key){wchar_t text[4]{};GetPrivateProfileStringW(section,key,L"?",text,4,configPath.c_str());return text[0]==L'?';};
- const auto open=[](int vk){return !nickel::bind::commandKey(binds::entries,vk);};
+ const auto open=[](int vk){return !nickel::bind::commandKey(binds::entries,vk)&&!nickel::bind::mappedKey(keycodes,vk);};
  if(!keycodes.count("item_inspect")&&absent(L"item_inspect",L"keycode")&&open('V')){keybinds["item_inspect"]="V";keycodes["item_inspect"]='V';}
  for(auto& item:modules)if(item.id=="minimap"&&absent(L"minimap",L"world_map_key")&&open('M'))
   for(auto& key:item.settings)if(key.id=="world_map_key"&&key.text.empty())key.text="M|77";
@@ -592,7 +592,7 @@ std::atomic<ULONGLONG> gameLockAt{0},gameUnlockAt{0};
 void NoteGameCursor(bool lock){(lock?gameLockAt:gameUnlockAt).store(GetTickCount64());}
 void ToggleMenu(HWND hwnd){
  if(!opened&&!KeysAllowed()&&!(accountpanel::showing&&accountpanel::eligible())){mapOpen=false;return;}
- CancelBindInput();binds::restore(0);binds::recording=-1;
+ CancelBindInput();binds::restore(0);binds::recording=-1;listeningSetting=nullptr;listeningModule=nullptr;
  if(binds::saveAt)binds::save();
  opened=!opened;game::menuPause=opened.load();
  if(opened){menuOpenedAt=GetTickCount64();for(int i=0;i<game::kScreenSlots;++i){const ULONGLONG at=game::otherScreenAt[i].load();menuOpenScreens[i]=at&&menuOpenedAt-at<250?game::otherScreenHash[i].load():0;}game::Context c{};menuOpenedInWorld=game::Local(&c);menuOpenedPlaying=Playing();}
@@ -671,9 +671,9 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
  Label(d,regular,13*s,P(15,44),Fit(regular,13,m.description,267).c_str(),Rgba(130,130,142,opacity));
  if(ImGui::IsWindowHovered()&&ImGui::IsMouseHoveringRect(P(15,41),P(282,68)))ModuleHelpTooltip(m.name,m.description,false);
  const bool profile=m.id=="@profile";
- if(!profile){Toggle(d,P(216,13),s,Animate("panel"+m.id,m.enabled?1:0,io.DeltaTime),opacity);if(Hit("##panelToggle",P(216,13),ImVec2(34*s,18*s))){if(m.id=="click_gui"){listening=(int)(&m-&modules[0]);}else{m.enabled=!m.enabled;Save(m);}}}
+ if(!profile){Toggle(d,P(216,13),s,Animate("panel"+m.id,m.enabled?1:0,io.DeltaTime),opacity);if(Hit("##panelToggle",P(216,13),ImVec2(34*s,18*s))){if(m.id=="click_gui"){listening=(int)(&m-&modules[0]);listeningSetting=nullptr;listeningModule=nullptr;}else{m.enabled=!m.enabled;Save(m);}}}
  const float cross=Hover(P(262,12),ImVec2(20*s,20*s))?1.f:.75f;if(!DrawGlyph(d,nicons::k_x,P(262,12),20*s,Rgba(235,235,240,cross*opacity))){d->AddLine(P(267,17),P(277,27),Rgba(235,235,240,cross*opacity),1.6f*s);d->AddLine(P(277,17),P(267,27),Rgba(235,235,240,cross*opacity),1.6f*s);}
- if(Hit("##panelClose",P(262,12),ImVec2(20*s,20*s))){if(profile)profileOpen=-1;else selected=-1;listening=-1;}
+ if(Hit("##panelClose",P(262,12),ImVec2(20*s,20*s))){if(profile)profileOpen=-1;else selected=-1;listening=-1;listeningSetting=nullptr;listeningModule=nullptr;}
  d->AddLine(P(0,76),P(297,76),Rgba(255,255,255,.07f*opacity),1);
  // Scrolling area: rows from x=24 to x=273, 33 units between two labels.
  ImGui::SetCursorScreenPos(P(0,84));ImGui::BeginChild("##SettingsRows",ImVec2(297*s,(menuH-92)*s),false,ImGuiWindowFlags_NoBackground|ImGuiWindowFlags_NoScrollbar);
@@ -3153,7 +3153,7 @@ void DrawMenu(float opacity,ImTextureID logo){
   if(active)d->AddRectFilled(P(16,y),P(228,y+entryH),Rgba(20,20,27,opacity),0);else if(hover>.001f)d->AddRectFilled(P(16,y),P(228,y+entryH),Rgba(15,15,20,hover*opacity),0);
   const float glyph=std::min(17.f,entryH-4);DrawIcon(d,i,P(27,y+(entryH-glyph)/2),glyph*s,active?Acc(opacity):Rgba(148,148,160,opacity));Label(d,semibold,13.5f*s,P(52,y+(entryH-16)/2),names[i],active?Rgba(255,255,255,opacity):Rgba(148,148,160,opacity));
   if(PublicTab(i)&&Public().page&&Public().page->AnyUpdate(PublicKindOf(i)))d->AddCircleFilled(P(210,y+entryH/2),2.5f*s,Acc(opacity));   // an installed item of this kind has an update
-  if(Hit(id.c_str(),P(16,y),ImVec2(212*s,pitch*s))){tab=i;if(i<6)category=i;selected=-1;listening=-1;binds::recording=-1;search[0]=0;}
+  if(Hit(id.c_str(),P(16,y),ImVec2(212*s,pitch*s))){tab=i;if(i<6)category=i;selected=-1;listening=-1;listeningSetting=nullptr;listeningModule=nullptr;binds::recording=-1;search[0]=0;}
  }
  }else{Label(d,semibold,10.5f*s,P(28,88),"LANGUAGE",Rgba(120,120,132,opacity));const float rowPitch=std::clamp((menuH-52-106)/lang::kCount,17.f,28.f),rowH=rowPitch-2,flagH=std::min(14.f,rowH-4),flagW=flagH*1.5f;
   for(int i=0;i<lang::kCount;++i){const float y=106+i*rowPitch;const bool active=i==lang::Current();const std::string id="lang"+std::to_string(i);const float hover=NavHover(id,Hover(P(16,y),ImVec2(212*s,rowPitch*s))?1:0,io.DeltaTime);
@@ -3178,7 +3178,7 @@ const bool modulesTab=tab<6;const float panelTop=64.f;const std::string crumb=st
   static float glow=0;glow=std::clamp(glow+(over?16.f:-16.f)*io.DeltaTime,0.f,1.f);const float inset=over&&io.MouseDown[0]?u:0,start=x+(w-(14*u+6*u+text))/2;
   d->AddRectFilled(P(x+inset,20+inset),P(x+w-inset,57-inset),Rgba(255,255,255,(.09f+.05f*glow)*opacity),0);
   DrawIcon(d,5,P(start,38.5f-7*u),14*u*s,Rgba(230,230,235,opacity));Label(d,semibold,15*s,P(start+20*u,28),"Edit layout",Rgba(230,230,235,opacity));
-  if(Hit("##editLayout",P(x,20),ImVec2(w*s,37*s))){hudEditing=true;selected=-1;listening=-1;}}
+  if(Hit("##editLayout",P(x,20),ImVec2(w*s,37*s))){hudEditing=true;selected=-1;listening=-1;listeningSetting=nullptr;listeningModule=nullptr;}}
  WindowFont(s*15.f*FontEmFactor);
  if(tab<6){
   // search field spans x 748..990, magnifier on the left, text from x = 785
@@ -3225,8 +3225,8 @@ const bool modulesTab=tab<6;const float panelTop=64.f;const std::string crumb=st
    d->PushClipRect(ImVec2(p.x+56*s,p.y),ImVec2(p.x+right*s,p.y+size.y),true);const bool described=interfaceOptions[1].value;   // "Module descriptions" option
    Label(d,semibold,14.5f*s,ImVec2(p.x+56*s,p.y+(described?10:19)*s),m.name.c_str(),Rgba(255,255,255,opacity));if(described)Label(d,regular,12*s,ImVec2(p.x+56*s,p.y+30*s),Fit(regular,12,m.description,right-56-8).c_str(),Rgba(148,148,160,opacity));d->PopClipRect();
    if(bound!=keybinds.end()){const float w=std::max(22.f,TextWidth(semibold,11,bound->second.c_str())+12);d->AddRectFilled(ImVec2(p.x+(colW-58-w)*s,p.y+17*s),ImVec2(p.x+(colW-58)*s,p.y+39*s),Rgba(35,35,44,opacity),0);Label(d,semibold,11*s,ImVec2(p.x+(colW-58-w+(w-TextWidth(semibold,11,bound->second.c_str()))/2)*s,p.y+22*s),bound->second.c_str(),Rgba(170,170,180,opacity));}
-   if(Hit(id.c_str(),p,ImVec2((colW-50)*s,(rowH-4)*s))){selected=selected==index?-1:index;listening=-1;}   // up to the area of the switch below
-   auto toggleId="toggle"+m.id;ImVec2 t(p.x+(colW-46)*s,p.y+19*s);Toggle(d,t,s,Animate(toggleId,m.enabled?1:0,io.DeltaTime),opacity);if(Hit(toggleId.c_str(),ImVec2(t.x-4*s,t.y-8*s),ImVec2(42*s,34*s))){if(m.id=="click_gui"){selected=index;listening=index;}else{m.enabled=!m.enabled;Save(m);}}
+   if(Hit(id.c_str(),p,ImVec2((colW-50)*s,(rowH-4)*s))){selected=selected==index?-1:index;listening=-1;listeningSetting=nullptr;listeningModule=nullptr;}   // up to the area of the switch below
+   auto toggleId="toggle"+m.id;ImVec2 t(p.x+(colW-46)*s,p.y+19*s);Toggle(d,t,s,Animate(toggleId,m.enabled?1:0,io.DeltaTime),opacity);if(Hit(toggleId.c_str(),ImVec2(t.x-4*s,t.y-8*s),ImVec2(42*s,34*s))){if(m.id=="click_gui"){selected=index;listening=index;listeningSetting=nullptr;listeningModule=nullptr;}else{m.enabled=!m.enabled;Save(m);}}
 
   }
   ImGui::SetCursorPosY(rows*rowH*s+6*s);ImGui::Dummy(ImVec2(1,1));const float listScroll=ImGui::GetScrollY(),listLimit=ImGui::GetScrollMaxY();FadeEdges(s,opacity);ImGui::EndChild();
