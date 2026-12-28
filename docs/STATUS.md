@@ -314,7 +314,19 @@ Every line was seen in game on the local test server (1.26.71.1) unless it says 
   comes back.
 - Configs: their keys work from the start, the theme follows the config, No Particle keeps its default list.
 - A key prompt ends when its panel or tab is left. Field hints are translated. Chinese and Japanese texts wrap.
-- Elytra Fly "From Inventory", the Xray fault path, Restock and Combo Jump still need a test in game.
+- Held packets (Backtrack Freeze, Blink, Fake Lag, Knockback Desync): some carry items, and the game stops on them when
+  the thread has no item registry. `ReceiveDispatch` lends it. Freeze ran 25 s on end, it used to stop after about 2 s.
+- A module that stops on a fault now writes its name and the place in the log (`FaultTraceFilter`).
+- Insta Break: when the server puts a block back, it is mined again from the start (obsidian: 5961 ms, stone at once).
+- Nuker leaves a block the server put back alone for 2 s. Mine Aura and Auto Tool keep the tool a listed block needs.
+- Schematics: Java files give the exact Bedrock block, state by state (`java_blocks.hpp`, all 32366 Java states checked
+  against the 1.26.70 mapping). Doors, beds, signs and repeaters come from the level's block palette. WorldEdit, Sponge and
+  Litematica files load where they were saved. 44 Java blocks placed by the server: 0 left to place, 44 after a move.
+  Turned or mirrored: hanging signs, floor levers, jigsaws, small dripleaves and a few mushroom caps can differ.
+- Subtitles, Anchor Fixed: Direction 0 is north. Missing lyrics are asked for again after 30 s when the site failed.
+- Elytra Fly "From Inventory" takes rockets from the inventory (slot 20 to the hotbar, 2 used). The test arena puts its
+  kit back by itself: test this one outside the arenas.
+- The Xray fault path, Restock, Combo Jump and the Subtitles direction still need a test in game.
 - Auto Crystal: without Velocity the explosion pushes the player back, the aim leaves the base and the loop stops.
 - Rapid Fire: test it with a real mouse button. A button held by `do:key` gives one arrow only.
 ## Local integration checks (3.0.0)
