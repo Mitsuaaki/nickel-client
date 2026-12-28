@@ -53,6 +53,13 @@ PreferenceCheck("stale writer cannot undo another window", f =>
  a.UsageStatistics = false; a.Save(); b.Theme = 4;
  try { b.Save(); return false; } catch (IOException) { return !Preferences.Load(f).UsageStatistics; }
 });
+PreferenceCheck("two copies of Nickel share one usage id, a damaged one is replaced", f =>
+{
+ var folder = Path.Combine(Path.GetDirectoryName(f)!, "Nickel"); string a = new('a', 32), b = new('b', 32);
+ if (Preferences.SharedInstallId(a, folder) != a || Preferences.SharedInstallId(b, folder) != a) return false;
+ File.WriteAllText(Path.Combine(folder, "usage-id.txt"), "damaged");
+ return Preferences.SharedInstallId(b, folder) == b && Preferences.SharedInstallId(a, folder) == b;
+});
 PreferenceCheck("unknown fields survive, absent consent remains off", f =>
 {
  File.WriteAllText(f, "{\"future\":42}", Encoding.UTF8);
