@@ -24,7 +24,7 @@ void DrawSeedWindow(float opacity){
  d->AddRectFilled(ImVec2(x0,y0),ImVec2(x1,y1),Rgba(16,15,22,238/255.f*opacity),0);d->AddRect(ImVec2(x0,y0),ImVec2(x1,y1),Rgba(255,255,255,18/255.f*opacity),0,0,k);
  const bool problem=r.status==nickel::seed::Status::Unsupported||r.status==nickel::seed::Status::Failed||nickel::seed::Hidden(r);
  text(bold,23.222f,ImVec2(x0+20*k,y0+14*k),"World Seed",Rgba(255,255,255,opacity));
- text(regular,16.392f,ImVec2(x0+20*k,y0+14*k+23.222f*k+2*k),nickel::seed::Explain(r),problem?Rgba(246,160,171,opacity):Rgba(148,148,160,opacity));
+ text(regular,16.392f,ImVec2(x0+20*k,y0+14*k+23.222f*k+2*k),nickel::seed::Explain(r),problem?Rgba(246,160,171,opacity):Rgba(178,178,190,opacity));
  const float by0=y0+18*k,by1=by0+28*k;if(button(ImVec2(x1-48*k,by0),ImVec2(x1-20*k,by1),"\xc3\x97",0)){CloseSeedWindow();return;}
  if(!shown)return;
  // the seed in a field (a click copies it) and the Copy button; "Copied" for 1.5 s after a copy

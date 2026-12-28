@@ -589,7 +589,8 @@
   "Game light": "Luz del juego",
   "Shadows only": "Solo sombras",
   "Guest servers": "Servidores de invitados",
-  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.": "Usa una identidad autofirmada cuando el servidor elegido lo permite de forma explícita. Se aplica en la próxima conexión."
+  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.": "Usa una identidad autofirmada cuando el servidor elegido lo permite de forma explícita. Se aplica en la próxima conexión.",
+  "Click to open its settings.": "Haz clic para abrir sus ajustes."
  },
  "fr": {
   "Speeds up the local bow draw; arrow power on servers stays the same": "Accélère la charge de l’arc de votre côté seulement ; la puissance des flèches sur les serveurs ne change pas",
@@ -1199,7 +1200,8 @@
   "Game light": "Lumière du jeu",
   "Shadows only": "Ombres seulement",
   "Guest servers": "Serveurs invités",
-  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.": "Utilise une identité auto-signée quand le serveur choisi l'autorise clairement. S'applique à la prochaine connexion."
+  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.": "Utilise une identité auto-signée quand le serveur choisi l'autorise clairement. S'applique à la prochaine connexion.",
+  "Click to open its settings.": "Clique pour ouvrir ses réglages."
  },
  "zh": {
   "theme": "主题",
@@ -1792,7 +1794,8 @@
   "Game light": "游戏光照",
   "Shadows only": "仅暗部",
   "Guest servers": "访客服务器",
-  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.": "当所选服务器明确允许时使用自签名身份。从下次加入时生效。"
+  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.": "当所选服务器明确允许时使用自签名身份。从下次加入时生效。",
+  "Click to open its settings.": "点击打开其设置。"
  },
  "ja": {
   "theme": "テーマ",
@@ -2382,7 +2385,8 @@
   "Game light": "ゲームの明かり",
   "Shadows only": "影のみ",
   "Guest servers": "ゲストサーバー",
-  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.": "選んだサーバーがはっきり許可している場合に自己署名の認証を使います。次の参加から有効です。"
+  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.": "選んだサーバーがはっきり許可している場合に自己署名の認証を使います。次の参加から有効です。",
+  "Click to open its settings.": "クリックすると設定が開きます。"
  },
  "pt": {
   "theme": "tema",
@@ -2975,7 +2979,8 @@
   "Game light": "Luz do jogo",
   "Shadows only": "Só sombras",
   "Guest servers": "Servidores de convidados",
-  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.": "Usa uma identidade autoassinada quando o servidor escolhido permite isso claramente. Vale a partir da próxima conexão."
+  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.": "Usa uma identidade autoassinada quando o servidor escolhido permite isso claramente. Vale a partir da próxima conexão.",
+  "Click to open its settings.": "Clique para abrir as configurações."
  },
  "it": {
   "theme": "tema",
@@ -3575,7 +3580,8 @@
   "Game light": "Luce del gioco",
   "Shadows only": "Solo ombre",
   "Guest servers": "Server per ospiti",
-  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.": "Usa un'identità autofirmata quando il server scelto lo consente esplicitamente. Vale dal prossimo accesso."
+  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.": "Usa un'identità autofirmata quando il server scelto lo consente esplicitamente. Vale dal prossimo accesso.",
+  "Click to open its settings.": "Fai clic per aprire le impostazioni."
  },
  "de": {
   "theme": "Design",
@@ -4170,7 +4176,8 @@
   "Game light": "Spiellicht",
   "Shadows only": "Nur Schatten",
   "Guest servers": "Gastserver",
-  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.": "Nutzt eine selbstsignierte Identität, wenn der gewählte Server das ausdrücklich erlaubt. Gilt ab der nächsten Verbindung."
+  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.": "Nutzt eine selbstsignierte Identität, wenn der gewählte Server das ausdrücklich erlaubt. Gilt ab der nächsten Verbindung.",
+  "Click to open its settings.": "Klicken, um die Einstellungen zu öffnen."
  },
  "pl": {
   "theme": "motyw",
@@ -4762,7 +4769,8 @@
   "Game light": "Światło gry",
   "Shadows only": "Tylko cienie",
   "Guest servers": "Serwery dla gości",
-  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.": "Używa tożsamości podpisanej samodzielnie, gdy wybrany serwer wyraźnie na to pozwala. Działa od następnego połączenia."
+  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.": "Używa tożsamości podpisanej samodzielnie, gdy wybrany serwer wyraźnie na to pozwala. Działa od następnego połączenia.",
+  "Click to open its settings.": "Kliknij, aby otworzyć ustawienia."
  },
  "ru": {
   "Player visibility": "Видимость игроков",
@@ -5306,7 +5314,8 @@
   "Refused update host {0}.": "Отклонён сервер обновлений {0}.",
   "Too many redirects.": "Слишком много перенаправлений.",
   "The downloaded file does not match the signed release. Nothing was installed.": "Скачанный файл не совпадает с подписанным выпуском. Ничего не установлено.",
-  "The update failed and the previous launcher could not be put back; rename Nickel.exe.old to Nickel.exe.": "Обновление не удалось, и прежний лаунчер не восстановлен; переименуйте Nickel.exe.old в Nickel.exe."
+  "The update failed and the previous launcher could not be put back; rename Nickel.exe.old to Nickel.exe.": "Обновление не удалось, и прежний лаунчер не восстановлен; переименуйте Nickel.exe.old в Nickel.exe.",
+  "Click to open its settings.": "Нажмите, чтобы открыть настройки."
  },
  "tr": {
   "theme": "tema",
@@ -5903,7 +5912,8 @@
   "Game light": "Oyun ışığı",
   "Shadows only": "Yalnızca gölgeler",
   "Guest servers": "Misafir sunucuları",
-  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.": "Seçilen sunucu açıkça izin verdiğinde kendinden imzalı kimlik kullanır. Sonraki bağlantıdan itibaren geçerlidir."
+  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.": "Seçilen sunucu açıkça izin verdiğinde kendinden imzalı kimlik kullanır. Sonraki bağlantıdan itibaren geçerlidir.",
+  "Click to open its settings.": "Ayarlarını açmak için tıkla."
  },
  "ar": {
   "theme": "السمة",
@@ -6531,6 +6541,7 @@
   "Game light": "إضاءة اللعبة",
   "Shadows only": "الظلال فقط",
   "Guest servers": "خوادم الضيوف",
-  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.": "يستخدم هوية موقعة ذاتيًا عندما يسمح الخادم المختار بذلك صراحة. يسري من الانضمام التالي."
+  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.": "يستخدم هوية موقعة ذاتيًا عندما يسمح الخادم المختار بذلك صراحة. يسري من الانضمام التالي.",
+  "Click to open its settings.": "انقر لفتح إعداداته."
  }
 }

@@ -334,6 +334,29 @@ void Toggle(ImDrawList* d,ImVec2 t,float s,float enabled,float opacity){
  if(!themeLive.ready)ThemeTick(0);d->AddRectFilled(t,ImVec2(t.x+34*s,t.y+18*s),ToU32(MixColor(ImVec4(45/255.f,45/255.f,57/255.f,1),themeLive.accentDeep,enabled),opacity),0);
  d->AddRectFilled(ImVec2(t.x+(3+16*enabled)*s,t.y+3*s),ImVec2(t.x+(15+16*enabled)*s,t.y+15*s),Rgba(245,245,248,opacity));   // square knob
 }
+// Hover help, the same everywhere: square dark box with the theme's bar, once the pointer has rested on the text. Called on
+// each frame the pointer is over it; never smaller than at scale 1, so it stays readable in a small window.
+void UiTip(const std::string& title,const std::string& detail,float s,const char* hint=nullptr){
+ static std::string shown;static float rest=0;static int frame=-2;auto& io=ImGui::GetIO();
+ const std::string key=title+'\n'+detail;if(key!=shown||ImGui::GetFrameCount()>frame+1){shown=key;rest=0;}
+ frame=ImGui::GetFrameCount();rest+=io.DeltaTime;if(rest<.35f||io.MouseDown[0])return;
+ if(!themeLive.ready)ThemeTick(0);
+ const float k=std::max(s,1.f),fade=std::min(1.f,(rest-.35f)/.12f),wrap=300*k;auto* d=ImGui::GetForegroundDrawList();
+ // wrapped in reading order, then each line put in the order it is drawn (Arabic)
+ struct Line{ImFont* font;float size;std::string text;ImU32 color;float gap;};std::vector<Line> lines;float width=0,height=0;
+ auto add=[&](ImFont* font,float size,const std::string& source,ImU32 color){
+  const std::string text=lang::Tr(source.c_str());size*=k*FontEmFactor;font=Sized(font,size);float gap=lines.empty()?0:5*k;
+  for(const char *at=text.c_str(),*end=at+text.size();at<end;gap=0){const char* cut=font->CalcWordWrapPositionA(size/font->FontSize,at,end,wrap);if(cut<=at)cut=at+1;
+   const std::string line=lang::Visual(std::string(at,cut).c_str());lines.push_back({font,size,line,color,gap});
+   width=std::max(width,font->CalcTextSizeA(size,FLT_MAX,0,line.c_str()).x);height+=size+gap;at=cut;while(at<end&&(*at==' '||*at=='\n'))++at;}};
+ add(semibold,14,title,Rgba(255,255,255,fade));add(regular,13,detail,Rgba(200,200,210,fade));if(hint)add(regular,12,hint,Acc(fade));
+ const ImVec2 size(width+27*k,height+20*k),screen=io.DisplaySize;
+ ImVec2 at(io.MousePos.x+14*k,io.MousePos.y+20*k);if(at.x+size.x>screen.x-6)at.x=screen.x-6-size.x;if(at.y+size.y>screen.y-6)at.y=io.MousePos.y-size.y-10*k;
+ at.x=std::round(std::max(6.f,at.x));at.y=std::round(std::max(6.f,at.y));const ImVec2 end(at.x+size.x,at.y+size.y);
+ d->AddRectFilled({at.x+3*k,at.y+4*k},{end.x+3*k,end.y+4*k},Rgba(0,0,0,.35f*fade),0);d->AddRectFilled(at,end,Rgba(15,15,20,.99f*fade),0);
+ d->AddRect(at,end,Rgba(52,52,62,fade),0);d->AddRectFilled(at,{at.x+3*k,end.y},Acc(fade),0);
+ float y=at.y+10*k;for(auto& line:lines){y+=line.gap;d->AddText(line.font,line.size,{at.x+15*k,std::round(y)},line.color,line.text.c_str());y+=line.size;}
+}
 // Scrolling areas: 16 u fades in the panel colour at the top and bottom edges while there is content beyond them,
 // so rows slide out under the edge instead of being cut on it. Called inside the child, just before EndChild.
 void FadeEdges(float s,float opacity){ImDrawList* d=ImGui::GetWindowDrawList();const ImVec2 lo=ImGui::GetWindowPos(),size=ImGui::GetWindowSize();const float h=16*s;
@@ -655,13 +678,6 @@ const std::vector<std::wstring>& SearchIndex(){
  }
  return entries;
 }
-void ModuleHelpTooltip(const std::string& title,const std::string& detail,bool reset){
- ImGui::BeginTooltip();ImGui::PushTextWrapPos(ImGui::GetFontSize()*23.f);
- ImGui::TextUnformatted(lang::Visual(lang::Tr(title.c_str())));
- if(!detail.empty())ImGui::TextUnformatted(lang::Visual(lang::Tr(detail.c_str())));
- if(reset)ImGui::TextUnformatted(lang::Visual(lang::Tr("Right-click the label to reset this setting.")));
- ImGui::PopTextWrapPos();ImGui::EndTooltip();
-}
 void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
  auto& io=ImGui::GetIO();auto P=[&](float x,float y){return ImVec2(origin.x+x*s,origin.y+y*s);};
  ImGui::SetNextWindowPos(origin);ImGui::SetNextWindowSize(ImVec2(297*s,menuH*s));ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(0,0));
@@ -670,8 +686,8 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
  // Header: 18 px bold title at (15,13), toggle at (216,13), close cross centred at (272,22), 13 px description
  // at (15,44), separator at y=76.
  d->PushClipRect(P(15,0),P(208,40),true);Label(d,bold,18*s,P(15,13),m.name.c_str(),Rgba(255,255,255,opacity));d->PopClipRect();
- Label(d,regular,13*s,P(15,44),Fit(regular,13,m.description,267).c_str(),Rgba(130,130,142,opacity));
- if(ImGui::IsWindowHovered()&&ImGui::IsMouseHoveringRect(P(15,41),P(282,68)))ModuleHelpTooltip(m.name,m.description,false);
+ Label(d,regular,13*s,P(15,44),Fit(regular,13,m.description,267).c_str(),Rgba(168,168,180,opacity));
+ if(ImGui::IsWindowHovered()&&ImGui::IsMouseHoveringRect(P(15,41),P(282,68)))UiTip(m.name,m.description,s);
  const bool profile=m.id=="@profile";
  if(!profile){Toggle(d,P(216,13),s,Animate("panel"+m.id,m.enabled?1:0,io.DeltaTime),opacity);if(Hit("##panelToggle",P(216,13),ImVec2(34*s,18*s))){if(m.id=="click_gui"){listening=(int)(&m-&modules[0]);listeningSetting=nullptr;listeningModule=nullptr;}else{m.enabled=!m.enabled;Save(m);}}}
  const float cross=Hover(P(262,12),ImVec2(20*s,20*s))?1.f:.75f;if(!DrawGlyph(d,nicons::k_x,P(262,12),20*s,Rgba(235,235,240,cross*opacity))){d->AddLine(P(267,17),P(277,27),Rgba(235,235,240,cross*opacity),1.6f*s);d->AddLine(P(277,17),P(267,27),Rgba(235,235,240,cross*opacity),1.6f*s);}
@@ -880,7 +896,7 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
      const auto top=R(x,-2);
      const ImVec2 size(68*s,20*s);
      const bool hover=Hover(top,size);
-     d->AddRectFilled(top,R(x+67,18),Rgba(255,255,255,(hover?.14f:.06f)*opacity),3*s);
+     d->AddRectFilled(top,R(x+67,18),Rgba(255,255,255,(hover?.14f:.06f)*opacity),0);
      const auto label=Fit(regular,11,copy?"Copy":"Reset",61);
      Label(d,regular,11*s,R(x+33-TextWidth(regular,11,label.c_str())/2,2),label.c_str(),text);
      if(Hit(copy?"##copyHand":"##resetHand",top,size)&&typing.empty()){
@@ -902,7 +918,7 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
    Label(d,semibold,15*s,R(24,pad),Fit(semibold,15,setting.name,width).c_str(),text);
    if(ImGui::IsWindowHovered()&&ImGui::IsMouseHoveringRect(R(24,0),R(24+std::min(width,TextWidth(semibold,15,setting.name.c_str())+4),18))){
     const bool reset=!profile&&typing.empty()&&!listeningSetting&&setting.kind!="key"&&setting.kind!="pattern";
-    ModuleHelpTooltip(setting.name,m.id=="path_finder"?nickel::command::Shown(lang::Tr(setting.description)):setting.description,reset);   // some name a chat command
+    UiTip(setting.name,m.id=="path_finder"?nickel::command::Shown(lang::Tr(setting.description)):setting.description,s,reset?"Right-click the label to reset this setting.":nullptr);   // some name a chat command
     if(reset&&ImGui::IsMouseClicked(ImGuiMouseButton_Right)){
      for(const auto& stock:defaults)if(stock.id==m.id){
       for(const auto& field:stock.settings)if(field.id==setting.id){
@@ -1011,7 +1027,7 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
     // Multi-choice summary: "None" if empty, "All" if everything, otherwise the first two names and "+n".
     std::string summary=entries.empty()?"Nothing selected":count;if(fixed&&!setting.options.empty()){if(entries.empty())summary="None";else if(entries.size()>=setting.options.size())summary="All";
      else{summary=entries[0];if(entries.size()>1)summary+=", "+entries[1];if(entries.size()>2)summary+=", +"+std::to_string(entries.size()-2);}}
-    rowLabel(pill(Fit(bold,12,summary,98).c_str(),Rgba(255,255,255,.05f*opacity),Rgba(120,120,132,opacity),48));
+    rowLabel(pill(Fit(bold,12,summary,98).c_str(),Rgba(255,255,255,.05f*opacity),Rgba(152,152,164,opacity),48));
     float cx=25,cy=26;int removed=-1;bool cleared=false;std::vector<std::string> preset;auto bare=[named=items||blocks](const std::string& name){const size_t colon=named?name.rfind(':'):std::string::npos;return colon==std::string::npos?name:name.substr(colon+1);};   // "minecraft:stone" -> "stone"; text typed by the player stays whole
     if((items||blocks)&&!fixed){
      // Icon grid: floor((width+6)/46) columns of square cells, 6 apart, "×" 9 units from the corner.
@@ -1019,7 +1035,7 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
      for(int i=0;i<(int)entries.size();++i){const float x=25+(i%cols)*(cell+6),y=cy+(i/cols)*(cell+6);const bool hover=Hover(R(x,y),ImVec2(cell*s,cell*s));
       d->AddRectFilled(R(x,y),R(x+cell,y+cell),Rgba(23,23,29,(hover?1.f:.92f)*opacity),0);DrawRegistryIcon(d,entries[i],blocks,R(x+cell*.18f,y+cell*.18f),R(x+cell*.82f,y+cell*.82f),opacity);
       if(hover){const ImVec2 cross=R(x+cell-9,y+9);d->AddCircleFilled(cross,7*s,Rgba(20,20,26,.9f*opacity));if(!DrawGlyph(d,nicons::k_x,ImVec2(cross.x-6*s,cross.y-6*s),12*s,Rgba(255,255,255,opacity))){d->AddLine(ImVec2(cross.x-3*s,cross.y-3*s),ImVec2(cross.x+3*s,cross.y+3*s),Rgba(255,255,255,opacity),1.3f*s);d->AddLine(ImVec2(cross.x-3*s,cross.y+3*s),ImVec2(cross.x+3*s,cross.y-3*s),Rgba(255,255,255,opacity),1.3f*s);}
-       ImGui::SetTooltip("%s",bare(entries[i]).c_str());}
+       UiTip(bare(entries[i]),"",s);}
       if(Hit(("##remove"+std::to_string(i)).c_str(),R(x+cell-16,y+2),ImVec2(14*s,14*s)))removed=i;}
      if(!entries.empty())cy+=((int)entries.size()+cols-1)/cols*(cell+6)+2;
      // Block ESP: clicking a cell opens that block's own style.
@@ -1067,10 +1083,10 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
     const bool enter=ImGui::InputTextWithHint("##add",lang::Visual(lang::Tr(fixed?(m.id=="no_particle"?"Add a particle...":"Add an option..."):items?"Add an item...":blocks?"Add a block...":"Add an entry...")),raw,sizeof(raw),ImGuiInputTextFlags_EnterReturnsTrue);buffer=raw;ImGui::PopStyleColor();ImGui::PopStyleVar(2);cy+=34;std::string add;
     if(!buffer.empty()){
      if(items||blocks){static const std::vector<std::string> particleNames(particleOptions,particleOptions+15);const auto& names=fixed?(setting.options.empty()?particleNames:setting.options):RegistryNames(blocks);
-      if(names.empty()){Label(d,regular,13*s,R(31,cy+5),"Load a world to select",Rgba(120,120,132,opacity));cy+=26;}
+      if(names.empty()){Label(d,regular,13*s,R(31,cy+5),"Load a world to select",Rgba(152,152,164,opacity));cy+=26;}
       else{std::string needle=buffer;std::transform(needle.begin(),needle.end(),needle.begin(),[](unsigned char ch){return (char)std::tolower(ch);});std::vector<const std::string*> found;
        for(auto& name:names){if(found.size()>=5)break;std::string plain=name;std::transform(plain.begin(),plain.end(),plain.begin(),[](unsigned char ch){return (char)std::tolower(ch);});if(plain.find(needle)==std::string::npos||std::find(entries.begin(),entries.end(),name)!=entries.end())continue;found.push_back(&name);}
-       if(found.empty()){Label(d,regular,13*s,R(31,cy+5),"No matching entries",Rgba(120,120,132,opacity));cy+=26;}
+       if(found.empty()){Label(d,regular,13*s,R(31,cy+5),"No matching entries",Rgba(152,152,164,opacity));cy+=26;}
        else{d->AddRectFilled(R(25,cy),R(273,cy+26.f*found.size()),Rgba(23,23,29,.92f*opacity),0);for(size_t i=0;i<found.size();++i){const bool hover=Hover(R(25,cy),ImVec2(248*s,26*s));if(hover)d->AddRectFilled(R(28,cy+1),R(270,cy+25),Rgba(255,255,255,.05f*opacity),0);
          if(!fixed){DrawRegistryIcon(d,*found[i],blocks,R(31,cy+3),R(51,cy+23),opacity);Label(d,regular,13*s,R(57,cy+5),Fit(regular,13,*found[i],206).c_str(),Rgba(224,224,230,opacity));}else Label(d,regular,13*s,R(35,cy+5),Fit(regular,13,*found[i],228).c_str(),Rgba(224,224,230,opacity));if(Hit(("##pick"+std::to_string(i)).c_str(),R(25,cy),ImVec2(248*s,26*s)))add=*found[i];cy+=26;}
         if(enter&&add.empty())add=*found[0];}}}
@@ -1087,7 +1103,7 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
     if(refusedSetting==&setting)if(const char* refused=binds::refusal())Label(d,regular,11*s,R(24,19),Fit(regular,11,refused,249).c_str(),Rgba(236,120,110,opacity));
     y+=33;
    }else{
-    rowLabel(pill("Not recovered",Rgba(255,255,255,.05f*opacity),Rgba(120,120,132,opacity),48));y+=33;
+    rowLabel(pill("Not recovered",Rgba(255,255,255,.05f*opacity),Rgba(152,152,164,opacity),48));y+=33;
    }
   }
   ImGui::PopID();
@@ -1353,7 +1369,7 @@ void DrawHud(ImTextureID logo){
   for(auto& line:lines)widest=std::max(widest,hudWidth(bold,18*k,line.c_str()));auto fill=Find(item,"background_color");auto tint=Find(item,"text_color");
   const ImVec4 ink=tint&&tint->kind=="color"?ParseColor(tint->text):ImVec4(1,1,1,1);const float count=(float)lines.size();
   place.lo=ImVec2(place.x,place.y);place.hi=ImVec2(place.x+widest+((background?10:0)+(shadow?1:0))*k,place.y+(18*count+2*(count-1)+(background?4:0)+(shadow?1:0))*k);
-  if(background)d->AddRectFilled(place.lo,place.hi,ImGui::ColorConvertFloat4ToU32(fill&&fill->kind=="color"?ParseColor(fill->text):ImVec4(0,0,0,.51f)),3*k);
+  if(background)d->AddRectFilled(place.lo,place.hi,ImGui::ColorConvertFloat4ToU32(fill&&fill->kind=="color"?ParseColor(fill->text):ImVec4(0,0,0,.51f)),0);
   for(size_t i=0;i<lines.size();++i){const ImVec2 at(place.x+(background?5:0)*k,place.y+(background?2:0)*k+i*20*k);const float offset=std::clamp(std::round(k),1.f,2.f);
    if(shadow)hudText(bold,18*k,ImVec2(at.x+offset,at.y+offset),lines[i].c_str(),ImGui::ColorConvertFloat4ToU32(ImVec4(0,0,0,ink.w*.6275f)));hudText(bold,18*k,at,lines[i].c_str(),ImGui::ColorConvertFloat4ToU32(ink));}
   stack+=place.hi.y-place.lo.y+8;drawn.push_back(id);};
@@ -1446,14 +1462,14 @@ void DrawHud(ImTextureID logo){
  // Bed Breaker: 140 x 30 progress bar, only while breaking.
  {static Module* bbm=ModuleById("bed_breaker");game::BbSnapshot sn{};{auto& s=game::BedBreaker();std::lock_guard<std::mutex> lock(s.guard);sn=s.snap;}
   if(bbm&&bbm->enabled&&(sn.state!=0||hudEditing)){auto& place=Place("bed_breaker",std::floor(io.DisplaySize.x*.45f),std::floor(io.DisplaySize.y*.66f));const float k=place.scale,x=place.x,y=place.y;
-   place.lo=ImVec2(x,y);place.hi=ImVec2(x+140*k,y+30*k);d->AddRectFilled(place.lo,place.hi,IM_COL32(15,15,20,175),4*k);
+   place.lo=ImVec2(x,y);place.hi=ImVec2(x+140*k,y+30*k);d->AddRectFilled(place.lo,place.hi,IM_COL32(15,15,20,175),0);
    const ImVec2 a(x+6*k,y+8*k),b(x+134*k,y+25*k);d->AddRectFilled(a,b,IM_COL32(255,255,255,40),1.5f*k);const float p=std::clamp(sn.progress,0.f,1.f);
    if(p>0)d->AddRectFilled(a,ImVec2(a.x+(b.x-a.x)*p,b.y),Acc(255/255.f),1.5f*k);
    char label[48];snprintf(label,sizeof(label),"%s %.0f%%",sn.uncover?"Uncovering":"Breaking",p*100);hudText(regular,16*k,ImVec2(x+6*k,y+4*k),label,IM_COL32(255,255,255,255));}}
  // Regen: 140 x 30 progress bar while mining (label Mining / Uncovering / Queued), default (0.45, 0.62) of the screen.
  {static Module* rgm=ModuleById("regen");game::RgSnapshot sn{};{auto& s=game::Regen();std::lock_guard<std::mutex> lock(s.guard);sn=s.snap;}
   if(rgm&&rgm->enabled&&(sn.state!=0||hudEditing)){auto& place=Place("regen",std::floor(io.DisplaySize.x*.45f),std::floor(io.DisplaySize.y*.62f));const float k=place.scale,x=place.x,y=place.y;
-   place.lo=ImVec2(x,y);place.hi=ImVec2(x+140*k,y+30*k);d->AddRectFilled(place.lo,place.hi,IM_COL32(15,15,20,175),4*k);
+   place.lo=ImVec2(x,y);place.hi=ImVec2(x+140*k,y+30*k);d->AddRectFilled(place.lo,place.hi,IM_COL32(15,15,20,175),0);
    const ImVec2 a(x+6*k,y+8*k),b(x+134*k,y+25*k);d->AddRectFilled(a,b,IM_COL32(255,255,255,40),1.5f*k);const float p=std::clamp(sn.progress,0.f,1.f);
    if(p>0)d->AddRectFilled(a,ImVec2(a.x+(b.x-a.x)*p,b.y),Acc(255/255.f),1.5f*k);
    const std::string name=sn.state?game::RegenLabel(sn):std::string("Mining");char label[48];snprintf(label,sizeof(label),"%s %.0f%%",name.c_str(),p*100);hudText(regular,16*k,ImVec2(x+6*k,y+4*k),label,IM_COL32(255,255,255,255));}}
@@ -1466,7 +1482,7 @@ void DrawHud(ImTextureID logo){
    place.lo=ImVec2(x,y);place.hi=ImVec2(x+260*k,y+(showHeading||showAxis?52:34)*k);
    auto pick=[&](const char* id,ImVec4 fallback){auto setting=Find(*direction,id);return setting&&setting->kind=="color"?ParseColor(setting->text):fallback;};
    const ImVec4 ink=pick("text_color",ImVec4(1,1,1,1)),accent=pick("accent_color",ImVec4(1,.333f,.333f,1));
-   if(Flag(*direction,"background",true))d->AddRectFilled(place.lo,place.hi,ImGui::ColorConvertFloat4ToU32(pick("background_color",ImVec4(0,0,0,.51f))),3*k);
+   if(Flag(*direction,"background",true))d->AddRectFilled(place.lo,place.hi,ImGui::ColorConvertFloat4ToU32(pick("background_color",ImVec4(0,0,0,.51f))),0);
    auto write=[&](ImFont* font,float size,ImVec2 at,const char* text,ImVec4 color){const float offset=std::clamp(std::round(size/18),1.f,2.f);if(shadow)hudText(font,size,ImVec2(at.x+offset,at.y+offset),text,ImGui::ColorConvertFloat4ToU32(ImVec4(0,0,0,color.w*.6275f)));hudText(font,size,at,text,ImGui::ColorConvertFloat4ToU32(color));};
    static const char* cardinals[8]={"N","NE","E","SE","S","SW","W","NW"};static const char* axes[4]={"-Z","+X","+Z","-X"};
    d->PushClipRect(place.lo,place.hi,true);
@@ -1503,7 +1519,7 @@ void DrawHud(ImTextureID logo){
    for(auto& row:rows)widest=std::max({widest,hudWidth(bold,13*k,row.first.c_str()),hudWidth(regular,12*k,row.second.c_str())});
    const float inset=showIcons?36*k:6*k;place.lo=ImVec2(place.x,place.y);place.hi=ImVec2(place.x+widest+inset+6*k,place.y+(rows.size()*26+(rows.size()-1)*4+12)*k);
    if(showIcons&&icons.count&&!hudEditing&&game::InstallScreenHook(WriteLog)==1){icons.enabled=true;icons.x=place.x;icons.y=place.y;icons.scale=k;static bool told=false;if(game::Icons().fault&&!told){told=true;if(WriteLog)WriteLog("Effect Display: a fault was caught while drawing icons; they are disabled until the game restarts");}static bool seen=false;if(!seen&&game::Icons().frames&&WriteLog){seen=true;WriteLog("Effect Display: first icons drawn by the game");}}
-   if(Flag(*effectDisplay,"background",false))d->AddRectFilled(place.lo,place.hi,ImGui::ColorConvertFloat4ToU32(pick("background_color",ImVec4(.08f,.07f,.11f,.69f))),5*k);
+   if(Flag(*effectDisplay,"background",false))d->AddRectFilled(place.lo,place.hi,ImGui::ColorConvertFloat4ToU32(pick("background_color",ImVec4(.08f,.07f,.11f,.69f))),0);
    auto write=[&](ImFont* font,float size,ImVec2 at,const char* text,ImVec4 color){const float offset=std::clamp(std::round(size/18),1.f,2.f);if(shadow)hudText(font,size,ImVec2(at.x+offset,at.y+offset),text,ImGui::ColorConvertFloat4ToU32(ImVec4(0,0,0,color.w*.6275f)));hudText(font,size,at,text,ImGui::ColorConvertFloat4ToU32(color));};
    for(size_t i=0;i<rows.size();++i){const float top=place.y+6*k+i*30*k;write(bold,13*k,ImVec2(place.x+inset,top),rows[i].first.c_str(),nameInk);write(regular,12*k,ImVec2(place.x+inset,top+14*k),rows[i].second.c_str(),timeInk);}
    stack+=place.hi.y-place.lo.y+8;drawn.push_back("effect_display");
@@ -1584,7 +1600,7 @@ void DrawHud(ImTextureID logo){
     auto& place=Place("target_hud",10,stack);const float k=place.scale,x=place.x,y=place.y;place.lo=ImVec2(x,y);place.hi=ImVec2(x+190*k,y+48*k);const bool shadow=Flag(*targetHud,"text_shadow",true);
     auto pick=[&](const char* id,ImVec4 fallback){auto setting=Find(*targetHud,id);return setting&&setting->kind=="color"?ParseColor(setting->text):fallback;};const ImVec4 ink=pick("text_color",ImVec4(1,1,1,1));ImVec4 back=pick("background_color",ImVec4(0,0,0,.588f));
     static float shown=0;static std::string shownName;if(shownName==target.name)shown+=(target.health-shown)*(1-std::exp(-12*io.DeltaTime));else{shown=target.health;shownName=target.name;}
-    const float flash=target.hurt*.45f;back.x+=(200/255.f-back.x)*flash;back.y+=(40/255.f-back.y)*flash;back.z+=(40/255.f-back.z)*flash;d->AddRectFilled(place.lo,place.hi,ImGui::ColorConvertFloat4ToU32(back),6*k);
+    const float flash=target.hurt*.45f;back.x+=(200/255.f-back.x)*flash;back.y+=(40/255.f-back.y)*flash;back.z+=(40/255.f-back.z)*flash;d->AddRectFilled(place.lo,place.hi,ImGui::ColorConvertFloat4ToU32(back),0);
     // head texture rebuilt only when the skin changes
     float textX=x+7*k;if(target.player&&target.actor&&UpdateImage&&GetImage){static uint64_t shownSkin=0;static double next=0;static bool valid=false;static std::vector<uint8_t> face(256*256*4);
      if(ImGui::GetTime()>=next){next=ImGui::GetTime()+.25;uint64_t skin=0;const int n=game::ReadHead(target.actor,face.data(),(int)face.size(),&skin);if(!n)valid=false;else if(skin!=shownSkin||!valid||!GetImage(0)){shownSkin=skin;valid=UpdateImage(0,face.data(),n,n)!=0;}}
@@ -1615,7 +1631,7 @@ void DrawHud(ImTextureID logo){
    auto pick=[&](const char* id,ImVec4 fallback){auto setting=Find(*playerList,id);return setting&&setting->kind=="color"?ParseColor(setting->text):fallback;};const ImVec4 ink=pick("text_color",ImVec4(1,1,1,1));
    const int count=(int)cells.size(),columns=(count+9)/10,rows=std::min(count,10);std::vector<float> widths(columns,0.f);for(int i=0;i<count;++i)widths[i/10]=std::max(widths[i/10],hudWidth(regular,16,cells[i].c_str()));
    float content=(columns-1)*18.f;for(float w:widths)content+=w;const float titleWidth=header?hudWidth(bold,16,title.c_str()):0,width=std::max(titleWidth,content)+12,height=rows*16+(rows-1)*3+(header?19:0)+12.f;
-   place.lo=ImVec2(place.x,place.y);place.hi=ImVec2(place.x+width*k,place.y+height*k);if(Flag(*playerList,"background",true))d->AddRectFilled(place.lo,place.hi,ImGui::ColorConvertFloat4ToU32(pick("background_color",ImVec4(0,0,0,.588f))),4*k);
+   place.lo=ImVec2(place.x,place.y);place.hi=ImVec2(place.x+width*k,place.y+height*k);if(Flag(*playerList,"background",true))d->AddRectFilled(place.lo,place.hi,ImGui::ColorConvertFloat4ToU32(pick("background_color",ImVec4(0,0,0,.588f))),0);
    auto write=[&](ImFont* font,ImVec2 at,const char* text){const float offset=std::clamp(std::round(16*k/18),1.f,2.f);if(shadow)hudText(font,16*k,ImVec2(at.x+offset,at.y+offset),text,ImGui::ColorConvertFloat4ToU32(ImVec4(0,0,0,ink.w*.6275f)));hudText(font,16*k,at,text,ImGui::ColorConvertFloat4ToU32(ink));};
    if(header)write(bold,ImVec2(place.x+(width-titleWidth)*k*.5f,place.y+6*k),title.c_str());
    float x=place.x+6*k;for(int i=0;i<count;++i){if(i&&i%10==0)x+=(widths[i/10-1]+18)*k;write(regular,ImVec2(x,place.y+(6+(header?19:0)+(i%10)*19)*k),cells[i].c_str());}
@@ -1649,7 +1665,7 @@ void DrawHud(ImTextureID logo){
    const float along=n?n*20+2*(n-1.f):20,cell=widest>0?22.f:20.f,width=!n?30:vertical?widest+cell+10:along+10,height=!n?30:vertical?along+10:cell+(widest>0?12:0)+10;
    place.lo=ImVec2(place.x,place.y);place.hi=ImVec2(place.x+width*k,place.y+height*k);
    auto pick=[&](const char* id,ImVec4 fallback){auto setting=Find(*armorHud,id);return setting&&setting->kind=="color"?ParseColor(setting->text):fallback;};const ImVec4 ink=pick("color",ImVec4(1,1,1,1));
-   if(Flag(*armorHud,"background",false)&&(n||hudEditing))d->AddRectFilled(place.lo,place.hi,ImGui::ColorConvertFloat4ToU32(pick("background_color",ImVec4(0,0,0,.588f))),4*k);
+   if(Flag(*armorHud,"background",false)&&(n||hudEditing))d->AddRectFilled(place.lo,place.hi,ImGui::ColorConvertFloat4ToU32(pick("background_color",ImVec4(0,0,0,.588f))),0);
    for(int i=0;i<n;++i){if(!result.text[i][0])continue;const float w=hudWidth(regular,12*k,result.text[i]),offset=std::clamp(std::round(12*k/18),1.f,2.f);
     const ImVec2 at=vertical?ImVec2(place.x+27*k,place.y+5*k+i*22*k+(20*k-12*k)/2):ImVec2(place.x+5*k+i*22*k+(20*k-w)/2,place.y+27*k);
     if(shadow)hudText(regular,12*k,ImVec2(at.x+offset,at.y+offset),result.text[i],ImGui::ColorConvertFloat4ToU32(ImVec4(0,0,0,ink.w*.6275f)));hudText(regular,12*k,at,result.text[i],ImGui::ColorConvertFloat4ToU32(ink));}
@@ -1672,7 +1688,7 @@ void DrawHud(ImTextureID logo){
    const float along=n?n*20+2*(n-1.f):20,width=!n?30:vertical?widest+32:along+10,height=!n?30:vertical?along+10:44;
    place.lo=ImVec2(place.x,place.y);place.hi=ImVec2(place.x+width*k,place.y+height*k);
    auto pick=[&](const char* id,ImVec4 fallback){auto setting=Find(*itemCounter,id);return setting&&setting->kind=="color"&&setting->text.size()==9?ParseColor(setting->text):fallback;};const ImVec4 ink=pick("text_color",ImVec4(1,1,1,1));
-   if(Flag(*itemCounter,"background",false)&&(n||hudEditing))d->AddRectFilled(place.lo,place.hi,ImGui::ColorConvertFloat4ToU32(pick("background_color",ImVec4(0,0,0,.588f))),4*k);
+   if(Flag(*itemCounter,"background",false)&&(n||hudEditing))d->AddRectFilled(place.lo,place.hi,ImGui::ColorConvertFloat4ToU32(pick("background_color",ImVec4(0,0,0,.588f))),0);
    for(int i=0;i<n;++i){const float w=hudWidth(regular,12*k,text[i]),offset=std::clamp(std::round(12*k/18),1.f,2.f);
     const ImVec2 at=vertical?ImVec2(place.x+27*k,place.y+5*k+i*22*k+(20*k-12*k)/2):ImVec2(place.x+5*k+i*22*k+(20*k-w)/2,place.y+27*k);
     if(shadow)hudText(regular,12*k,ImVec2(at.x+offset,at.y+offset),text[i],ImGui::ColorConvertFloat4ToU32(ImVec4(0,0,0,ink.w*.6275f)));hudText(regular,12*k,at,text[i],ImGui::ColorConvertFloat4ToU32(ink));}
@@ -1714,9 +1730,9 @@ void DrawHud(ImTextureID logo){
   // Item Name format: separate hook, installed only when the format differs from the default "{name}".
   {auto& format=game::Format();auto setting=natives[3]?Find(*natives[3],"format"):nullptr;const std::string wanted=setting&&!setting->text.empty()?setting->text:std::string("{name}");   /* default: "{name}" */const bool on=natives[3]&&natives[3]->enabled&&wanted!="{name}";static bool hooked=false;if(on&&!hooked){hooked=true;game::InstallPopupHook(WriteLog);}
    AcquireSRWLockExclusive(&format.lock);format.enabled=on;strncpy_s(format.format,wanted.c_str(),_TRUNCATE);ReleaseSRWLockExclusive(&format.lock);static bool told=false;if(format.seen&&!told&&WriteLog){told=true;WriteLog(format.clipped?"Item Name: first item text rewritten (clipped to the game's buffer)":"Item Name: first item text rewritten");}}}
- // ---- Notifications: 344-wide cards, radius 14, top-left at (16, 16), gap 8; 0.26 s entrance with a 28 px slide,
- // 0.2 s exit, 3 s duration, at most four. Background #121119 at 66 %, 10 % white border, 16 % white top line;
- // #2a2833 disc of 40 with the initial, title #f5f4fa, body #bfbbcb.
+ // ---- Notifications: 344-wide square cards, top-left at (16, 16), gap 8; 0.26 s entrance with a 28 px slide,
+ // 0.2 s exit, 3 s duration, at most four. The menu's panel colour at 92 %, its border, the
+ // theme's bar on the left and a 40-wide badge with the initial.
  // Only the offline kinds exist: module toggled by its key ("Enabled" / "Disabled") and configs.
  {static Module* notifications=ModuleById("notifications");struct Card{std::string title,body,fitted;float age=0,left=3,leaving=-1,y=-1;};static std::vector<Card> cards;
   {std::vector<Told> told;{std::lock_guard<std::mutex> lock(toldGuard);told.swap(toldNotices);}
@@ -1727,10 +1743,10 @@ void DrawHud(ImTextureID logo){
    for(auto& card:cards){card.age+=dt;if(card.leaving<0){card.left-=dt;if(card.left<=0)card.leaving=0;}else card.leaving+=dt;const float h=64;if(card.y<0)card.y=target;card.y+=(target-card.y)*(1-std::exp(-18*dt));target+=h+8;
     const float t=std::clamp(card.age/.26f,0.f,1.f),shown=((2.3f*t-5.6f)*t+4.3f)*t,alpha=std::clamp(shown,0.f,1.f)*(card.leaving<0?1.f:std::clamp(1-card.leaving/.2f,0.f,1.f)),x=16-28*(1-shown),y=card.y;if(alpha<=0)continue;
     auto tint=[&](int red,int green,int blue,float opacity){return IM_COL32(red,green,blue,(int)(255*std::clamp(opacity*alpha,0.f,1.f)));};
-    d->AddRectFilled(ImVec2(x,y),ImVec2(x+344,y+h),tint(18,17,25,.66f),14);d->AddRect(ImVec2(x,y),ImVec2(x+344,y+h),tint(255,255,255,.1f),14,0,1);d->AddLine(ImVec2(x+14,y+.5f),ImVec2(x+330,y+.5f),tint(255,255,255,.16f),1);
-    d->AddCircleFilled(ImVec2(x+32,y+32),20,tint(42,40,51,1));const char initial[2]={card.title.empty()?'?':(char)std::toupper((unsigned char)card.title[0]),0};const float iw=hudWidth(bold,17,initial);hudText(bold,17,ImVec2(x+32-iw/2,y+32-10),initial,tint(191,187,203,1));
+    d->AddRectFilled(ImVec2(x,y),ImVec2(x+344,y+h),tint(15,15,20,.92f),0);d->AddRect(ImVec2(x,y),ImVec2(x+344,y+h),tint(52,52,62,1),0,0,1);d->AddRectFilled(ImVec2(x,y),ImVec2(x+3,y+h),Acc(alpha),0);
+    d->AddRectFilled(ImVec2(x+12,y+12),ImVec2(x+52,y+52),AccDeep(alpha),0);const char initial[2]={card.title.empty()?'?':(char)std::toupper((unsigned char)card.title[0]),0};const float iw=hudWidth(bold,17,initial);hudText(bold,17,ImVec2(x+32-iw/2,y+32-10),initial,tint(255,255,255,1));
     hudText(bold,14,ImVec2(x+64,y+14),card.title.c_str(),tint(245,244,250,1));if(card.fitted.empty()){card.fitted=card.body;if(hudWidth(regular,13,card.fitted.c_str())>266){while(!card.fitted.empty()&&hudWidth(regular,13,(card.fitted+"...").c_str())>266){while(!card.fitted.empty()&&((unsigned char)card.fitted.back()&0xC0)==0x80)card.fitted.pop_back();if(!card.fitted.empty())card.fitted.pop_back();}card.fitted+="...";}}   // the body fits the card (344 - 64 - 14)
-    hudText(regular,13,ImVec2(x+64,y+34),card.fitted.c_str(),tint(191,187,203,1));}
+    hudText(regular,13,ImVec2(x+64,y+34),card.fitted.c_str(),tint(200,200,210,1));}
    cards.erase(std::remove_if(cards.begin(),cards.end(),[](const Card& card){return card.leaving>=.2f;}),cards.end());}}
  // ---- Debug Overlay: font 14 x Scale, line 16, padding 2, black background at Background Opacity, text #e0e0e0,
  // black shadow 160. Left column: header, performance, position / world / player / network; right column (right-
@@ -2472,8 +2488,8 @@ void DrawHud(ImTextureID logo){
   auto& place=Place("keystrokes",10,stack);const float k=place.scale;auto fill=Find(*keys,"background_color");auto tint=Find(*keys,"color");const ImVec4 base=fill&&fill->kind=="color"?ParseColor(fill->text):ImVec4(0,0,0,.51f),ink=tint&&tint->kind=="color"?ParseColor(tint->text):ImVec4(1,1,1,1);
   const bool background=Flag(*keys,"background",true),shadow=Flag(*keys,"text_shadow",true);const float size=12*k/FontEmFactor;
   auto key=[&](const char* label,int vk,float x,float y,float w,float h){const bool down=vk>0&&(AsyncKey(vk)&0x8000)!=0;ImVec2 a(place.x+x*k,place.y+y*k),b(place.x+(x+w)*k,place.y+(y+h)*k);
-   if(down)d->AddRectFilled(a,b,ImGui::ColorConvertFloat4ToU32(ImVec4(ink.x,ink.y,ink.z,ink.w*.75f)),4*k);else if(background)d->AddRectFilled(a,b,ImGui::ColorConvertFloat4ToU32(base),4*k);
-   d->AddRect(a,b,ImGui::ColorConvertFloat4ToU32(ImVec4(ink.x,ink.y,ink.z,ink.w*.65f)),4*k,0,std::max(1.f,k));
+   if(down)d->AddRectFilled(a,b,ImGui::ColorConvertFloat4ToU32(ImVec4(ink.x,ink.y,ink.z,ink.w*.75f)),0);else if(background)d->AddRectFilled(a,b,ImGui::ColorConvertFloat4ToU32(base),0);
+   d->AddRect(a,b,ImGui::ColorConvertFloat4ToU32(ImVec4(ink.x,ink.y,ink.z,ink.w*.65f)),0,0,std::max(1.f,k));
    if(!label[0]){d->AddLine(ImVec2((a.x+b.x)/2-w*.2f*k,(a.y+b.y)/2),ImVec2((a.x+b.x)/2+w*.2f*k,(a.y+b.y)/2),ImGui::ColorConvertFloat4ToU32(ImVec4(down?.08f:ink.x,down?.07f:ink.y,down?.1f:ink.z,ink.w*.65f)),std::max(1.f,2*k));return;}
    const ImVec2 at((a.x+b.x-TextWidth(bold,size,label))/2,(a.y+b.y)/2-.7f*size);const float offset=std::max(1.f,std::round(12*k/18));
    if(shadow&&!down)Label(d,bold,size,ImVec2(at.x+offset,at.y+offset),label,Rgba(0,0,0,.6275f*ink.w));Label(d,bold,size,at,label,down?Rgba(20,19,27):ImGui::ColorConvertFloat4ToU32(ink));};
@@ -2484,7 +2500,7 @@ void DrawHud(ImTextureID logo){
   for(int i=0;i<7;++i){keystrokeDrawn[i]=false;if(i>=5&&!mice)continue;const int code=custom[i]?custom[i]:game[i];const bool waiting=hudEditing&&keystrokeListening==i;
    const std::string label=waiting?"...":i==4?"":BindingLabel(code);key(label.c_str(),waiting?0:BindingVk(code),spots[i][0],spots[i][1],spots[i][2],spots[i][3]);
    keystrokeRects[i][0]=ImVec2(place.x+spots[i][0]*k,place.y+spots[i][1]*k);keystrokeRects[i][1]=ImVec2(place.x+(spots[i][0]+spots[i][2])*k,place.y+(spots[i][1]+spots[i][3])*k);keystrokeDrawn[i]=true;
-   if(waiting)d->AddRect(keystrokeRects[i][0],keystrokeRects[i][1],Acc(1),4*k,0,std::max(1.f,2*k));}
+   if(waiting)d->AddRect(keystrokeRects[i][0],keystrokeRects[i][1],Acc(1),0,0,std::max(1.f,2*k));}
   place.lo=ImVec2(place.x,place.y);place.hi=ImVec2(place.x+72*k,place.y+height*k);stack+=height*k+8;drawn.push_back("keystrokes");
  }
  // ---- Spotify Manager: 320 x 110 card, default position (0.02, 0.98). Six-layer black shadow at 2.5 %, #1b1b1b fill at
@@ -2502,14 +2518,13 @@ void DrawHud(ImTextureID logo){
    auto& place=Place("spotify_manager",10,io.DisplaySize.y-130);const float k=place.scale,x=place.x,y=place.y,left=x+108*k,right=left+198*k;place.lo=ImVec2(x,y);place.hi=ImVec2(x+320*k,y+110*k);
    const bool interactive=MenuIsOpen()&&!hudEditing;auto tone=[&](int red,int green,int blue,float alpha){return IM_COL32(red,green,blue,(int)(std::clamp(alpha*a,0.f,1.f)*255));};
    // blur under the card: same primitive as the menu background blur (RequestBlur), game frame blurred and clipped to
-   // the card, radius 20*s
-   if(RequestBlur&&!review){const ImVec2 screen=io.DisplaySize;if(screen.x>0&&screen.y>0)if(auto blurred=RequestBlur(d))d->AddImageRounded(blurred,place.lo,place.hi,ImVec2(place.lo.x/screen.x,place.lo.y/screen.y),ImVec2(place.hi.x/screen.x,place.hi.y/screen.y),IM_COL32(255,255,255,(int)(std::clamp(a,0.f,1.f)*255)),20*k);}
-   for(int i=6;i>=1;--i)d->AddRectFilled(ImVec2(x-i*k,y-i*k+3*k),ImVec2(x+(320+i)*k,y+(113+i)*k),tone(0,0,0,.025f),(20+i)*k);
-   d->AddRectFilled(place.lo,place.hi,tone(27,27,27,.96f),20*k);d->AddRect(place.lo,place.hi,tone(255,255,255,.06f),20*k,0,1);
+   // the card
+   if(RequestBlur&&!review){const ImVec2 screen=io.DisplaySize;if(screen.x>0&&screen.y>0)if(auto blurred=RequestBlur(d))d->AddImageRounded(blurred,place.lo,place.hi,ImVec2(place.lo.x/screen.x,place.lo.y/screen.y),ImVec2(place.hi.x/screen.x,place.hi.y/screen.y),IM_COL32(255,255,255,(int)(std::clamp(a,0.f,1.f)*255)),0);}
+   d->AddRectFilled(place.lo,place.hi,tone(15,15,20,.92f),0);d->AddRect(place.lo,place.hi,tone(52,52,62,1),0,0,1);d->AddRectFilled(place.lo,ImVec2(place.lo.x+3*k,place.hi.y),Acc(a),0);
    static unsigned shownCover=0;static int coverW=0,coverH=0;static double nextCover=0;bool haveCover=false;
    if(!review&&UpdateImage&&GetImage){if(ImGui::GetTime()>=nextCover){nextCover=ImGui::GetTime()+.5;static std::vector<unsigned char> pixels;int w=0,h=0;const unsigned serial=media::Cover(&pixels,&w,&h);if(!serial)shownCover=0;else if(serial!=shownCover||!GetImage(1)){if(UpdateImage(1,pixels.data(),w,h)){shownCover=serial;coverW=w;coverH=h;}}}
     haveCover=shownCover&&GetImage(1)&&state.available&&coverW>0&&coverH>0;}
-   if(haveCover){const float ratio=(float)coverW/coverH;ImVec2 uv0(0,0),uv1(1,1);if(ratio<=1){uv0.y=(1-ratio)/2;uv1.y=1-uv0.y;}else{uv0.x=(1-1/ratio)/2;uv1.x=1-uv0.x;}d->AddImageRounded(GetImage(1),ImVec2(x+12*k,y+12*k),ImVec2(x+96*k,y+96*k),uv0,uv1,tone(255,255,255,1),10*k);}
+   if(haveCover){const float ratio=(float)coverW/coverH;ImVec2 uv0(0,0),uv1(1,1);if(ratio<=1){uv0.y=(1-ratio)/2;uv1.y=1-uv0.y;}else{uv0.x=(1-1/ratio)/2;uv1.x=1-uv0.x;}d->AddImageRounded(GetImage(1),ImVec2(x+12*k,y+12*k),ImVec2(x+96*k,y+96*k),uv0,uv1,tone(255,255,255,1),0);}
    else if(logo){const float w=60*k,h=w;   /* square Nickel mark */const ImVec2 corner(x+12*k+(84*k-w)/2,y+12*k+(84*k-h)/2);d->AddImage(logo,corner,ImVec2(corner.x+w,corner.y+h),ImVec2(0,0),ImVec2(1,1),tone(255,255,255,1));}
    const std::string title=state.available?state.title:std::string("Spotify"),second=state.available?state.artist:std::string(state.error?"Media controls unavailable":"Open Spotify to start listening");
    d->PushClipRect(ImVec2(left,y),ImVec2(right,y+110*k),true);hudText(bold,14*k,ImVec2(left,y+13*k),title.c_str(),tone(250,250,250,1));hudText(regular,12*k,ImVec2(left,y+34*k),second.c_str(),tone(145,145,145,1));d->PopClipRect();
@@ -2727,8 +2742,8 @@ void DrawConfigs(ImVec2 origin,float s,float opacity){
  static float age=0;static int lastFrame=-2;if(ImGui::GetFrameCount()!=lastFrame+1||opacity<.05f)age=0;lastFrame=ImGui::GetFrameCount();age+=io.DeltaTime;
  configSection=0;
  const float listTop=top+42*U,areaW=right-left;
- auto message=[&](const std::string& text,float y){const float rest=1-std::clamp(age/.22f,0.f,1.f);Label(d,regular,12.5f*U*s,P(left+(areaW-TextWidth(regular,12.5f*U,text.c_str()))/2,y+24*U-.7f*12.5f*U),text.c_str(),Rgba(120,120,132,(1-rest*rest*rest)*opacity));};
- auto magnifier=[&](float x,float y){if(DrawGlyph(d,nicons::k_search,P(x-6.5f,y-6.5f),15*s,Rgba(120,120,132,opacity)))return;d->AddCircle(P(x-1.2f,y-1.2f),5*s,Rgba(120,120,132,opacity),0,1.5f*s);d->AddLine(P(x+2.5f,y+2.5f),P(x+6.3f,y+6.3f),Rgba(120,120,132,opacity),1.5f*s);};
+ auto message=[&](const std::string& text,float y){const float rest=1-std::clamp(age/.22f,0.f,1.f);Label(d,regular,12.5f*U*s,P(left+(areaW-TextWidth(regular,12.5f*U,text.c_str()))/2,y+24*U-.7f*12.5f*U),text.c_str(),Rgba(152,152,164,(1-rest*rest*rest)*opacity));};
+ auto magnifier=[&](float x,float y){if(DrawGlyph(d,nicons::k_search,P(x-6.5f,y-6.5f),15*s,Rgba(152,152,164,opacity)))return;d->AddCircle(P(x-1.2f,y-1.2f),5*s,Rgba(152,152,164,opacity),0,1.5f*s);d->AddLine(P(x+2.5f,y+2.5f),P(x+6.3f,y+6.3f),Rgba(152,152,164,opacity),1.5f*s);};
  {
   // search, then Import / Export (64 u each) and the 76 u "New config" button, 8 u apart
   UiInput("##mine-search","Search your configs",configSearch,sizeof(configSearch),P(left,top),areaW-228*U,32*U,34*U,s,opacity);magnifier(left+17*U,top+16*U);
@@ -2767,7 +2782,7 @@ void DrawConfigs(ImVec2 origin,float s,float opacity){
    {const bool waiting=listening==-200-i;auto bound=configKeyNames.find(name);const char* value=waiting?"Press a key...":bound==configKeyNames.end()?"None":bound->second.c_str();const float w=std::max(76*U,TextWidth(bold,11*U,value)+20*U);const ImVec2 klo=R(edge-w,15*U),khi=R(edge,41*U);
     const float h=Animate("mine-keybind"+name,opened&&ImGui::IsMouseHoveringRect(klo,khi)?1.f:0.f,io.DeltaTime),r=Animate("mine-recording"+name,waiting?1.f:0.f,io.DeltaTime,14),fill=.08f+.04f*h;
     list->AddRectFilled(klo,khi,ToU32(MixColor(ImVec4(1,1,1,1),themeLive.accentDeep,r),(fill+(.42f-fill)*r)*a),0);
-    Label(list,bold,11*U*s,R(edge-w+(w-TextWidth(bold,11*U,value))/2,28*U-.7f*11*U),value,!waiting&&bound==configKeyNames.end()?Rgba(120,120,132,a):Rgba(190+(int)(65*r),190+(int)(65*r),198+(int)(57*r),a));
+    Label(list,bold,11*U*s,R(edge-w+(w-TextWidth(bold,11*U,value))/2,28*U-.7f*11*U),value,!waiting&&bound==configKeyNames.end()?Rgba(152,152,164,a):Rgba(190+(int)(65*r),190+(int)(65*r),198+(int)(57*r),a));
     if(Hit("##mine-keybind",klo,ImVec2(w*s,26*U*s))){listening=waiting?-1:-200-i;handled=true;}
     if(bound!=configKeyNames.end()){const ImVec2 c=R(edge-w-17*U,28*U);const float cross=ImGui::IsMouseHoveringRect(R(edge-w-30*U,15*U),R(edge-w-4*U,41*U))?1.f:.75f;list->AddLine(ImVec2(c.x-4*s,c.y-4*s),ImVec2(c.x+4*s,c.y+4*s),Rgba(170,170,180,cross*a),1.5f*s);list->AddLine(ImVec2(c.x+4*s,c.y-4*s),ImVec2(c.x-4*s,c.y+4*s),Rgba(170,170,180,cross*a),1.5f*s);
      if(Hit("##mine-keybind-clear",R(edge-w-30*U,15*U),ImVec2(26*U*s,26*U*s))){SetConfigKey(name,0,"");Say("Cleared the key for '"+name+"'.");handled=true;}edge-=30*U;}
@@ -2777,7 +2792,7 @@ void DrawConfigs(ImVec2 origin,float s,float opacity){
    const std::string title=Fit(bold,14*U,name,edge-14*U-badges);Label(list,bold,14*U*s,R(14*U,9*U+19.124f*U*.5f-.7f*14*U),title.c_str(),Rgba(255,255,255,a));
    if(badge){const float bx=14*U+TextWidth(bold,14*U,title.c_str())+7*U,bw=TextWidth(bold,9.5f*U,badge)+12*U,by=9*U+19.124f*U*.52f-8*U;const bool edited=configEdited;
     list->AddRectFilled(R(bx,by),R(bx+bw,by+16*U),edited?Rgba(255,255,255,.12f*a):AccDeep(a),0);Label(list,bold,9.5f*U*s,R(bx+6*U,by+8*U-.7f*9.5f*U),badge,edited?Rgba(170,170,180,a):Rgba(255,255,255,a));}
-   Label(list,regular,11.5f*U*s,R(14*U,9*U+19.124f*U+2*U+15.709f*U*.5f-.7f*11.5f*U),("Updated "+TimeAgo(ConfigFile(name))).c_str(),Rgba(148,148,160,a));
+   Label(list,regular,11.5f*U*s,R(14*U,9*U+19.124f*U+2*U+15.709f*U*.5f-.7f*11.5f*U),("Updated "+TimeAgo(ConfigFile(name))).c_str(),Rgba(178,178,190,a));
    if(!handled&&Hit("##mine-row",lo,ImVec2(areaW*s,56*U*s))){configSelected=name;renaming=false;deleteArmed=-1;}
    ImGui::PopID();}
   ImGui::SetCursorPosY(configListed.size()*62*U*s);ImGui::Dummy(ImVec2(1,1));FadeEdges(s,opacity);ImGui::EndChild();
@@ -2803,14 +2818,14 @@ void DrawConfigPanel(ImVec2 origin,float s,float opacity){
  static std::string shownFor="\x01";static float since=0;if(shownFor!=configSelected||opacity<.05f){shownFor=configSelected;since=0;}since+=io.DeltaTime;const float rest=1-std::clamp(since/.2f,0.f,1.f),e=1-rest*rest*rest,a=opacity*e;
  float y=16+(1-e)*6*U;auto take=[&](float height,float gap){const float at=y;y+=(height+gap)*U;return at;};
  const std::string name=configSection==0?configSelected:"";
- if(name.empty()){const float at=take(20,10);Label(d,regular,12.5f*U*s,P(x0,at+10*U-.7f*12.5f*U),configSection==0?"Select a config to see its details.":"Select a config to see its details.",Rgba(148,148,160,a));EndWindow();ImGui::PopStyleVar(2);return;}
+ if(name.empty()){const float at=take(20,10);Label(d,regular,12.5f*U*s,P(x0,at+10*U-.7f*12.5f*U),configSection==0?"Select a config to see its details.":"Select a config to see its details.",Rgba(178,178,190,a));EndWindow();ImGui::PopStyleVar(2);return;}
  const bool current=name==currentConfig;const std::wstring file=ConfigFile(name);
  if(renaming){const float at=take(32,10);const bool entered=UiInput("##rename","Config name",renameText,sizeof(renameText),P(x0,at),width-62*U,32*U,10*U,s,a);
   if(UiButton(d,"rename-save","Save",P(x0+width-56*U,at),56*U,32*U,1,true,a,s)||entered){const std::string wanted=CleanConfigName(renameText);auto names=ConfigNames();
    if(!wanted.empty()&&wanted!=name&&std::find(names.begin(),names.end(),wanted)==names.end()&&MoveFileW(file.c_str(),ConfigFile(wanted).c_str())){auto key=configKeys.find(name);if(key!=configKeys.end()){const int code=key->second;const std::string keyName=configKeyNames[name];SetConfigKey(name,0,"");SetConfigKey(wanted,code,keyName);}if(current)SetCurrentConfig(wanted);configSelected=wanted;shownFor=wanted;}
    renaming=false;EndWindow();ImGui::PopStyleVar(2);return;}
  }else{const float at=take(22,4);Label(d,bold,17*U*s,P(x0,at+11*U-.7f*17*U),Fit(bold,17*U,name,width).c_str(),Rgba(255,255,255,a));}
- {const float at=take(16,10);Label(d,regular,12*U*s,P(x0,at+8*U-.7f*12*U),"Updated",Rgba(148,148,160,a));Label(d,regular,12*U*s,P(x0+TextWidth(regular,12*U,"Updated "),at+8*U-.7f*12*U),TimeAgo(file).c_str(),Rgba(224,224,230,a));}
+ {const float at=take(16,10);Label(d,regular,12*U*s,P(x0,at+8*U-.7f*12*U),"Updated",Rgba(178,178,190,a));Label(d,regular,12*U*s,P(x0+TextWidth(regular,12*U,"Updated "),at+8*U-.7f*12*U),TimeAgo(file).c_str(),Rgba(224,224,230,a));}
  {const float at=take(1,10);d->AddLine(P(x0,at),P(x0+width,at),Rgba(255,255,255,.07f*a),U*s);}
  // MODULES: number of enabled modules in this config, then one bar per category (74 u label, 4 u bar, total on the right)
  {static const char* categories[]={"Combat","Movement","Player","Visuals","Utility","HUD"};int counts[6]{},total=0,most=1;
@@ -2820,9 +2835,9 @@ void DrawConfigPanel(ImVec2 origin,float s,float opacity){
    if(seen.file!=file||!stat||CompareFileTime(&info.ftLastWriteTime,&seen.written)||info.nFileSizeLow!=seen.size){seen.file=file;seen.written=info.ftLastWriteTime;seen.size=info.nFileSizeLow;seen.total=0;seen.most=1;for(int& c:seen.counts)c=0;
     for(auto& item:modules)if(GetPrivateProfileIntW(Wide(item.id).c_str(),L"enabled",0,file.c_str())){++seen.total;for(int i=0;i<6;++i)if(item.category==categories[i])seen.most=std::max(seen.most,++seen.counts[i]);}}}
   total=seen.total;most=seen.most;for(int i=0;i<6;++i)counts[i]=seen.counts[i];
-  float at=take(12,6);Label(d,bold,10.5f*U*s,P(x0,at+6*U-.7f*10.5f*U),"MODULES",Rgba(120,120,132,a));Label(d,bold,10.5f*U*s,P(x0+TextWidth(bold,10.5f*U,"MODULES")+8*U,at+6*U-.7f*10.5f*U),std::to_string(total).c_str(),Rgba(224,224,230,a));
+  float at=take(12,6);Label(d,bold,10.5f*U*s,P(x0,at+6*U-.7f*10.5f*U),"MODULES",Rgba(152,152,164,a));Label(d,bold,10.5f*U*s,P(x0+TextWidth(bold,10.5f*U,"MODULES")+8*U,at+6*U-.7f*10.5f*U),std::to_string(total).c_str(),Rgba(224,224,230,a));
   for(int i=0;i<6;++i){at=take(14,6);const std::string count=std::to_string(counts[i]);const float fill=Animate(std::string("bar")+categories[i],(float)counts[i]/most,io.DeltaTime,10),barLeft=x0+74*U,barRight=x0+width-30*U;
-   Label(d,regular,11.5f*U*s,P(x0,at+7*U-.7f*11.5f*U),categories[i],Rgba(170,170,180,a));Label(d,regular,11.5f*U*s,P(x0+width-TextWidth(regular,11.5f*U,count.c_str()),at+7*U-.7f*11.5f*U),count.c_str(),Rgba(148,148,160,a));
+   Label(d,regular,11.5f*U*s,P(x0,at+7*U-.7f*11.5f*U),categories[i],Rgba(170,170,180,a));Label(d,regular,11.5f*U*s,P(x0+width-TextWidth(regular,11.5f*U,count.c_str()),at+7*U-.7f*11.5f*U),count.c_str(),Rgba(178,178,190,a));
    d->AddRectFilled(P(barLeft,at+5*U),P(barRight,at+9*U),Rgba(255,255,255,.1f*a),0);if(fill>.001f)d->AddRectFilled(P(barLeft,at+5*U),P(barLeft+(barRight-barLeft)*fill,at+9*U),AccDeep(a),0);}}
  const float half=(width-6*U)/2;
  {const float at=take(32,6);if(UiButton(d,"details-load",current?"Active":"Load",P(x0,at),half,32*U,1,!current,a,s))LoadConfig(name);
@@ -2894,10 +2909,12 @@ void DrawMenuSettings(ImVec2 origin,float s,float opacity){
   top=y;Label(d,bold,13.5f*U*s,at(2*U,16*U-.7f*13.5f*U),text,Acc(a));y+=34*U;};
  // row: 52 u + 6 u, radius 12 u, fill (12,11,16) 55 % -> (28,26,38) 75 % on hover, 5 % white border, title 18.441 u,
  // description 15.709 u
- auto row=[&](const std::string& id,const char* title,const char* description){const float e=enter(index++),a=opacity*e;top=y+(1-e)*8*U;const ImVec2 lo=at(0,0),hi=at(areaW,52*U);
+ auto row=[&](const std::string& id,const char* title,const char* description,float control=168){const float room=areaW-(control+24)*U;const float e=enter(index++),a=opacity*e;top=y+(1-e)*8*U;const ImVec2 lo=at(0,0),hi=at(areaW,52*U);
   const float hover=Animate("row-hover"+id,opened&&ImGui::IsMouseHoveringRect(lo,hi)?1.f:0.f,io.DeltaTime);
   if(hover>.001f)d->AddRectFilled(lo,hi,Rgba(20,20,27,hover*a),0);d->AddLine(ImVec2(lo.x+12*U*s,hi.y+3*U*s),ImVec2(hi.x-12*U*s,hi.y+3*U*s),Rgba(26,26,33,a),U*s);
-  Label(d,semibold,13.5f*U*s,at(12*U,10),Fit(semibold,13.5f*U,title,areaW-192*U).c_str(),Rgba(255,255,255,a));Label(d,regular,11.5f*U*s,at(12*U,31.3f),Fit(regular,11.5f*U,description,areaW-192*U).c_str(),Rgba(130,130,142,a));y+=58*U;return a;};
+  Label(d,semibold,13.5f*U*s,at(12*U,10),Fit(semibold,13.5f*U,title,room).c_str(),Rgba(255,255,255,a));Label(d,regular,11.5f*U*s,at(12*U,31.3f),Fit(regular,11.5f*U,description,room).c_str(),Rgba(168,168,180,a));
+  if(opened&&ImGui::IsWindowHovered()&&ImGui::IsMouseHoveringRect(lo,ImVec2(lo.x+(12*U+room)*s,hi.y))&&TextWidth(regular,11.5f*U,description)>room)UiTip(title,description,s);
+  y+=58*U;return a;};
  // generic button: 28 u tall; style 0 neutral, 1 solid purple, 3 red; disabled = 40 %; pressed offset of 1 u
  auto button=[&](const std::string& id,const char* label,float right,float width,int style,bool enabled,float a){const float x0=right-width;const ImVec2 lo=at(x0,12*U),hi=at(right,40*U);
   const bool over=enabled&&opened&&ImGui::IsMouseHoveringRect(lo,hi);const float h=Animate("button"+id,over?1.f:0.f,io.DeltaTime),fade=a*(enabled?1.f:.4f),inset=over&&io.MouseDown[0]?U*s:0;
@@ -2905,7 +2922,7 @@ void DrawMenuSettings(ImVec2 origin,float s,float opacity){
   d->AddRectFilled(ImVec2(lo.x+inset,lo.y+inset),ImVec2(hi.x-inset,hi.y-inset),fill,0);
   Label(d,semibold,15*s,at(x0+(width-TextWidth(semibold,15,label))/2,26*U-10.5f),label,style==3?Rgba(246,160,171,fade):style==1?Rgba(255,255,255,fade):Rgba(230,230,235,fade));
   return Hit(("##"+id).c_str(),lo,ImVec2(width*s,28*U*s))&&enabled;};
- auto toggle=[&](MenuOption& option){const float a=row(option.key,option.title,option.description);Toggle(d,at(areaW-12*U-34,26*U-9),s,Animate(std::string("menu")+option.key,option.value?1.f:0.f,io.DeltaTime),a);
+ auto toggle=[&](MenuOption& option){const float a=row(option.key,option.title,option.description,56);Toggle(d,at(areaW-12*U-34,26*U-9),s,Animate(std::string("menu")+option.key,option.value?1.f:0.f,io.DeltaTime),a);
   if(Hit(option.key,at(areaW-12*U-34,26*U-9),ImVec2(34*s,18*s))){if(&option==&PublicOption())SetPublicCommunity(!option.value);else{option.value=!option.value;WriteSetting(L"menu",Wide(option.key).c_str(),option.value?L"1":L"0",configPath.c_str());}}};
  // stepper: 150 u block, 28 u "-" and "+" buttons, 16.392 u value in the middle; returns -1, 0 or +1
  auto stepper=[&](const std::string& id,const char* value,bool canLower,bool canRaise,float a){const float right=areaW-12*U;
@@ -2914,7 +2931,7 @@ void DrawMenuSettings(ImVec2 origin,float s,float opacity){
   const bool lower=button(id+"-minus","",right-122*U,28*U,0,canLower,a);d->AddLine(at(right-150*U+9.5f*U,26*U),at(right-150*U+18.5f*U,26*U),Rgba(230,230,235,a*(canLower?1.f:.4f)),1.6f*s);
   if(lower)return -1;return button(id+"-plus","+",right,28*U,0,canRaise,a)?1:0;};
  header("ACCOUNT","\xee\x80\x89");
- {const float a=row("xbox-profile","Xbox account","F4 on the title screen. Sign out or switch profiles.");
+ {const float a=row("xbox-profile","Xbox account","F4 on the title screen. Sign out or switch profiles.",126);
   if(button("open-xbox-profile","Manage",areaW-12*U,126*U,1,opened.load(),a))accountpanel::open(false);}
  header("INTERFACE","\xee\x80\x89");for(auto& option:interfaceOptions)toggle(option);
  header("CONNECTION","\xee\x80\x89");for(auto& option:connectionOptions)toggle(option);toggle(PublicOption());
@@ -2923,7 +2940,7 @@ void DrawMenuSettings(ImVec2 origin,float s,float opacity){
   for(int t=themeCount-1;t>=0;--t){const float x=right-(themeCount-t)*size-(themeCount-1-t)*gap;const ImVec2 lo=at(x,16*U),hi=at(x+size,36*U);
    const ImU32 top=ToU32(HexColor(themes[t].glow),a2),bottom=ToU32(HexColor(themes[t].deep),a2);d->AddRectFilledMultiColor(lo,hi,top,top,bottom,bottom);
    const bool over=opened&&ImGui::IsMouseHoveringRect(lo,hi);d->AddRect(ImVec2(lo.x-2*s,lo.y-2*s),ImVec2(hi.x+2*s,hi.y+2*s),Rgba(255,255,255,(t==themeIndex?.95f:over?.35f:0.f)*a2),0,0,1.5f*s);
-   if(over)ImGui::SetTooltip("%s",themes[t].name);
+   if(over)UiTip(themes[t].name,"",s);
    if(Hit(("##theme"+std::to_string(t)).c_str(),lo,ImVec2(size*s,size*s))&&t!=themeIndex){themeIndex=t;ThemeSave();}}}
  // Chat: the switch for typed Nickel commands and the sign that starts them. While the field is empty the last sign stays.
  header("CHAT","\xee\x80\x89");toggle(chatOption);nickel::command::inChat.store(chatOption.value);
@@ -2941,7 +2958,7 @@ const bool waiting=listening==-100-i;const char* value=waiting?"Press a key...":
   const float w=std::max(76*U,TextWidth(bold,11*U,value)+20*U),right=areaW-12*U;const ImVec2 lo=at(right-w,13*U),hi=at(right,39*U);
   const float h=Animate(std::string("keybind-hover")+key.key,opened&&ImGui::IsMouseHoveringRect(lo,hi)?1.f:0.f,io.DeltaTime),r=Animate(std::string("keybind-recording")+key.key,waiting?1.f:0.f,io.DeltaTime,14);
   const float fill=.08f+.04f*h;d->AddRectFilled(lo,hi,ToU32(MixColor(ImVec4(1,1,1,1),themeLive.accentDeep,r),(fill+(.42f-fill)*r)*a),0);
-  Label(d,bold,11*U*s,at(right-w+(w-TextWidth(bold,11*U,value))/2,26*U-.7f*11*U),value,!waiting&&key.name.empty()?Rgba(120,120,132,a):Rgba(190+(int)(65*r),190+(int)(65*r),198+(int)(57*r),a));
+  Label(d,bold,11*U*s,at(right-w+(w-TextWidth(bold,11*U,value))/2,26*U-.7f*11*U),value,!waiting&&key.name.empty()?Rgba(152,152,164,a):Rgba(190+(int)(65*r),190+(int)(65*r),198+(int)(57*r),a));
   if(Hit(key.key,lo,ImVec2(w*s,26*U*s))){binds::recording=-1;listening=waiting?-1:-100-i;}}
  binds::draw(d,s,areaW,U,row,button,at);
  // ---- ITEM PROFILES: "Profile name" field (168 u) + Add button (56 u), then one row per profile ----
@@ -3181,7 +3198,7 @@ void DrawMenu(float opacity,ImTextureID logo){
  // ---- left column (frame #08080B, 32 u entries with radius 12, active #14141B, 11 px uppercase captions #60606A)
  if(logo)d->AddImage(logo,P(26,24),P(56,54),ImVec2(0,0),ImVec2(1,1),Rgba(255,255,255,opacity));
  {Label(d,semibold,20*s,P(66,28),"Nickel",Rgba(255,255,255,opacity));const float pill=66+TextWidth(semibold,20,"Nickel")+10;
-  static const std::string versionLabel=std::string("v")+pub::kRunningNickel;const float pillW=16+TextWidth(semibold,11,versionLabel.c_str());d->AddRectFilled(P(pill,31),P(pill+pillW,51),Rgba(35,35,44,opacity),0);Label(d,semibold,11*s,P(pill+8,34.5f),versionLabel.c_str(),Rgba(148,148,160,opacity));}
+  static const std::string versionLabel=std::string("v")+pub::kRunningNickel;const float pillW=16+TextWidth(semibold,11,versionLabel.c_str());d->AddRectFilled(P(pill,31),P(pill+pillW,51),Rgba(35,35,44,opacity),0);Label(d,semibold,11*s,P(pill+8,34.5f),versionLabel.c_str(),Rgba(178,178,190,opacity));}
  // Three groups: FEATURES (tabs 0-5), PUBLIC (11, 12) and OTHER (6-9). Entries are drawn 2 u shorter than their pitch
  // (32 u at the default height); OTHER sits at the bottom of the column when there is room, and in a short menu the pitch
  // shrinks so that every entry stays inside the column.
@@ -3192,30 +3209,30 @@ void DrawMenu(float opacity,ImTextureID logo){
  // takes the place of the page entries until one is picked.
  static bool languageOpen=false;
  if(!languageOpen){
- Label(d,semibold,10.5f*s,P(28,88),"FEATURES",Rgba(120,120,132,opacity));Label(d,semibold,10.5f*s,P(28,publicCaption),"PUBLIC",Rgba(120,120,132,opacity));Label(d,semibold,10.5f*s,P(28,otherTop-18),"OTHER",Rgba(120,120,132,opacity));
+ Label(d,semibold,10.5f*s,P(28,88),"FEATURES",Rgba(152,152,164,opacity));Label(d,semibold,10.5f*s,P(28,publicCaption),"PUBLIC",Rgba(152,152,164,opacity));Label(d,semibold,10.5f*s,P(28,otherTop-18),"OTHER",Rgba(152,152,164,opacity));
  static const int order[12]={0,1,2,3,4,5,11,12,6,7,8,9};
  for(int n=0;n<entries;++n){const int i=order[n];
   const float y=n<6?106.f+n*pitch:n<8?publicTop+(n-6)*pitch:otherTop+(n-8)*pitch;bool active=tab==i;auto id="nav"+std::to_string(i);const float hover=NavHover(id,Hover(P(16,y),ImVec2(212*s,pitch*s))?1:0,io.DeltaTime);
   if(active)d->AddRectFilled(P(16,y),P(228,y+entryH),Rgba(20,20,27,opacity),0);else if(hover>.001f)d->AddRectFilled(P(16,y),P(228,y+entryH),Rgba(15,15,20,hover*opacity),0);
-  const float glyph=std::min(17.f,entryH-4);DrawIcon(d,i,P(27,y+(entryH-glyph)/2),glyph*s,active?Acc(opacity):Rgba(148,148,160,opacity));Label(d,semibold,13.5f*s,P(52,y+(entryH-16)/2),names[i],active?Rgba(255,255,255,opacity):Rgba(148,148,160,opacity));
+  const float glyph=std::min(17.f,entryH-4);DrawIcon(d,i,P(27,y+(entryH-glyph)/2),glyph*s,active?Acc(opacity):Rgba(178,178,190,opacity));Label(d,semibold,13.5f*s,P(52,y+(entryH-16)/2),names[i],active?Rgba(255,255,255,opacity):Rgba(178,178,190,opacity));
   if(PublicTab(i)&&Public().page&&Public().page->AnyUpdate(PublicKindOf(i)))d->AddCircleFilled(P(210,y+entryH/2),2.5f*s,Acc(opacity));   // an installed item of this kind has an update
   if(Hit(id.c_str(),P(16,y),ImVec2(212*s,pitch*s))){tab=i;if(i<6)category=i;selected=-1;listening=-1;listeningSetting=nullptr;listeningModule=nullptr;binds::recording=-1;search[0]=0;}
  }
- }else{Label(d,semibold,10.5f*s,P(28,88),"LANGUAGE",Rgba(120,120,132,opacity));const float rowPitch=std::clamp((menuH-52-106)/lang::kCount,17.f,28.f),rowH=rowPitch-2,flagH=std::min(14.f,rowH-4),flagW=flagH*1.5f;
+ }else{Label(d,semibold,10.5f*s,P(28,88),"LANGUAGE",Rgba(152,152,164,opacity));const float rowPitch=std::clamp((menuH-52-106)/lang::kCount,17.f,28.f),rowH=rowPitch-2,flagH=std::min(14.f,rowH-4),flagW=flagH*1.5f;
   for(int i=0;i<lang::kCount;++i){const float y=106+i*rowPitch;const bool active=i==lang::Current();const std::string id="lang"+std::to_string(i);const float hover=NavHover(id,Hover(P(16,y),ImVec2(212*s,rowPitch*s))?1:0,io.DeltaTime);
    if(active)d->AddRectFilled(P(16,y),P(228,y+rowH),Rgba(20,20,27,opacity),0);else if(hover>.001f)d->AddRectFilled(P(16,y),P(228,y+rowH),Rgba(15,15,20,hover*opacity),0);
-   DrawFlag(d,i,P(27,y+(rowH-flagH)/2),P(27+flagW,y+(rowH+flagH)/2),opacity);Label(d,semibold,13.f*s,P(27+flagW+10,y+(rowH-15.5f)/2),lang::kLanguages[i].name,active?Rgba(255,255,255,opacity):Rgba(148,148,160,opacity));
+   DrawFlag(d,i,P(27,y+(rowH-flagH)/2),P(27+flagW,y+(rowH+flagH)/2),opacity);Label(d,semibold,13.f*s,P(27+flagW+10,y+(rowH-15.5f)/2),lang::kLanguages[i].name,active?Rgba(255,255,255,opacity):Rgba(178,178,190,opacity));
    if(active)d->AddCircleFilled(P(212,y+rowH/2),2.5f*s,Acc(opacity));
    if(Hit(id.c_str(),P(16,y),ImVec2(212*s,rowPitch*s))){SetMenuLanguage(i);languageOpen=false;}}}
  {const float y=menuH-42,rowH=30;const float hover=NavHover("langrow",Hover(P(16,y),ImVec2(212*s,rowH*s))?1:0,io.DeltaTime);d->AddRectFilled(P(16,y),P(228,y+rowH),Rgba(languageOpen?20:15,languageOpen?20:15,languageOpen?27:20,(languageOpen?1.f:.55f+.45f*hover)*opacity),0);d->AddRect(P(16,y),P(228,y+rowH),Rgba(26,26,33,opacity),0);
   DrawFlag(d,lang::Current(),P(27,y+8),P(48,y+22),opacity);Label(d,semibold,13.f*s,P(58,y+7),lang::Info().name,Rgba(220,220,228,opacity));
-  const ImVec2 c=P(212,y+rowH/2);const float a=3.5f*s,flip=languageOpen?-1.f:1.f;d->AddTriangleFilled(ImVec2(c.x-a,c.y+a*.5f*flip),ImVec2(c.x+a,c.y+a*.5f*flip),ImVec2(c.x,c.y-a*.6f*flip),Rgba(148,148,160,opacity));
+  const ImVec2 c=P(212,y+rowH/2);const float a=3.5f*s,flip=languageOpen?-1.f:1.f;d->AddTriangleFilled(ImVec2(c.x-a,c.y+a*.5f*flip),ImVec2(c.x+a,c.y+a*.5f*flip),ImVec2(c.x,c.y-a*.6f*flip),Rgba(178,178,190,opacity));
   if(Hit("langrow",P(16,y),ImVec2(212*s,rowH*s)))languageOpen=!languageOpen;}
  // ---- right side: animated theme background, a header on top and a floating panel (#0F0F14, radius 20, border #1A1A21)
  // Compact header on every page: "Nickel / <page>" in small type at the height of the search field (module pages add
 // the module count next to it and the enabled count left of the search field), so the panel starts right below.
 const bool modulesTab=tab<6;const float panelTop=64.f;const std::string crumb=std::string("Nickel  /  ")+(PublicTab(tab)?std::string(lang::Tr("Public"))+"  /  ":std::string())+lang::Tr(modulesTab&&search[0]?"Search":names[tab]);
- Label(d,regular,12.5f*s,P(266,31),crumb.c_str(),Rgba(255,255,255,.8f*opacity));const float crumbEnd=266+TextWidth(regular,12.5f,crumb.c_str());
+ Label(d,semibold,13*s,P(279,31.5f),crumb.c_str(),Rgba(0,0,0,.35f*opacity));Label(d,semibold,13*s,P(278,30.5f),crumb.c_str(),Rgba(255,255,255,opacity));const float crumbEnd=278+TextWidth(semibold,13,crumb.c_str());
  d->AddRectFilled(P(254,panelTop),P(menuW-12,menuH-12),Rgba(15,15,20,.97f*opacity),0);d->AddRect(P(254,panelTop),P(menuW-12,menuH-12),Rgba(26,26,33,opacity),0);
  // "Edit layout" opens the HUD layout editor. It sits 8 u left of the search field at the same height;
  // width = 44 u + text; category icon (14 u) + 6 u + 17.758 u text, centred; 9 % white fill -> 14 % on hover
@@ -3230,7 +3247,7 @@ const bool modulesTab=tab<6;const float panelTop=64.f;const std::string crumb=st
   // search field spans x 748..990, magnifier on the left, text from x = 785
   ImGui::SetCursorScreenPos(P(menuW-264,20));ImGui::SetNextItemWidth(242*s);ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding,0);ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,ImVec2(37*s,8.75f*s));ImGui::PushStyleColor(ImGuiCol_FrameBg,ImVec4(15/255.f,15/255.f,20/255.f,.96f));ImGui::PushStyleColor(ImGuiCol_FrameBgHovered,ImVec4(20/255.f,20/255.f,27/255.f,.97f));ImGui::PushStyleColor(ImGuiCol_FrameBgActive,ImVec4(20/255.f,20/255.f,27/255.f,.98f));
   ImGui::InputTextWithHint("##Search",lang::Visual(lang::Tr("Modules and settings")),search,sizeof(search));ImGui::PopStyleColor(3);ImGui::PopStyleVar(2);
-  if(!DrawGlyph(d,nicons::k_search,P(menuW-251,34),15*s,Rgba(130,130,142,opacity))){d->AddCircle(P(menuW-245.5f,39.5f),5*s,Rgba(130,130,142,opacity),0,1.5f*s);d->AddLine(P(menuW-241.8f,43.2f),P(menuW-238,47),Rgba(130,130,142,opacity),1.5f*s);}
+  if(!DrawGlyph(d,nicons::k_search,P(menuW-251,34),15*s,Rgba(168,168,180,opacity))){d->AddCircle(P(menuW-245.5f,39.5f),5*s,Rgba(168,168,180,opacity),0,1.5f*s);d->AddLine(P(menuW-241.8f,43.2f),P(menuW-238,47),Rgba(168,168,180,opacity),1.5f*s);}
   std::vector<int> list;
   const auto query=SearchWords(search);
   std::wistringstream split(query);
@@ -3246,7 +3263,7 @@ const bool modulesTab=tab<6;const float panelTop=64.f;const std::string crumb=st
   // Card order follows the catalogue (tools/build_native_catalog.py) and also applies to search results.
   // Subtitle on the background: module count, with the enabled count in a highlight (white box, accent text).
   {int on=0;for(int i:list)if(modules[i].enabled)++on;const std::string count=std::string("  \xc2\xb7  ")+std::to_string(list.size())+" "+lang::Tr(list.size()==1?"module":"modules");
-   Label(d,regular,12.5f*s,P(crumbEnd,31),count.c_str(),Rgba(255,255,255,.8f*opacity));
+   Label(d,semibold,13*s,P(crumbEnd+1,31.5f),count.c_str(),Rgba(0,0,0,.35f*opacity));Label(d,semibold,13*s,P(crumbEnd,30.5f),count.c_str(),Rgba(255,255,255,opacity));
    const std::string mark=std::to_string(on)+" "+lang::Tr("enabled");const float w=TextWidth(semibold,12.5f,mark.c_str())+12,x=menuW-264-10-w-(tab==5?(52*242.f/210.f+TextWidth(semibold,15,"Edit layout")):0.f);   // left of the search field (HUD: left of "Edit layout")
    d->AddRectFilled(P(x,29),P(x+w,48),Rgba(255,255,255,opacity));Label(d,semibold,12.5f*s,P(x+6,31),mark.c_str(),AccDeep(opacity));}
   // modules as list rows in two columns: 34 u initial badge, name, description, keybind, toggle;
@@ -3254,7 +3271,7 @@ const bool modulesTab=tab<6;const float panelTop=64.f;const std::string crumb=st
   const float px0=268,pw=menuW-12-14-px0,colW=(pw-14)/2,rowH=60;
   ImGui::SetCursorScreenPos(P(px0,panelTop+10));ImGui::BeginChild("##ModuleCards",ImVec2(pw*s,(menuH-12-panelTop-20)*s),false,ImGuiWindowFlags_NoBackground|ImGuiWindowFlags_NoScrollbar);
   const auto start=ImGui::GetCursorScreenPos();
-  if(list.empty()){const char* empty=query.empty()?"No modules in this category.":"No modules match your search.";Label(ImGui::GetWindowDrawList(),regular,14*s,ImVec2(start.x+(pw*s-TextWidth(regular,14,empty)*s)/2,start.y+170*s),empty,Rgba(120,120,132,opacity));}
+  if(list.empty()){const char* empty=query.empty()?"No modules in this category.":"No modules match your search.";Label(ImGui::GetWindowDrawList(),regular,14*s,ImVec2(start.x+(pw*s-TextWidth(regular,14,empty)*s)/2,start.y+170*s),empty,Rgba(152,152,164,opacity));}
   const int rows=((int)list.size()+1)/2;
   // only the rows in view (plus 2 above and below) are built; the scroll range still counts every row
   const float viewH=(menuH-12-panelTop-20)*s,scrollY=ImGui::GetScrollY();const int firstRow=std::max(0,(int)(scrollY/(rowH*s))-2),lastRow=(int)((scrollY+viewH)/(rowH*s))+2;
@@ -3269,9 +3286,10 @@ const bool modulesTab=tab<6;const float panelTop=64.f;const std::string crumb=st
     if(!DrawGlyph(d,nicons::ModuleIconOf(m.id.c_str()),ImVec2(lo.x+8*s,lo.y+8*s),18*s,ink)){char letter[2]={(char)std::toupper((unsigned char)(m.name.empty()?'?':m.name[0])),0};Label(d,semibold,15*s,ImVec2(lo.x+(34*s-TextWidth(semibold,15,letter)*s)/2,lo.y+8.5f*s),letter,ink);}}
    auto bound=keybinds.find(m.id);const float right=bound==keybinds.end()?colW-56:colW-92;
    d->PushClipRect(ImVec2(p.x+56*s,p.y),ImVec2(p.x+right*s,p.y+size.y),true);const bool described=interfaceOptions[1].value;   // "Module descriptions" option
-   Label(d,semibold,14.5f*s,ImVec2(p.x+56*s,p.y+(described?10:19)*s),m.name.c_str(),Rgba(255,255,255,opacity));if(described)Label(d,regular,12*s,ImVec2(p.x+56*s,p.y+30*s),Fit(regular,12,m.description,right-56-8).c_str(),Rgba(148,148,160,opacity));d->PopClipRect();
+   Label(d,semibold,14.5f*s,ImVec2(p.x+56*s,p.y+(described?10:19)*s),m.name.c_str(),Rgba(255,255,255,opacity));if(described)Label(d,regular,12*s,ImVec2(p.x+56*s,p.y+30*s),Fit(regular,12,m.description,right-56-8).c_str(),Rgba(178,178,190,opacity));d->PopClipRect();
    if(bound!=keybinds.end()){const float w=std::max(22.f,TextWidth(semibold,11,bound->second.c_str())+12);d->AddRectFilled(ImVec2(p.x+(colW-58-w)*s,p.y+17*s),ImVec2(p.x+(colW-58)*s,p.y+39*s),Rgba(35,35,44,opacity),0);Label(d,semibold,11*s,ImVec2(p.x+(colW-58-w+(w-TextWidth(semibold,11,bound->second.c_str()))/2)*s,p.y+22*s),bound->second.c_str(),Rgba(170,170,180,opacity));}
    if(Hit(id.c_str(),p,ImVec2((colW-50)*s,(rowH-4)*s))){selected=selected==index?-1:index;listening=-1;listeningSetting=nullptr;listeningModule=nullptr;}   // up to the area of the switch below
+   if(opened&&described&&index!=selected&&ImGui::IsItemHovered())UiTip(m.name,m.description,s,"Click to open its settings.");
    auto toggleId="toggle"+m.id;ImVec2 t(p.x+(colW-46)*s,p.y+19*s);Toggle(d,t,s,Animate(toggleId,m.enabled?1:0,io.DeltaTime),opacity);if(Hit(toggleId.c_str(),ImVec2(t.x-4*s,t.y-8*s),ImVec2(42*s,34*s))){if(m.id=="click_gui"){selected=index;listening=index;listeningSetting=nullptr;listeningModule=nullptr;}else{m.enabled=!m.enabled;Save(m);}}
 
   }

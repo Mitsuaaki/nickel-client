@@ -18,13 +18,13 @@ void DrawSchematics(ImVec2 origin,float s,float opacity){
    const std::wstring dir=game::ScFolder();if(dir.empty()){game::ScSay("Couldn't open the schematics folder.");return;}std::error_code ec;std::filesystem::create_directories(dir,ec);
    const std::wstring target=filedialog::FreeName(dir,filedialog::Stem(path),ext);
    if(CopyFileW(path.c_str(),target.c_str(),TRUE)){const std::string t="Imported "+Utf8(filedialog::Stem(target))+".";game::ScSay(t);if(notices.size()<16)notices.push_back({8,"Schematics",t});}else game::ScSay("The schematic could not be imported.");});
- d->AddCircle(P(left+17*U-1.2f,top+16*U-1.2f),5*s,Rgba(120,120,132,opacity),0,1.5f*s);d->AddLine(P(left+17*U+2.5f,top+16*U+2.5f),P(left+17*U+6.3f,top+16*U+6.3f),Rgba(120,120,132,opacity),1.5f*s);
+ d->AddCircle(P(left+17*U-1.2f,top+16*U-1.2f),5*s,Rgba(152,152,164,opacity),0,1.5f*s);d->AddLine(P(left+17*U+2.5f,top+16*U+2.5f),P(left+17*U+6.3f,top+16*U+6.3f),Rgba(152,152,164,opacity),1.5f*s);
  if(UiButton(d,"schematic-folder","Folder",P(right-72*U,top),72*U,32*U,1,true,opacity,s))game::ScOpenFolder();
  std::lock_guard<std::recursive_mutex> lock(sh.guard);
  if(sh.cap.active){char t[160];snprintf(t,sizeof(t),"%s '%s' (%.0f%%)",lang::Tr("Saving"),sh.cap.name.c_str(),sh.capProgress*100);Label(d,regular,12.5f*U*s,P(left,listTop),t,Acc(opacity));listTop+=24*U;}
  std::string q=game::ScLower(schematicSearch);std::vector<const game::ScFile*> shown;for(size_t i=0;i<sh.files.size();++i)if(q.empty()||schematicLower[i].find(q)!=std::string::npos)shown.push_back(&sh.files[i]);
  std::vector<std::string> loadedLower;loadedLower.reserve(sh.list.size());for(auto& sc:sh.list)loadedLower.push_back(game::ScLower(sc->name));
- auto message=[&](const std::string& text,float y){Label(d,regular,12.5f*U*s,P(left+(areaW-TextWidth(regular,12.5f*U,text.c_str()))/2,y+24*U),text.c_str(),Rgba(120,120,132,opacity));};
+ auto message=[&](const std::string& text,float y){Label(d,regular,12.5f*U*s,P(left+(areaW-TextWidth(regular,12.5f*U,text.c_str()))/2,y+24*U),text.c_str(),Rgba(152,152,164,opacity));};
  if(sh.files.empty()){message(nickel::command::Shown(lang::Tr("No schematics yet. Save one with .schem create <name> <x y z> <x y z>,")),listTop);message("or put .mcstructure, .litematic, .schem or .nbt files in the folder.",listTop+20*U);}
  else if(shown.empty())message(std::string(lang::Tr("No schematics match"))+" \""+schematicSearch+"\".",listTop);
  ImGui::SetCursorScreenPos(P(left,listTop));ImGui::BeginChild("##SchematicList",ImVec2(areaW*s,(menuH-20-listTop)*s),false,ImGuiWindowFlags_NoBackground|ImGuiWindowFlags_NoScrollbar);
@@ -35,7 +35,7 @@ void DrawSchematics(ImVec2 origin,float s,float opacity){
   int loadedId=0;const std::string fl=game::ScLower(f.name);for(size_t i=0;i<sh.list.size();++i)if(loadedLower[i]==fl)loadedId=sh.list[i]->id;bool handled=false;
   if(UiButton(list,"schematic-row",loadedId?"Unload":"Load",R(areaW-10*U-62*U,15*U),62*U,26*U,loadedId?0:1,true,opacity,s)){if(loadedId)game::ScUnload(loadedId);else game::ScLoad(f.name);schematicPicked=f.name;handled=true;}
   Label(list,bold,14*U*s,R(14*U,9*U+19.124f*U*.5f-.7f*14*U),Fit(bold,14*U,f.name,areaW-110*U).c_str(),Rgba(255,255,255,opacity));
-  const std::string sub=loadedId?ScSizeText(f.size)+lang::Tr(", loaded"):ScSizeText(f.size);Label(list,regular,11.5f*U*s,R(14*U,9*U+19.124f*U+2*U+15.709f*U*.5f-.7f*11.5f*U),sub.c_str(),loadedId?Rgba(159,232,191,opacity):Rgba(148,148,160,opacity));
+  const std::string sub=loadedId?ScSizeText(f.size)+lang::Tr(", loaded"):ScSizeText(f.size);Label(list,regular,11.5f*U*s,R(14*U,9*U+19.124f*U+2*U+15.709f*U*.5f-.7f*11.5f*U),sub.c_str(),loadedId?Rgba(159,232,191,opacity):Rgba(178,178,190,opacity));
   if(!handled&&Hit("##schem-row",lo,ImVec2(areaW*s,56*U*s)))schematicPicked=f.name;ImGui::PopID();}
  ImGui::SetCursorPosY(shown.size()*62*U*s);ImGui::Dummy(ImVec2(1,1));FadeEdges(s,opacity);ImGui::EndChild();
 }
@@ -45,15 +45,15 @@ void DrawSchematicPanel(ImVec2 origin,float s,float opacity){
  ImGui::Begin("##NickelSchematicPanel",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoBackground|(opened.load()?0:ImGuiWindowFlags_NoInputs));
  auto* d=ImGui::GetWindowDrawList();d->AddRectFilled(origin,P(297,menuH),Rgba(13,13,15,.9f*opacity),0);d->AddRect(origin,P(297,menuH),Rgba(60,60,72,.5f*opacity),0);WindowFont(s*15.f*FontEmFactor);
  const float a=opacity;float y=16;auto take=[&](float height,float gap){const float at=y;y+=(height+gap)*U;return at;};
- auto section=[&](const char* t){const float at=take(12,6);Label(d,bold,10.5f*U*s,P(x0,at),t,Rgba(120,120,132,a));};
+ auto section=[&](const char* t){const float at=take(12,6);Label(d,bold,10.5f*U*s,P(x0,at),t,Rgba(152,152,164,a));};
  auto& sh=game::Schematics();std::lock_guard<std::recursive_mutex> lock(sh.guard);const game::ScFile* file=nullptr;for(auto& f:sh.files)if(f.name==schematicPicked)file=&f;
  game::ScSchem* sc=nullptr;for(auto& x:sh.list)if(game::ScLower(x->name)==game::ScLower(schematicPicked))sc=x.get();
- if(!file&&!sc){const float at=take(20,10);Label(d,regular,12.5f*U*s,P(x0,at+10*U-.7f*12.5f*U),"Select a schematic to see its details.",Rgba(148,148,160,a));EndWindow();ImGui::PopStyleVar(2);return;}
+ if(!file&&!sc){const float at=take(20,10);Label(d,regular,12.5f*U*s,P(x0,at+10*U-.7f*12.5f*U),"Select a schematic to see its details.",Rgba(178,178,190,a));EndWindow();ImGui::PopStyleVar(2);return;}
  {const float at=take(22,4);Label(d,bold,17*U*s,P(x0,at+11*U-.7f*17*U),Fit(bold,17*U,schematicPicked,width).c_str(),Rgba(255,255,255,a));}
- if(!sc){const float at=take(16,10);const std::string t=std::string(lang::Tr(ScFormatName(file->ext)))+", "+ScSizeText(file->size);Label(d,regular,12*U*s,P(x0,at+8*U-.7f*12*U),t.c_str(),Rgba(148,148,160,a));
+ if(!sc){const float at=take(16,10);const std::string t=std::string(lang::Tr(ScFormatName(file->ext)))+", "+ScSizeText(file->size);Label(d,regular,12*U*s,P(x0,at+8*U-.7f*12*U),t.c_str(),Rgba(178,178,190,a));
   const float b=take(32,10);if(UiButton(d,"schematic-load-selected","Load",P(x0,b),width,32*U,1,true,a,s))game::ScLoad(schematicPicked);EndWindow();ImGui::PopStyleVar(2);return;}
  sh.selected=sc->id;int w,h,dd;game::ScDims(*sc,&w,&h,&dd);
- {const float at=take(16,6);char t[64];snprintf(t,sizeof(t),"%d \xc3\x97 %d \xc3\x97 %d",w,h,dd);Label(d,regular,12*U*s,P(x0,at+8*U-.7f*12*U),t,Rgba(148,148,160,a));}
+ {const float at=take(16,6);char t[64];snprintf(t,sizeof(t),"%d \xc3\x97 %d \xc3\x97 %d",w,h,dd);Label(d,regular,12*U*s,P(x0,at+8*U-.7f*12*U),t,Rgba(178,178,190,a));}
  if(sc->unresolvedTypes){const float at=take(16,6);const std::string t=std::to_string(sc->unresolvedTypes)+" "+lang::Tr("block types aren't in this version");Label(d,regular,12*U*s,P(x0,at+8*U-.7f*12*U),t.c_str(),Rgba(246,160,171,a));}
  const int id=sc->id;
  section("POSITION");{const float at=take(16,6);char t[96];snprintf(t,sizeof(t),"X %d   Y %d   Z %d",sc->px,sc->py,sc->pz);Label(d,regular,12.5f*U*s,P(x0,at),t,Rgba(224,224,230,a));}
@@ -76,6 +76,6 @@ void DrawSchematicPanel(ImVec2 origin,float s,float opacity){
   sh.wantMaterials=true;sh.materialsFor=id;const auto& needed=sh.materialNeeded;auto have=sh.materialHave;const size_t left=sh.materialLeft;
   {const float at=take(16,6);const std::string t=std::to_string(needed.size())+" "+lang::Tr("block types")+", "+std::to_string(left)+" "+lang::Tr("blocks left to place");Label(d,bold,11.5f*U*s,P(x0,at),t.c_str(),Rgba(224,224,230,a));}
   for(auto& [nm,count]:needed){if(y>menuH-24)break;const float at=take(16,2);std::string shownName=nm.compare(0,10,"minecraft:")==0?nm.substr(10):nm;Label(d,regular,11.5f*U*s,P(x0,at),Fit(regular,11.5f*U,shownName,width*.5f).c_str(),Rgba(224,224,230,a));
-   const std::string t=std::to_string(count)+" "+lang::Tr("needed")+", "+std::to_string(have[nm])+" "+lang::Tr("in inventory");Label(d,regular,11*U*s,P(x0+width-TextWidth(regular,11*U,t.c_str()),at),t.c_str(),have[nm]>=count?Rgba(159,232,191,a):Rgba(148,148,160,a));}}
+   const std::string t=std::to_string(count)+" "+lang::Tr("needed")+", "+std::to_string(have[nm])+" "+lang::Tr("in inventory");Label(d,regular,11*U*s,P(x0+width-TextWidth(regular,11*U,t.c_str()),at),t.c_str(),have[nm]>=count?Rgba(159,232,191,a):Rgba(178,178,190,a));}}
  EndWindow();ImGui::PopStyleVar(2);
 }

@@ -512,6 +512,8 @@ void DrawFrame(IDXGISwapChain* swap){
  if(backend==Backend::DX11)ImGui_ImplDX11_NewFrame();else ImGui_ImplDX12_NewFrame();ImGui_ImplWin32_NewFrame();ImGui::GetIO().MouseDrawCursor=overlay::MenuIsOpen();
  // offline review (probe only): NICKEL_REVIEW_NO_MOUSE keeps the mouse out of the render (no cursor, no hover), whatever the real pointer does
  {static const bool noMouse=OwnProbeProcess()&&GetEnvironmentVariableW(L"NICKEL_REVIEW_NO_MOUSE",nullptr,0);if(noMouse){ImGui::GetIO().MouseDrawCursor=false;ImGui::GetIO().AddMousePosEvent(-FLT_MAX,-FLT_MAX);}}
+ // NICKEL_REVIEW_MOUSE=XxY rests the pointer there instead, to review what a hover shows
+ {static ImVec2 rest{-1,-1};static const bool resting=[]{wchar_t at[32]{};return OwnProbeProcess()&&GetEnvironmentVariableW(L"NICKEL_REVIEW_MOUSE",at,32)&&swscanf_s(at,L"%fx%f",&rest.x,&rest.y)==2;}();if(resting)ImGui::GetIO().AddMousePosEvent(rest.x,rest.y);}
  ImGui::NewFrame();
  static const bool motionProbe=OwnProbeProcess()&&GetEnvironmentVariableW(L"NICKEL_REVIEW_MOTION",nullptr,0);
  static const bool brightProbe=OwnProbeProcess()&&GetEnvironmentVariableW(L"NICKEL_REVIEW_BRIGHT",nullptr,0);

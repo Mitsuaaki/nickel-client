@@ -65,12 +65,12 @@ void DrawWaypointManager(float opacity){
  int same=0;for(auto& r:rows)same+=r.same;
  const std::string title="Waypoints";std::string sub;
  if(rows.empty())sub="Mark places you want to find again";else if(same==(int)rows.size())sub=std::to_string(same)+" "+(same==1?"waypoint":"waypoints");else sub=std::to_string(same)+" in this dimension, "+std::to_string(rows.size()-same)+" elsewhere";
- text(bold,23.222f,ImVec2(x0+20*k,y0+14*k),title,Rgba(255,255,255,opacity));text(regular,16.392f,ImVec2(x0+20*k,y0+14*k+23.222f*k+2*k),sub,Rgba(148,148,160,opacity));
+ text(bold,23.222f,ImVec2(x0+20*k,y0+14*k),title,Rgba(255,255,255,opacity));text(regular,16.392f,ImVec2(x0+20*k,y0+14*k+23.222f*k+2*k),sub,Rgba(178,178,190,opacity));
  const float by0=y0+18*k,by1=by0+28*k;if(button(ImVec2(x1-48*k,by0),ImVec2(x1-20*k,by1),"\xc3\x97",0)){waypointsOpen=false;form=Form{};if(gameWindowForKeys)CloseMenu(gameWindowForKeys);return;}
  const ImVec2 clo(x0+16*k,y0+72*k),chi(x1-16*k,y1-16*k);
  if(!form.open){
   if(button(ImVec2(x1-48*k-8*k-132*k,by0),ImVec2(x1-48*k-8*k,by1),"New waypoint",1)){OpenForm(m,-1);return;}
-  if(rows.empty()){text(regular,16.392f,ImVec2(clo.x+4*k,clo.y+4*k),"No waypoints yet. Press New waypoint to add one where you stand.",Rgba(148,148,160,opacity));return;}
+  if(rows.empty()){text(regular,16.392f,ImVec2(clo.x+4*k,clo.y+4*k),"No waypoints yet. Press New waypoint to add one where you stand.",Rgba(178,178,190,opacity));return;}
   // rows of 56 u + 6 u, 48 u scroll per notch
   const float rh=56*k,gap=6*k;if(live&&inside(clo,chi)&&io.MouseWheel!=0)scroll-=io.MouseWheel*48*k;scroll=std::clamp(scroll,0.f,std::max(0.f,rows.size()*(rh+gap)-gap-(chi.y-clo.y)));
   d->PushClipRect(clo,chi,true);int act=-1,del=-1;
@@ -83,7 +83,7 @@ void DrawWaypointManager(float opacity){
    std::string distance;if(r.hasDist){char t[24];if(std::round(r.dist)<1000)snprintf(t,sizeof(t),"%.0fm",r.dist);else if(r.dist/1000>=9.95f)snprintf(t,sizeof(t),"%.0fkm",r.dist/1000);else snprintf(t,sizeof(t),"%.1fkm",r.dist/1000);distance=t;}
    if(!distance.empty())text(semibold,17.758f,ImVec2(right+gap-8*k-width(semibold,17.758f,distance),mid-17.758f*k/2),distance,Rgba(255,255,255,a));
    static const char* names[3]={"Overworld","Nether","End"};std::string detail=std::to_string(r.e.x)+", "+std::to_string(r.e.y)+", "+std::to_string(r.e.z);if(r.e.dim<0)detail+=", any dimension";else if(!r.same)detail+=std::string(", ")+names[r.e.dim];
-   const float room=right+gap-88*k-tx;text(semibold,17.075f,ImVec2(tx,top+10*k),Fit(semibold,17.075f*T,r.e.name,room),Rgba(235,235,240,a));text(regular,15.026f,ImVec2(tx,top+31*k),Fit(regular,15.026f*T,detail,room),Rgba(148,148,160,a));}
+   const float room=right+gap-88*k-tx;text(semibold,17.075f,ImVec2(tx,top+10*k),Fit(semibold,17.075f*T,r.e.name,room),Rgba(235,235,240,a));text(regular,15.026f,ImVec2(tx,top+31*k),Fit(regular,15.026f*T,detail,room),Rgba(178,178,190,a));}
   d->PopClipRect();
   if(del>=0&&list){items.erase(items.begin()+del);std::string joined;for(auto& item:items){if(!joined.empty())joined+=",";joined+=item;}list->text=joined;Save(*m,list);}
   if(act>=0)OpenForm(m,act);
@@ -91,7 +91,7 @@ void DrawWaypointManager(float opacity){
  // edit form
  const float fx=clo.x+4*k;float y=clo.y+4*k;text(bold,19.124f,ImVec2(fx,y),form.editing?"Edit waypoint":"New waypoint",Rgba(255,255,255,opacity));y+=34*k;
  const float rowW=std::min(560*k,chi.x-fx);static double caretTime=0;caretTime+=io.DeltaTime;
- auto field=[&](int i,const char* label,float x,float w){text(regular,15.026f,ImVec2(x,y),label,Rgba(148,148,160,opacity));const ImVec2 lo(x,y+15.026f*k+6*k),hi(x+w,y+15.026f*k+6*k+32*k);const bool focus=form.focus==i;
+ auto field=[&](int i,const char* label,float x,float w){text(regular,15.026f,ImVec2(x,y),label,Rgba(178,178,190,opacity));const ImVec2 lo(x,y+15.026f*k+6*k),hi(x+w,y+15.026f*k+6*k+32*k);const bool focus=form.focus==i;
   d->AddRectFilled(lo,hi,Rgba(20,20,27,opacity),0);d->AddRect(lo,hi,focus?AccDeep(opacity):Rgba(255,255,255,26/255.f*opacity),0,0,k);
   std::string shown=form.field[i];if(focus&&std::fmod(caretTime,1.0)<.5)shown+="|";d->PushClipRect(lo,hi,true);text(regular,17.075f,ImVec2(lo.x+10*k,(lo.y+hi.y-17.075f*k)/2),shown,Rgba(255,255,255,opacity));d->PopClipRect();
   if(live&&ImGui::IsMouseClicked(0)&&inside(lo,hi)){form.focus=i;caretTime=0;}};
@@ -101,7 +101,7 @@ void DrawWaypointManager(float opacity){
  if(live&&form.focus>=0){std::string& t=form.field[form.focus];const size_t limit=form.focus==0?32:9;
   for(int i=0;i<io.InputQueueCharacters.Size;++i){const ImWchar ch=io.InputQueueCharacters[i];if(ch<32||ch>126)continue;if(form.focus>0&&!(std::isdigit(ch)||ch=='-'))continue;if(t.size()<limit)t+=(char)ch;}
   if(ImGui::IsKeyPressed(ImGuiKey_Backspace)&&!t.empty())t.pop_back();if(ImGui::IsKeyPressed(ImGuiKey_Tab))form.focus=(form.focus+1)%4;}
- text(regular,15.026f,ImVec2(fx,y),"Color",Rgba(148,148,160,opacity));y+=6*k+15.026f*k;
+ text(regular,15.026f,ImVec2(fx,y),"Color",Rgba(178,178,190,opacity));y+=6*k+15.026f*k;
  for(size_t i=0;i<form.colors.size();++i){const ImVec2 c(fx+11*k+i*32*k,y+11*k);unsigned v=form.colors[i].first;if(!form.colors[i].second){const ImVec4 mc=ParseColor(Find(*m,"color")?Find(*m,"color")->text:"#59d9ffff");v=((unsigned)(mc.x*255)<<16)|((unsigned)(mc.y*255)<<8)|(unsigned)(mc.z*255);}
   if((int)i==form.chosen)d->AddCircle(c,14*k,Rgba(255,255,255,opacity),0,2*k);d->AddCircleFilled(c,11*k,Rgba((v>>16)&255,(v>>8)&255,v&255,opacity));d->AddCircle(c,11*k,Rgba(255,255,255,48/255.f*opacity),0,k);
   if(live&&ImGui::IsMouseClicked(0)&&std::hypot(mouse.x-c.x,mouse.y-c.y)<=4*k+11*k)form.chosen=(int)i;}

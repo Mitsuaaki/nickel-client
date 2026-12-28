@@ -111,20 +111,20 @@ static void blurb(const api::Report& r,bool allowed,bool busy,bool picker,A acti
 static void entryButton(ImVec2 size,bool hovered,bool pressed){
     const auto box=api::entryRect(size.x,size.y);
     if(box.w<=0)return;
+    if(!themeLive.ready)ThemeTick(0);
     const float k=box.h/38.f;
     auto* list=ImGui::GetForegroundDrawList();
     const float x=box.x,y=box.y+(pressed?1.f:0.f);
     auto at=[&](float a,float b){return ImVec2(x+a*k,y+b*k);};
     const auto caption=lang::Tr(showResult?"Check Xbox profile":"Xbox account");
-    list->AddRectFilled({x,y+3*k},{x+box.w,y+box.h+3*k},Rgba(0,0,0,.33f),8*k);
-    list->AddRectFilled({x,y},{x+box.w,y+box.h},hovered?Rgba(35,51,54,.99f):Rgba(17,21,29,.97f),8*k);
-    list->AddRect({x,y},{x+box.w,y+box.h},Rgba(142,239,206,hovered?.91f:.46f),8*k,0,1.3f*k);
-    list->AddCircleFilled(at(21,14),4.6f*k,Rgba(144,243,210),20);
-    list->AddBezierCubic(at(13,27),at(14,19),at(28,19),at(29,27),Rgba(144,243,210),2.5f*k);
-    const auto fs=std::min(14.f*k,131.f*k*14.f/std::max(1.f,TextWidth(semibold,14,caption)));
-    Label(list,semibold,fs,at(38,19-.5f*fs/k),caption,Rgba(236,245,248));
-    list->AddRectFilled(at(177,7),at(214,31),Rgba(122,238,196,.16f),4*k);
-    Label(list,bold,13*k,at(187,12),"F4",Rgba(153,244,218));
+    list->AddRectFilled({x,y},{x+box.w,y+box.h},hovered?Rgba(28,28,36,.99f):Rgba(15,15,20,.97f),0);
+    list->AddRect({x,y},{x+box.w,y+box.h},hovered?Acc(1):Rgba(52,52,62),0,0,std::max(1.f,k));
+    list->AddRectFilled({x,y},{x+3*k,y+box.h},Acc(1),0);
+    DrawIcon(list,2,at(14,10),18*k,Acc(1));
+    const auto fs=std::min(14.f*k,128.f*k*14.f/std::max(1.f,TextWidth(semibold,14,caption)));
+    Label(list,semibold,fs,at(41,19-.5f*fs/k),caption,Rgba(255,255,255));
+    list->AddRectFilled(at(178,8),at(214,30),AccDeep(1),0);
+    Label(list,bold,13*k,at(196-TextWidth(bold,13,"F4")*.5f,12),"F4",Rgba(255,255,255));
 }
 static void draw(){
     const uint64_t now=GetTickCount64();
@@ -175,7 +175,8 @@ static void draw(){
     ImGui::Begin("##NickelXbox",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoSavedSettings|
                  ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoBackground|ImGuiWindowFlags_NoScrollWithMouse);
     auto* d=ImGui::GetWindowDrawList();
-    const auto primary=Rgba(237,241,247),muted=Rgba(166,176,194),mint=Rgba(144,241,207);
+    if(!themeLive.ready)ThemeTick(0);
+    const auto primary=Rgba(255,255,255),muted=Rgba(168,168,180);
     auto text=[&](const char* value,float a,float b,float fs,float width,ImU32 color,ImFont* font,bool raw=false){
         if(!value||!*value)return;
         const char* t=raw?value:lang::Visual(lang::Tr(value));
@@ -186,19 +187,18 @@ static void draw(){
         pos.x=std::round(pos.x);pos.y=std::round(pos.y+(fs*k-actual)*.5f);
         d->AddText(font,actual,pos,color,t);
     };
-    d->AddRectFilled({0,0},size,Rgba(6,9,14,.60f));
-    d->AddRectFilled(at(0,6),at(472,313),Rgba(0,0,0,.24f),15*k);
-    d->AddRectFilled(at(0,0),at(472,306),Rgba(19,22,30,.989f),13*k);
-    d->AddRect(at(0,0),at(472,306),Rgba(88,100,121,.7f),13*k);
+    d->AddRectFilled({0,0},size,Rgba(6,6,9,.65f));
+    d->AddRectFilled(at(0,0),at(472,306),Rgba(15,15,20,.99f),0);
+    d->AddRect(at(0,0),at(472,306),Rgba(52,52,62),0);
+    d->AddRectFilled(at(0,0),at(472,3),Acc(1),0);
     text("Xbox account",24,18,23,367,primary,bold);
     const bool close=Hit("##accountBack",at(414,11),{40*k,38*k});
     const auto cross=ImGui::IsItemHovered()?primary:muted;
     d->AddLine(at(429,24),at(441,36),cross,1.6f*k);
     d->AddLine(at(441,24),at(429,36),cross,1.6f*k);
-    d->AddRectFilled(at(22,60),at(450,125),Rgba(37,43,54),8*k);
-    d->AddCircleFilled(at(56,92),21*k,Rgba(59,76,80),32);
-    d->AddCircleFilled(at(56,86),6.5f*k,mint,24);
-    d->AddBezierCubic(at(45,102),at(46,91),at(66,91),at(67,102),mint,3.8f*k);
+    d->AddRectFilled(at(22,60),at(450,125),Rgba(24,24,31),0);
+    d->AddRectFilled(at(34,71),at(77,114),AccDeep(1),0);
+    DrawIcon(d,2,at(44,81),23*k,Rgba(255,255,255));
     const bool otherChoice=(safe||preview)&&!dialog.confirm&&
                            (r.state==S::OtherDefault||r.state==S::PickUnconfirmed)&&!r.picked.empty();
     text(otherChoice?"Selected in Xbox":"Xbox profile",90,70,13,328,muted,regular);
@@ -209,18 +209,19 @@ static void draw(){
     text(heading,90,89,18,335,primary,semibold,showTag||otherChoice);
     const char* first=nullptr;const char* second=nullptr;
     blurb(r,safe||preview,snap.busy,snap.picker,snap.action,first,second);
-    text(first,24,142,15,424,dialog.confirm?Rgba(255,204,173):primary,semibold);
+    text(first,24,142,15,424,dialog.confirm?Acc(1):primary,semibold);
     text(second,24,165,14,424,muted,regular);
     auto button=[&](const char* id,const char* caption,float left,float top,float span,float height,int style,bool interactive){
+        // the menu's buttons: 0 neutral, 1 theme colour, 2 red
         const auto a=at(left,top),b=at(left+span,top+height);
         const bool hover=interactive&&Hover(a,{span*k,height*k});
-        const float alpha=interactive?1.f:.46f;
-        const ImU32 bg=style==1?Rgba(134,235,201,alpha):style==2?Rgba(211,82,92,(hover?.34f:.22f)*alpha):
-                       Rgba(75,86,111,(hover?.55f:.30f)*alpha);
-        const ImU32 fg=style==1?Rgba(11,39,35,alpha):style==2?Rgba(255,177,177,alpha):Rgba(222,232,245,alpha);
-        d->AddRectFilled(a,b,bg,7*k);
-        if(hover)d->AddRect(a,b,Rgba(238,246,255,.55f),7*k,0,1.2f*k);
-        const float fs=height>34?16.f:13.f;
+        const float alpha=interactive?1.f:.4f,h=Animate(id,hover?1.f:0.f,ImGui::GetIO().DeltaTime);
+        const float inset=hover&&ImGui::GetIO().MouseDown[0]?k:0;
+        const ImU32 bg=style==1?ToU32(MixColor(themeLive.accentDeep,ImVec4(1,1,1,1),.14f*h),alpha):
+                       style==2?Rgba(240,86,106,(.15f+.09f*h)*alpha):Rgba(255,255,255,(.09f+.05f*h)*alpha);
+        const ImU32 fg=style==1?Rgba(255,255,255,alpha):style==2?Rgba(246,160,171,alpha):Rgba(230,230,235,alpha);
+        d->AddRectFilled({a.x+inset,a.y+inset},{b.x-inset,b.y-inset},bg,0);
+        const float fs=height>34?16.f:14.f;
         const float len=std::min(span-14,semibold->CalcTextSizeA(fs*FontEmFactor,FLT_MAX,0,lang::Tr(caption)).x);
         text(caption,left+(span-len)*.5f,top+(height-fs)*.5f,fs,span-14,fg,semibold);
         return interactive&&Hit(id,a,{span*k,height*k});
@@ -236,9 +237,9 @@ static void draw(){
         if(snap.picker)refresh=button("##accountRefresh","Refresh",22,257,112,29,0,enabled);
         external=button("##accountApp","Xbox app",snap.picker?142.f:22.f,257,151,29,0,enabled);
     }
-    text("Esc  /  Back",354,265,13,94,muted,regular);
+    const bool leaving=button("##accountEsc","Esc  /  Back",338,257,112,29,0,true);
     ImGui::End();
-    if(close){back();return;}
+    if(close||leaving){back();return;}
     if(select){
         if(dialog.confirm)dialog.cancelConfirm();
         else if(!preview)run(A::Pick);

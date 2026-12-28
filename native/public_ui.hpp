@@ -554,8 +554,8 @@ void DrawPublicOff(ImVec2 origin, float s, float opacity, pub::Kind kind) {
             kind == pub::Kind::Script ? "Browse and install the scripts players share on nickelclient.com."
                                       : "Browse and install the configs players share on nickelclient.com.",
             y + 30,
-            Rgba(148, 148, 160, opacity));
-    centred(regular, 13, "While it is off, Nickel sends nothing to the site.", y + 50, Rgba(148, 148, 160, opacity));
+            Rgba(178, 178, 190, opacity));
+    centred(regular, 13, "While it is off, Nickel sends nothing to the site.", y + 50, Rgba(178, 178, 190, opacity));
     if (UiButton(d,
                  "public-turn-on",
                  "Turn on",
@@ -572,7 +572,7 @@ void DrawPublicOff(ImVec2 origin, float s, float opacity, pub::Kind kind) {
             12,
             "Also in Settings > Connection > Online community (PUBLIC).",
             y + 84 + 32 * U + 14,
-            Rgba(120, 120, 132, opacity));
+            Rgba(152, 152, 164, opacity));
 }
 
 void DrawPublicCard(ImDrawList* d,
@@ -604,7 +604,7 @@ void DrawPublicCard(ImDrawList* d,
           15 * s,
           R(12 + (34 - TextWidth(semibold, 15, letter)) / 2, 20.5f),
           letter,
-          installed ? Rgba(255, 255, 255, fade) : Rgba(148, 148, 160, fade));
+          installed ? Rgba(255, 255, 255, fade) : Rgba(178, 178, 190, fade));
     const float pill = DrawBadge(d, badge, R(w - 12, 12), s, a);
     Label(d,
           semibold,
@@ -614,17 +614,17 @@ void DrawPublicCard(ImDrawList* d,
           Rgba(255, 255, 255, fade));
     const std::string by = "by " + (card.author.displayName.empty() ? card.author.handle : card.author.displayName);
     const std::string byFit = Fit(regular, 12, by, w - 56 - 30);
-    Label(d, regular, 12 * s, R(56, 31), byFit.c_str(), Rgba(148, 148, 160, fade));
+    Label(d, regular, 12 * s, R(56, 31), byFit.c_str(), Rgba(178, 178, 190, fade));
     if (card.author.verified) {
         DrawTick(d, R(56 + TextWidth(regular, 12, byFit.c_str()) + 4, 32.5f), 11 * s, Rgba(255, 255, 255, fade));
     }
     const std::vector<std::string> lines = WrapText(regular, 12, card.summary, w - 24, 2);
     for (size_t i = 0; i < lines.size(); ++i) {
-        Label(d, regular, 12 * s, R(12, 56 + 16 * (float)i), lines[i].c_str(), Rgba(148, 148, 160, fade));
+        Label(d, regular, 12 * s, R(12, 56 + 16 * (float)i), lines[i].c_str(), Rgba(178, 178, 190, fade));
     }
     const float row = h - 24;
     float x = 12;
-    DrawDownload(d, R(x, row), 11 * s, Rgba(148, 148, 160, fade));
+    DrawDownload(d, R(x, row), 11 * s, Rgba(178, 178, 190, fade));
     const std::string downloads = pub::FormatCount(card.stats.downloads);
     Label(d, semibold, 11.5f * s, R(x + 15, row), downloads.c_str(), Rgba(224, 224, 230, fade));
     x += 15 + TextWidth(semibold, 11.5f, downloads.c_str()) + 12;
@@ -639,7 +639,7 @@ void DrawPublicCard(ImDrawList* d,
         tagLeft = w - 12 - tw;
         if (tagLeft > x + 40) {
             d->AddRectFilled(R(tagLeft, row - 2), R(w - 12, row + 15), Rgba(23, 23, 29, fade), 0);
-            Label(d, regular, 11 * s, R(tagLeft + 6, row), card.tags[0].c_str(), Rgba(148, 148, 160, fade));
+            Label(d, regular, 11 * s, R(tagLeft + 6, row), card.tags[0].c_str(), Rgba(178, 178, 190, fade));
         } else {
             tagLeft = w - 12;
         }
@@ -653,7 +653,7 @@ void DrawPublicCard(ImDrawList* d,
           11.5f * s,
           R(x, row),
           Fit(regular, 11.5f, version, std::max(0.f, tagLeft - 8 - x)).c_str(),
-          Rgba(120, 120, 132, fade));
+          Rgba(152, 152, 164, fade));
 }
 
 void DrawPublicSource(ImVec2 origin, float s, float opacity, pub::Kind kind) {
@@ -734,7 +734,7 @@ void DrawPublicSource(ImVec2 origin, float s, float opacity, pub::Kind kind) {
     if (kind == pub::Kind::Script) {
         float x = left;
         if (card.capabilities.empty()) {
-            Label(d, regular, 12 * s, P(x, y + 3), "No capabilities declared.", Rgba(148, 148, 160, opacity));
+            Label(d, regular, 12 * s, P(x, y + 3), "No capabilities declared.", Rgba(178, 178, 190, opacity));
         }
         for (const pub::Capability c : card.capabilities) {
             const bool risky = pub::Sensitive(c);
@@ -782,7 +782,7 @@ void DrawPublicSource(ImVec2 origin, float s, float opacity, pub::Kind kind) {
     const ImVec2 size((right - left) * s, (menuH - 20 - y) * s);
     d->AddRectFilled(lo, ImVec2(lo.x + size.x, lo.y + size.y), Rgba(8, 8, 11, opacity), 0);
     if (!ours || source->loading) {
-        Label(d, regular, 13 * s, P(left + 16, y + 16), "Loading the source...", Rgba(148, 148, 160, opacity));
+        Label(d, regular, 13 * s, P(left + 16, y + 16), "Loading the source...", Rgba(178, 178, 190, opacity));
         return;
     }
     if (!source->outcome.Ok()) {
@@ -898,9 +898,9 @@ void DrawPublic(ImVec2 origin, float s, float opacity) {
                        nicons::k_search,
                        P(left + 17 * U - 6.5f, top + 16 * U - 6.5f),
                        15 * s,
-                       Rgba(120, 120, 132, opacity))) {
+                       Rgba(152, 152, 164, opacity))) {
             d->AddCircle(
-                    P(left + 17 * U - 1.2f, top + 16 * U - 1.2f), 5 * s, Rgba(120, 120, 132, opacity), 0, 1.5f * s);
+                    P(left + 17 * U - 1.2f, top + 16 * U - 1.2f), 5 * s, Rgba(152, 152, 164, opacity), 0, 1.5f * s);
         }
         const char* sorts[3] = {"Popular", "Trending", "Recent"};
         const pub::Sort values[3] = {pub::Sort::Popular, pub::Sort::Trending, pub::Sort::Recent};
@@ -963,11 +963,11 @@ void DrawPublic(ImVec2 origin, float s, float opacity) {
         case pub::ListView::Loading:
             break;
         case pub::ListView::Empty:
-            centred(state.message, mid, Rgba(148, 148, 160, opacity));
+            centred(state.message, mid, Rgba(178, 178, 190, opacity));
             return;
         case pub::ListView::NoMatch:
         case pub::ListView::BadQuery:
-            centred(state.message, mid, Rgba(148, 148, 160, opacity));
+            centred(state.message, mid, Rgba(178, 178, 190, opacity));
             if (UiButton(d,
                          "pub-clear",
                          "Clear search",
@@ -989,7 +989,7 @@ void DrawPublic(ImVec2 origin, float s, float opacity) {
         default: {
             centred(state.message, mid, Rgba(230, 230, 235, opacity), semibold, 14);
             if (!state.detail.empty()) {
-                centred(state.detail, mid + 24, Rgba(148, 148, 160, opacity), regular, 12);
+                centred(state.detail, mid + 24, Rgba(178, 178, 190, opacity), regular, 12);
             }
             const std::string retry = state.retryIn > 0 ? "Retry in " + std::to_string(state.retryIn) + " s" : "Retry";
             if (UiButton(d,
@@ -1117,7 +1117,7 @@ void DrawPublic(ImVec2 origin, float s, float opacity) {
                   12 * s,
                   ImVec2(at.x + 32 * s, at.y + 13 * s),
                   Fit(regular, 12, text, areaW - 32 - 100).c_str(),
-                  Rgba(148, 148, 160, opacity));
+                  Rgba(178, 178, 190, opacity));
             if (UiButton(g,
                          "pub-unstar-" + gone.id,
                          "Unstar",
@@ -1197,7 +1197,7 @@ void DrawPublicPanel(ImVec2 origin, float s, float opacity) {
         y += 6 * U;
     };
     if (!PublicOption().value || !m.page) {
-        note("Turn PUBLIC on to browse what players share.", Rgba(148, 148, 160, a));
+        note("Turn PUBLIC on to browse what players share.", Rgba(178, 178, 190, a));
         finish();
         return;
     }
@@ -1213,11 +1213,11 @@ void DrawPublicPanel(ImVec2 origin, float s, float opacity) {
         } else {
             note(kind == pub::Kind::Script ? "Select a script to see its details."
                                            : "Select a config to see its details.",
-                 Rgba(148, 148, 160, a));
+                 Rgba(178, 178, 190, a));
         }
         note(kind == pub::Kind::Script ? "Share your own from OTHER > Scripting: select a script and press Publish."
                                        : "Share your own from OTHER > Configs: select a config and press Publish.",
-             Rgba(120, 120, 132, a));
+             Rgba(152, 152, 164, a));
         finish();
         return;
     }
@@ -1244,14 +1244,14 @@ void DrawPublicPanel(ImVec2 origin, float s, float opacity) {
         const float at = take(16, 8);
         std::string by = "by " + (card.author.displayName.empty() ? card.author.handle : card.author.displayName);
         by = Fit(regular, 12 * U, by, width - 90);
-        Label(d, regular, 12 * U * s, P(x0, at), by.c_str(), Rgba(148, 148, 160, a));
+        Label(d, regular, 12 * U * s, P(x0, at), by.c_str(), Rgba(178, 178, 190, a));
         float x = x0 + TextWidth(regular, 12 * U, by.c_str()) + 5;
         if (card.author.verified) {
             DrawTick(d, P(x, at + 1.5f), 12 * s, Rgba(255, 255, 255, a));
             x += 16;
         }
         if (card.author.kind == pub::AuthorKind::Legacy) {
-            Label(d, regular, 11 * s, P(x, at + 1), "unverified", Rgba(120, 120, 132, a));
+            Label(d, regular, 11 * s, P(x, at + 1), "unverified", Rgba(152, 152, 164, a));
         }
         const std::string version = pub::VersionText(card.latest);
         Label(d,
@@ -1259,11 +1259,11 @@ void DrawPublicPanel(ImVec2 origin, float s, float opacity) {
               12 * U * s,
               P(x0 + width - TextWidth(regular, 12 * U, version.c_str()), at),
               version.c_str(),
-              Rgba(148, 148, 160, a));
+              Rgba(178, 178, 190, a));
     }
     {
         const float at = take(16, 10);
-        DrawDownload(d, P(x0, at + 1), 12 * s, Rgba(148, 148, 160, a));
+        DrawDownload(d, P(x0, at + 1), 12 * s, Rgba(178, 178, 190, a));
         const std::string line = pub::FormatCount(card.stats.downloads)
                                  + (card.stats.downloads == 1 ? " download" : " downloads");
         Label(d, regular, 12 * U * s, P(x0 + 17, at), line.c_str(), Rgba(214, 214, 222, a));
@@ -1279,7 +1279,7 @@ void DrawPublicPanel(ImVec2 origin, float s, float opacity) {
         for (int i = 0; i < 3; ++i) {
             const float x = x0 + i * (w + 6 * U);
             d->AddRectFilled(P(x, at), P(x + w, at + 52 * U), Rgba(0, 0, 0, .22f * a), 0);
-            Label(d, bold, 9.5f * U * s, P(x + 9 * U, at + 9 * U), terms[i], Rgba(120, 120, 132, a));
+            Label(d, bold, 9.5f * U * s, P(x + 9 * U, at + 9 * U), terms[i], Rgba(152, 152, 164, a));
             Label(d,
                   bold,
                   13 * U * s,
@@ -1312,7 +1312,7 @@ void DrawPublicPanel(ImVec2 origin, float s, float opacity) {
     const bool updateAvailable = local == pub::Local::UpdateAvailable;
     const bool otherBusy = page.Busy() && !mine; // Install / Update wait for the current download
     if (otherBusy && (local == pub::Local::None || updateAvailable || local == pub::Local::Withdrawn)) {
-        note("Wait for the current install to finish.", Rgba(148, 148, 160, a));
+        note("Wait for the current install to finish.", Rgba(178, 178, 190, a));
     }
     if (mine && pending.step == pub::Step::Downloading) {
         one("pub-installing", "Installing...", 1, false);
@@ -1551,7 +1551,7 @@ void DrawPublicPanel(ImVec2 origin, float s, float opacity) {
         }
     }
     if (kind == pub::Kind::Script) {
-        heading("CAN", Rgba(120, 120, 132, a));
+        heading("CAN", Rgba(152, 152, 164, a));
         if (card.capabilities.empty()) {
             text("Nothing declared.", grey);
         }
@@ -1563,7 +1563,7 @@ void DrawPublicPanel(ImVec2 origin, float s, float opacity) {
                         ImVec2(at.x, at.y + 2 * s), ImVec2(at.x + 12 * s, at.y + 14 * s), Rgba(42, 21, 24, a), 0);
                 Label(c, bold, 10 * s, ImVec2(at.x + 4 * s, at.y + 2.5f * s), "!", Rgba(248, 113, 113, a));
             } else {
-                c->AddCircleFilled(ImVec2(at.x + 6 * s, at.y + 8 * s), 2 * s, Rgba(120, 120, 132, a));
+                c->AddCircleFilled(ImVec2(at.x + 6 * s, at.y + 8 * s), 2 * s, Rgba(152, 152, 164, a));
             }
             ImGui::SetCursorScreenPos(ImVec2(at.x + 18 * s, at.y));
             text(pub::CapabilityText(cap), risky ? red : light);
@@ -1573,7 +1573,7 @@ void DrawPublicPanel(ImVec2 origin, float s, float opacity) {
             text("It reads your keys and can send chat: it may post your name, server or keys in chat.", red);
         }
     } else {
-        heading("CHANGES", Rgba(120, 120, 132, a));
+        heading("CHANGES", Rgba(152, 152, 164, a));
         std::string changes;
         if (card.changedModules >= 0) {
             changes += std::to_string(card.changedModules) + (card.changedModules == 1 ? " module" : " modules");
@@ -1597,30 +1597,30 @@ void DrawPublicPanel(ImVec2 origin, float s, float opacity) {
     }
     if (detail != nullptr && detail->outcome.Ok() && !detail->loading) {
         if (!detail->detail.description.empty()) {
-            heading("DESCRIPTION", Rgba(120, 120, 132, a));
+            heading("DESCRIPTION", Rgba(152, 152, 164, a));
             text(detail->detail.description, light);
         }
         if (!detail->detail.versions.empty() && detail->detail.versions[0].number == card.latest.number
             && !detail->detail.versions[0].changelog.empty()) {
-            heading("WHAT'S NEW", Rgba(120, 120, 132, a));
+            heading("WHAT'S NEW", Rgba(152, 152, 164, a));
             text(detail->detail.versions[0].changelog, light);
         }
     } else if (detail != nullptr && detail->loading) {
         ImGui::Dummy(ImVec2(1, 6 * s));
         text("Loading the description...", grey);
     } else if (!card.summary.empty()) {
-        heading("DESCRIPTION", Rgba(120, 120, 132, a));
+        heading("DESCRIPTION", Rgba(152, 152, 164, a));
         text(card.summary, light);
     }
     if (!card.tags.empty()) {
-        heading("TAGS", Rgba(120, 120, 132, a));
+        heading("TAGS", Rgba(152, 152, 164, a));
         std::string tags;
         for (const std::string& tag : card.tags) {
             tags += (tags.empty() ? "" : "  \xc2\xb7  ") + tag;
         }
         text(tags, light);
     }
-    heading("LICENSE", Rgba(120, 120, 132, a));
+    heading("LICENSE", Rgba(152, 152, 164, a));
     text(card.license.empty() || card.license == "NOASSERTION" ? "No licence given" : card.license, light);
     ImGui::Dummy(ImVec2(1, 8 * s));
     if (card.latest.reviewed) {
@@ -1684,7 +1684,7 @@ void PublicTextArea(const char* id,
               13 * s,
               ImVec2(at.x + 10 * s, at.y + 8 * s),
               hint,
-              Rgba(120, 120, 132, a));
+              Rgba(152, 152, 164, a));
     }
 }
 
@@ -1806,7 +1806,7 @@ bool DrawPublishForm(ImVec2 origin, float s, float opacity, bool script) {
     // the automatic check
     switch (draft->step) {
         case pub::PublishStep::Checking:
-            line("Checking the file...", Rgba(148, 148, 160, opacity));
+            line("Checking the file...", Rgba(178, 178, 190, opacity));
             break;
         case pub::PublishStep::Ready:
         case pub::PublishStep::Publishing:
@@ -1859,13 +1859,13 @@ bool DrawPublishForm(ImVec2 origin, float s, float opacity, bool script) {
     y += 6;
     const bool ready = draft->step == pub::PublishStep::Ready;
     auto field = [&](const char* label, const char* id, const char* hint, char* buffer, size_t size) {
-        Label(d, bold, 10.5f * s, P(left, y), label, Rgba(120, 120, 132, opacity));
+        Label(d, bold, 10.5f * s, P(left, y), label, Rgba(152, 152, 164, opacity));
         y += 15;
         UiInput(id, hint, buffer, size, P(left, y), areaW, 30 * U, 10 * U, s, opacity);
         y += 30 * U + 8;
     };
     if (update) {
-        Label(d, bold, 10.5f * s, P(left, y), "WHAT CHANGED", Rgba(120, 120, 132, opacity));
+        Label(d, bold, 10.5f * s, P(left, y), "WHAT CHANGED", Rgba(152, 152, 164, opacity));
         y += 15;
         PublicTextArea("##pub-form-changelog",
                        "Say what changed in this version",
@@ -1877,7 +1877,7 @@ bool DrawPublishForm(ImVec2 origin, float s, float opacity, bool script) {
                        s,
                        opacity);
         y += 98;
-        line("Players who installed it see Update available.", Rgba(148, 148, 160, opacity), regular, 12);
+        line("Players who installed it see Update available.", Rgba(178, 178, 190, opacity), regular, 12);
     } else {
         const float spare = menuH - 20 - y;
         field("NAME", "##pub-form-name", "Name shown on PUBLIC", m.formName, sizeof(m.formName));
@@ -1886,7 +1886,7 @@ bool DrawPublishForm(ImVec2 origin, float s, float opacity, bool script) {
               "One line: what it does (up to 140 characters)",
               m.formSummary,
               sizeof(m.formSummary));
-        Label(d, bold, 10.5f * s, P(left, y), "DESCRIPTION", Rgba(120, 120, 132, opacity));
+        Label(d, bold, 10.5f * s, P(left, y), "DESCRIPTION", Rgba(152, 152, 164, opacity));
         y += 15;
         const float descriptionH = std::clamp(spare - 4 * (15 + 30 * U + 8) - 60, 40.f, 140.f);
         PublicTextArea("##pub-form-description",
@@ -1900,8 +1900,8 @@ bool DrawPublishForm(ImVec2 origin, float s, float opacity, bool script) {
                        opacity);
         y += descriptionH + 8;
         const float half = (areaW - 8) / 2;
-        Label(d, bold, 10.5f * s, P(left, y), "TAGS", Rgba(120, 120, 132, opacity));
-        Label(d, bold, 10.5f * s, P(left + half + 8, y), "AUTHOR NAME", Rgba(120, 120, 132, opacity));
+        Label(d, bold, 10.5f * s, P(left, y), "TAGS", Rgba(152, 152, 164, opacity));
+        Label(d, bold, 10.5f * s, P(left + half + 8, y), "AUTHOR NAME", Rgba(152, 152, 164, opacity));
         y += 15;
         UiInput("##pub-form-tags",
                 "pvp, hud (up to 5)",

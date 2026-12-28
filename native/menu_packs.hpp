@@ -151,7 +151,7 @@ void DrawPackManager(float opacity){
  d->AddRectFilled(ImVec2(x0,y0),ImVec2(x1,y1),Rgba(16,15,22,238/255.f*opacity),0);d->AddRect(ImVec2(x0,y0),ImVec2(x1,y1),Rgba(255,255,255,18/255.f*opacity),0,0,k);
  int active=0;for(auto& p:packs)active+=p.active;
  // one line under the title: what happened to the last Apply, else what the list holds
- std::string sub;ImU32 subInk=Rgba(148,148,160,opacity);const int status=shared.status;
+ std::string sub;ImU32 subInk=Rgba(178,178,190,opacity);const int status=shared.status;
  if(shared.fault)sub="Pack reload stopped. Restart the game before trying again.";
  else if(!shared.pathTried)sub="Waiting for the game...";
  else if(!loaded&&error.empty())sub="The game did not say where it keeps its active packs. Pack Switcher cannot work on this game version.";
@@ -184,7 +184,7 @@ void DrawPackManager(float opacity){
  const float total=(active?cap+active*(rh+gap):0)+(rest?cap+rest*(rh+gap):0)-gap;
  if(live&&inside(clo,chi)&&io.MouseWheel!=0)scroll-=io.MouseWheel*48*k;scroll=std::clamp(scroll,0.f,std::max(0.f,total-(chi.y-clo.y)));
  d->PushClipRect(clo,chi,true);int toggle=-1,move=-1,by=0,place=0;float y=clo.y-scroll;
- auto caption=[&](const char* word,int count){const std::string c=std::string(word)+"  "+std::to_string(count);text(semibold,13.2f,ImVec2(clo.x+2*k,y+6*k),c,Rgba(120,120,132,opacity));y+=cap;};
+ auto caption=[&](const char* word,int count){const std::string c=std::string(word)+"  "+std::to_string(count);text(semibold,13.2f,ImVec2(clo.x+2*k,y+6*k),c,Rgba(152,152,164,opacity));y+=cap;};
  for(size_t i=0;i<packs.size();++i){const Pack& p=packs[i];if(i==0&&p.active)caption("ACTIVE",active);if(!p.active&&(i==0||packs[i-1].active))caption("AVAILABLE",rest);
   if(p.active)++place;const float top=y,bottom=top+rh;y+=rh+gap;if(bottom<clo.y||top>chi.y)continue;const float a=(p.active?1.f:.72f)*opacity,mid=(top+bottom)/2;
   const bool over=live&&inside(ImVec2(clo.x,std::max(top,clo.y)),ImVec2(chi.x,std::min(bottom,chi.y)));d->AddRectFilled(ImVec2(clo.x,top),ImVec2(chi.x,bottom),over?Rgba(28,28,36,235/255.f*opacity):Rgba(19,19,26,225/255.f*opacity),0);
@@ -204,8 +204,8 @@ void DrawPackManager(float opacity){
    {const bool can=i>0;const ImVec2 lo(right-64*k,mid-14*k),hi(right,mid+14*k);if(button(lo,hi,"Up",can?0:3)){move=(int)i;by=-1;}right-=64*k+gap;}}
   else{const ImVec2 lo(right-84*k,mid-14*k),hi(right,mid+14*k);if(button(lo,hi,"Add",1))toggle=(int)i;right-=84*k+gap;}
   const float room=right-8*k-tx;const ImU32 nameInk=p.known?Rgba(238,238,243,a):Rgba(246,200,120,a);
-  if(p.about.empty()){text(semibold,17.075f,ImVec2(tx,mid-21*k),Fit(semibold,17.075f*T,p.name,room),nameInk);text(regular,14.2f,ImVec2(tx,mid+3*k),Fit(regular,14.2f*T,p.detail,room),Rgba(140,140,152,a));}
-  else{text(semibold,17.075f,ImVec2(tx,top+9*k),Fit(semibold,17.075f*T,p.name,room),nameInk);text(regular,14.2f,ImVec2(tx,top+30*k),Fit(regular,14.2f*T,p.about,room),Rgba(176,176,188,a));text(regular,12.8f,ImVec2(tx,top+48*k),Fit(regular,12.8f*T,p.detail,room),Rgba(120,120,132,a));}}
+  if(p.about.empty()){text(semibold,17.075f,ImVec2(tx,mid-21*k),Fit(semibold,17.075f*T,p.name,room),nameInk);text(regular,14.2f,ImVec2(tx,mid+3*k),Fit(regular,14.2f*T,p.detail,room),Rgba(172,172,184,a));}
+  else{text(semibold,17.075f,ImVec2(tx,top+9*k),Fit(semibold,17.075f*T,p.name,room),nameInk);text(regular,14.2f,ImVec2(tx,top+30*k),Fit(regular,14.2f*T,p.about,room),Rgba(176,176,188,a));text(regular,12.8f,ImVec2(tx,top+48*k),Fit(regular,12.8f*T,p.detail,room),Rgba(152,152,164,a));}}
  d->PopClipRect();
  // active packs stay together at the top: a pack switched on goes under the last active one, one switched off goes right under them
  if(toggle>=0){Pack p=packs[toggle];packs.erase(packs.begin()+toggle);p.active=!p.active;size_t at=0;while(at<packs.size()&&packs[at].active)++at;packs.insert(packs.begin()+at,p);changed=true;}

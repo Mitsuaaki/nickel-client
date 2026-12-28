@@ -14,12 +14,12 @@ int ScriptingSelection(const std::vector<ScriptInfo>& list){
  static bool reviewed=!OwnProbe();if(!reviewed){char name[128]{};if(!GetEnvironmentVariableA("NICKEL_REVIEW_SCRIPT",name,sizeof(name)))reviewed=true;else for(auto& one:list)if(one.name==name){scriptingSelected=one.serial;reviewed=true;}}
  return FindSelectedScript(list,scriptingSelected);}
 // Tone of a state label: green running, grey stopped, red after errors or a failed load.
-ImU32 ScriptStateTone(ScriptState state,float a){return state==ScriptState::Running?Rgba(159,232,191,a):state==ScriptState::Stopped?Rgba(148,148,160,a):Rgba(246,160,171,a);}
+ImU32 ScriptStateTone(ScriptState state,float a){return state==ScriptState::Running?Rgba(159,232,191,a):state==ScriptState::Stopped?Rgba(178,178,190,a):Rgba(246,160,171,a);}
 void DrawScripting(ImVec2 origin,float s,float opacity){
  const float U=242.f/210.f,left=257,right=menuW-22,top=72;auto& io=ImGui::GetIO();auto* d=ImGui::GetWindowDrawList();auto P=[&](float x,float y){return ImVec2(origin.x+x*s,origin.y+y*s);};
  static float age=0;static int lastFrame=-2;if(ImGui::GetFrameCount()!=lastFrame+1||opacity<.05f)age=0;lastFrame=ImGui::GetFrameCount();age+=io.DeltaTime;
  const float listTop=top+42*U,areaW=right-left;
- auto message=[&](const std::string& text,float y){const float rest=1-std::clamp(age/.22f,0.f,1.f);Label(d,regular,12.5f*U*s,P(left+(areaW-TextWidth(regular,12.5f*U,text.c_str()))/2,y+24*U-.7f*12.5f*U),text.c_str(),Rgba(120,120,132,(1-rest*rest*rest)*opacity));};
+ auto message=[&](const std::string& text,float y){const float rest=1-std::clamp(age/.22f,0.f,1.f);Label(d,regular,12.5f*U*s,P(left+(areaW-TextWidth(regular,12.5f*U,text.c_str()))/2,y+24*U-.7f*12.5f*U),text.c_str(),Rgba(152,152,164,(1-rest*rest*rest)*opacity));};
  ScriptLibrary& library=ScriptsLibrary();const std::vector<ScriptInfo> known=library.List();const int selectedAt=ScriptingSelection(known);
  UiInput("##script-search","Search scripts",scriptingSearch,sizeof(scriptingSearch),P(left,top),areaW-246*U,32*U,34*U,s,opacity);
  // Import: a .luau file copied into the scripts folder (it starts at the next folder scan); Export: the selected script.
@@ -32,7 +32,7 @@ void DrawScripting(ImVec2 origin,float s,float opacity){
   if(UiButton(d,"export-script","Export",P(right-94*U-8*U-64*U,top),64*U,32*U,0,any,opacity,s)&&any){const std::wstring file=known[selectedAt].file;const std::string name=known[selectedAt].name;
    filedialog::Ask(gameWindowForKeys,true,filedialog::Filter({L"Luau script (*.luau)",L"*.luau"}),L"Export a script",Wide(name)+L".luau",L"luau",[file,name](const std::wstring& path){
     if(CopyFileW(file.c_str(),path.c_str(),FALSE))notices.push_back({8,"Scripting","Exported "+name});else notices.push_back({8,"Scripting","The script could not be exported"});});}}
- if(!DrawGlyph(d,nicons::k_search,P(left+17*U-6.5f,top+16*U-6.5f),15*s,Rgba(120,120,132,opacity))){d->AddCircle(P(left+17*U-1.2f,top+16*U-1.2f),5*s,Rgba(120,120,132,opacity),0,1.5f*s);d->AddLine(P(left+17*U+2.5f,top+16*U+2.5f),P(left+17*U+6.3f,top+16*U+6.3f),Rgba(120,120,132,opacity),1.5f*s);}
+ if(!DrawGlyph(d,nicons::k_search,P(left+17*U-6.5f,top+16*U-6.5f),15*s,Rgba(152,152,164,opacity))){d->AddCircle(P(left+17*U-1.2f,top+16*U-1.2f),5*s,Rgba(152,152,164,opacity),0,1.5f*s);d->AddLine(P(left+17*U+2.5f,top+16*U+2.5f),P(left+17*U+6.3f,top+16*U+6.3f),Rgba(152,152,164,opacity),1.5f*s);}
  if(UiButton(d,"open-scripts","Open folder",P(right-94*U,top),94*U,32*U,1,true,opacity,s)){const std::wstring folder=library.Folder();CreateDirectoryW(folder.substr(0,folder.find_last_of(L'\\')).c_str(),nullptr);CreateDirectoryW(folder.c_str(),nullptr);ShellExecuteW(nullptr,L"open",folder.c_str(),nullptr,nullptr,SW_SHOWNORMAL);}
  const std::vector<int> shown=MatchingScripts(known,scriptingSearch);
  if(known.empty())message("No scripts yet. Put .luau files in the scripts folder.",listTop);else if(shown.empty())message("No scripts match \""+std::string(scriptingSearch)+"\".",listTop);
@@ -59,7 +59,7 @@ void DrawScriptPanel(ImVec2 origin,float s,float opacity){
  ScriptLibrary& library=ScriptsLibrary();const std::vector<ScriptInfo> known=library.List();const int selectedAt=ScriptingSelection(known);
  static uint64_t shownFor=0;static float since=0;if(shownFor!=scriptingSelected||opacity<.05f){shownFor=scriptingSelected;since=0;}since+=io.DeltaTime;const float rest=1-std::clamp(since/.2f,0.f,1.f),e=1-rest*rest*rest,a=opacity*e;
  float y=16+(1-e)*6*U;auto take=[&](float height,float gap){const float at=y;y+=(height+gap)*U;return at;};
- if(selectedAt<0){const float at=take(20,10);Label(d,regular,12.5f*U*s,P(x0,at+10*U-.7f*12.5f*U),"Select a script to see its details.",Rgba(148,148,160,a));EndWindow();ImGui::PopStyleVar(2);return;}
+ if(selectedAt<0){const float at=take(20,10);Label(d,regular,12.5f*U*s,P(x0,at+10*U-.7f*12.5f*U),"Select a script to see its details.",Rgba(178,178,190,a));EndWindow();ImGui::PopStyleVar(2);return;}
  const ScriptInfo& sc=known[selectedAt];
  {const float at=take(22,4);Label(d,bold,17*U*s,P(x0,at+11*U-.7f*17*U),Fit(bold,17*U,sc.name,width).c_str(),Rgba(255,255,255,a));}
  {const float at=take(16,10);const ImU32 tone=ScriptStateTone(sc.state,a);Label(d,regular,12*U*s,P(x0,at+8*U-.7f*12*U),ScriptStatusText(sc),tone);}
@@ -67,7 +67,7 @@ void DrawScriptPanel(ImVec2 origin,float s,float opacity){
  // three tiles: modules, memory, frame time
  {const float at=take(52,10);char memory[32],frame[32];snprintf(memory,sizeof(memory),"%.1f MB",sc.memory/1048576.0);snprintf(frame,sizeof(frame),"%.2f ms",sc.frameMs);const std::string count=std::to_string(sc.modules.size());
   const char* terms[3]={"MODULES","MEMORY","FRAME TIME"};const std::string values[3]={count,memory,frame};const float w=(width-2*6*U)/3;
-  for(int i=0;i<3;++i){const float x=x0+i*(w+6*U);d->AddRectFilled(P(x,at),P(x+w,at+52*U),Rgba(0,0,0,.22f*a),0);Label(d,bold,9.5f*U*s,P(x+9*U,at+9*U),terms[i],Rgba(120,120,132,a));Label(d,bold,14*U*s,P(x+9*U,at+27*U),values[i].c_str(),Rgba(230,230,235,a));}}
+  for(int i=0;i<3;++i){const float x=x0+i*(w+6*U);d->AddRectFilled(P(x,at),P(x+w,at+52*U),Rgba(0,0,0,.22f*a),0);Label(d,bold,9.5f*U*s,P(x+9*U,at+9*U),terms[i],Rgba(152,152,164,a));Label(d,bold,14*U*s,P(x+9*U,at+27*U),values[i].c_str(),Rgba(230,230,235,a));}}
  {const float at=take(32,10);const float half=(width-6*U)/2;if(UiButton(d,"script-reload","Reload",P(x0,at),half,32*U,1,true,a,s))library.Start(sc.name);
   if(UiButton(d,"script-stop","Stop",P(x0+half+6*U,at),half,32*U,3,sc.state==ScriptState::Running,a,s))library.Stop(sc.name);}
  {const float at=take(32,10);DrawPublishButton(d,true,sc.name,P(x0,at),width,32*U,s,a);}   // PUBLIC: publish this script (final), or publish an update of it
@@ -76,9 +76,9 @@ void DrawScriptPanel(ImVec2 origin,float s,float opacity){
   if(UiButton(d,"script-restore","Restore previous version",P(x0,at),width,32*U,0,true,a,s)){ScriptSource current;const bool read=library.ReadSource(sc.name,current);
    const bool restored=library.RestoreBackup(sc.name,read?current.sha256:std::string())==ScriptFileResult::Done;
    notices.push_back({8,"Scripting",restored?"Restored the previous version of "+sc.name+"; press Start to run it":"The previous version could not be restored"});}}
- if(!sc.modules.empty()){const float at=take(12,6);Label(d,bold,10.5f*U*s,P(x0,at),"MODULES",Rgba(120,120,132,a));
+ if(!sc.modules.empty()){const float at=take(12,6);Label(d,bold,10.5f*U*s,P(x0,at),"MODULES",Rgba(152,152,164,a));
   for(auto& m:sc.modules){const float row=take(16,4);const bool on=m.enabled;Label(d,regular,12.5f*U*s,P(x0,row),Fit(regular,12.5f*U,m.name,width-60*U).c_str(),Rgba(224,224,230,a));
-   const char* tag=on?"On":"Off";Label(d,bold,11*U*s,P(x0+width-TextWidth(bold,11*U,tag),row+1*U),tag,on?Acc(a):Rgba(120,120,132,a));}y+=6*U;}
+   const char* tag=on?"On":"Off";Label(d,bold,11*U*s,P(x0+width-TextWidth(bold,11*U,tag),row+1*U),tag,on?Acc(a):Rgba(152,152,164,a));}y+=6*U;}
  if(!sc.errors.empty()){const float at=take(12,6);Label(d,bold,10.5f*U*s,P(x0,at),"ERRORS",Rgba(246,160,171,a));
   ImGui::SetCursorScreenPos(P(x0,y));ImGui::PushTextWrapPos(ImGui::GetCursorPosX()+width*s);ImGui::PushStyleColor(ImGuiCol_Text,ImVec4(.96f,.63f,.67f,a));WindowFont(s*12.f*FontEmFactor);
   for(auto it=sc.errors.rbegin();it!=sc.errors.rend();++it)ImGui::TextWrapped("%s",it->c_str());ImGui::PopStyleColor();ImGui::PopTextWrapPos();}

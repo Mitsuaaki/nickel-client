@@ -31,6 +31,13 @@ verify the server-observed values for this commit.
 Release build, all 62 offline checks and the launcher payload self-check pass.
 The existing platform module and packet dispatcher retain their prior behavior.
 
+## Look of the menu
+
+Every window, card, button and HUD background has square corners, the panel colours and the theme's colour (`Acc`, `AccDeep`).
+Hover help is always `UiTip` (native/menu.cpp), never an ImGui tooltip: it wraps, follows the theme, and is never drawn
+smaller than at scale 1. A text cut by its row shows in full on hover. The offline preview takes the pointer from
+`NICKEL_REVIEW_MOUSE=XxY`, so a hover can be photographed.
+
 ## Accounts and guest sessions
 
 The title-screen Xbox account entry and F4 open explicit account actions outside

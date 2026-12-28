@@ -33,7 +33,7 @@ static void draw(ImDrawList* d,float s,float areaW,float U,Row row,Button button
                 if(line!=value){value=line;c.reset();saveAt=GetTickCount64()+400;}   // "." stays valid beside the chosen sign
             }
             if(ImGui::IsItemActivated()){recording=-1;listening=-1;}
-            if(ImGui::IsItemHovered())ImGui::SetTooltip("%s",bad?nickel::command::Shown(lang::Tr("Use / for server commands or . for Nickel commands")).c_str():lang::Tr(hint));
+            if(ImGui::IsItemHovered())UiTip(bad?nickel::command::Shown(lang::Tr("Use / for server commands or . for Nickel commands")):std::string(hint),"",s);
             if(ImGui::IsItemDeactivatedAfterEdit()&&saveAt)save();
             ImGui::PopStyleColor();ImGui::PopStyleVar(2);
         };
