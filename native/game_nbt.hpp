@@ -9,8 +9,10 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
+#include "java_blocks.hpp"
 
 namespace nbt {
 enum : uint8_t{End=0,Byte=1,Short=2,Int=3,Long=4,Float=5,Double=6,ByteArray=7,String=8,List=9,Compound=10,IntArray=11,LongArray=12};
@@ -89,12 +91,42 @@ inline bool ReadMcstructure(const Tag& r,Data& d){const Tag* size=r.get("size");
  auto layer=[&](size_t k,std::vector<int32_t>& out){out.assign(total,-1);if(k>=idx->list.size())return;const Tag& l=idx->list[k];if(l.list.size()!=total)return;for(size_t i=0;i<total;++i)out[i]=(int32_t)l.list[i].i;};
  layer(0,d.l0);layer(1,d.l1);if(auto o=r.get("structure_world_origin"))if(o->list.size()>=3){d.hasOrigin=true;d.ox=(int)o->list[0].i;d.oy=(int)o->list[1].i;d.oz=(int)o->list[2].i;}d.format=0;return true;}
 // Java properties "name[a=b,c=d]" / Properties compound -> string states.
+// Java names that mean another side in Bedrock: pistons and end rods point the other way, a button on the floor or the
+// ceiling says so in "face".
+inline void JavaFacing(BlockEntry& b){const bool button=b.name.size()>7&&b.name.compare(b.name.size()-7,7,"_button")==0;
+ const bool reversed=b.name=="minecraft:piston"||b.name=="minecraft:sticky_piston"||b.name=="minecraft:end_rod";const Tag* face=b.states.get("face");
+ for(auto& [k,v]:b.states.comp){if(k!="facing")continue;if(button&&face){if(face->s=="floor")v.s="up";else if(face->s=="ceiling")v.s="down";}
+  else if(reversed){if(v.s=="north")v.s="south";else if(v.s=="south")v.s="north";else if(v.s=="east")v.s="west";else if(v.s=="west")v.s="east";}}}
+inline std::vector<std::string> JavaCut(const std::string& text,char at){std::vector<std::string> out;size_t from=0;
+ for(;;){const size_t to=text.find(at,from);out.push_back(text.substr(from,to==std::string::npos?to:to-from));if(to==std::string::npos)return out;from=to+1;}}
+// Java block to Bedrock name and states (java_blocks.hpp). A block the table does not know, or a property the file leaves
+// out, keeps its Java text: ScPropertyMatches compares the common ones.
+inline bool JavaBlock(BlockEntry& b){
+ struct Name{std::string key,value,name;bool other=false;};
+ struct Rule{std::string state;char type='i';std::vector<std::string> keys;std::unordered_map<std::string,std::string> values;};
+ struct Table{std::unordered_map<std::string,std::vector<Name>> names;std::vector<Rule> rules;std::unordered_map<std::string,std::vector<size_t>> blocks;};
+ static const Table table=[]{Table t;
+  for(const std::string row:kJavaNames){const auto part=JavaCut(row,'>');std::string from=part[0];Name n;n.name="minecraft:"+part[1];
+   if(const size_t open=from.find('[');open!=std::string::npos){const std::string when=from.substr(open+1,from.size()-open-2);from.resize(open);const size_t eq=when.find('=');n.other=when[eq-1]=='!';n.key=when.substr(0,n.other?eq-1:eq);n.value=when.substr(eq+1);}
+   t.names["minecraft:"+from].push_back(std::move(n));}
+  for(const std::string row:kJavaRules){const auto part=JavaCut(row,'|');Rule r;const size_t colon=part[0].rfind(':');r.state=part[0].substr(0,colon);r.type=part[0][colon+1];if(!part[1].empty())r.keys=JavaCut(part[1],',');
+   for(auto& pair:JavaCut(part[2],';')){const size_t eq=pair.find('=');r.values[pair.substr(0,eq)]=pair.substr(eq+1);}t.rules.push_back(std::move(r));}
+  for(const std::string row:kJavaBlocks){const auto part=JavaCut(row,'|');std::vector<size_t> rules;for(auto& i:JavaCut(part[0],','))rules.push_back(std::stoul(i));for(auto& n:JavaCut(part[1],',')){auto& all=t.blocks["minecraft:"+n];all.insert(all.end(),rules.begin(),rules.end());}}
+  return t;}();
+ const std::string java=b.name;
+ if(const auto it=table.names.find(java);it!=table.names.end())for(auto& n:it->second){const Tag* v=n.key.empty()?nullptr:b.states.get(n.key);if(n.key.empty()||(v&&(v->s==n.value)!=n.other))b.name=n.name;}
+ const auto known=table.blocks.find(java);if(known==table.blocks.end())return false;
+ Tag states=MakeCompound();for(const size_t i:known->second){const Rule& r=table.rules[i];std::string values;bool full=true;
+  for(auto& key:r.keys){const Tag* v=b.states.get(key);if(!v){full=false;break;}if(&key!=&r.keys.front())values+=',';values+=v->s;}
+  const auto value=full?r.values.find(values):r.values.end();if(value==r.values.end())return false;   // incomplete: the Java properties stay
+  if(r.type=='s')states.add(r.state,MakeString(value->second));else{Tag n=MakeInt(std::stoi(value->second));if(r.type=='b')n.type=Byte;states.add(r.state,n);}}
+ b.states=std::move(states);return true;}
 inline BlockEntry JavaEntry(const std::string& full){BlockEntry b;b.states=MakeCompound();const size_t open=full.find('[');b.name=full.substr(0,open);
  if(open!=std::string::npos){std::string inner=full.substr(open+1,full.size()-open-2);size_t at=0;while(at<inner.size()){size_t comma=inner.find(',',at);if(comma==std::string::npos)comma=inner.size();const std::string kv=inner.substr(at,comma-at);
    const size_t eq=kv.find('=');if(eq!=std::string::npos)b.states.add(kv.substr(0,eq),MakeString(kv.substr(eq+1)));at=comma+1;}}
- if(b.name.find(':')==std::string::npos)b.name="minecraft:"+b.name;return b;}
+ if(b.name.find(':')==std::string::npos)b.name="minecraft:"+b.name;if(!JavaBlock(b))JavaFacing(b);return b;}
 inline BlockEntry JavaCompound(const Tag& e){BlockEntry b;b.states=MakeCompound();if(auto n=e.get("Name"))b.name=n->s;if(auto p=e.get("Properties"))for(auto& [k,v]:p->comp)b.states.add(k,MakeString(v.s));
- if(b.name.find(':')==std::string::npos)b.name="minecraft:"+b.name;return b;}
+ if(b.name.find(':')==std::string::npos)b.name="minecraft:"+b.name;if(!JavaBlock(b))JavaFacing(b);return b;}
 inline bool ReadJavaStructure(const Tag& r,Data& d){const Tag* size=r.get("size");const Tag* blocks=r.get("blocks");const Tag* pal=r.get("palette");if(!pal)if(auto ps=r.get("palettes"))if(!ps->list.empty())pal=&ps->list[0];
  if(!size||!blocks||!pal||size->list.size()<3)return false;d.sx=(int)size->list[0].i;d.sy=(int)size->list[1].i;d.sz=(int)size->list[2].i;if(d.sx<=0||d.sy<=0||d.sz<=0)return false;const size_t total=(size_t)d.sx*d.sy*d.sz;if(total>0x4000000)return false;   // not a game address: size limit
  for(auto& e:pal->list)d.palette.push_back(JavaCompound(e));d.l0.assign(total,-1);d.l1.assign(total,-1);
@@ -119,7 +151,11 @@ inline bool ReadSponge(const Tag& root,Data& d){const Tag* r=root.get("Schematic
   if(value>=d.palette.size())return false;
   const int x=(int)(index%d.sx),z=(int)((index/d.sx)%d.sz),y=(int)(index/((size_t)d.sx*d.sz));d.l0[Index(d,x,y,z)]=(int32_t)value;++index;}   // Sponge order: y, z, x
  if(at!=data->array.size())return false;
- if(const Tag* off=r->get("Offset")){if(off->array.size()!=3)return false;d.hasOrigin=true;d.ox=(int)off->array[0];d.oy=(int)off->array[1];d.oz=(int)off->array[2];}d.format=2;return true;}
+ if(const Tag* off=r->get("Offset")){if(off->array.size()!=3)return false;d.hasOrigin=true;d.ox=(int)off->array[0];d.oy=(int)off->array[1];d.oz=(int)off->array[2];}
+ // WorldEdit version 2 stores the world position in Offset and the paste offset in Metadata.
+ if(r->get("Version")->num()<3)if(const Tag* meta=r->get("Metadata")){const Tag* ox=meta->get("WEOffsetX");const Tag* oy=meta->get("WEOffsetY");const Tag* oz=meta->get("WEOffsetZ");
+  if(ox&&oy&&oz){d.hasOrigin=true;d.ox=(int)ox->i;d.oy=(int)oy->i;d.oz=(int)oz->i;}}
+ d.format=2;return true;}
 inline bool ReadLitematic(const Tag& r,Data& d){const Tag* regions=r.get("Regions");if(!regions||regions->comp.empty())return false;
  // Regions merged into their bounding box (positions relative to the schematic origin).
  int lo[3]={1<<30,1<<30,1<<30},hi[3]={-(1<<30),-(1<<30),-(1<<30)};
@@ -135,7 +171,7 @@ inline bool ReadLitematic(const Tag& r,Data& d){const Tag* regions=r.get("Region
   for(int y=0;y<ay;++y)for(int z=0;z<az;++z)for(int xx=0;xx<ax;++xx){const uint64_t i=((uint64_t)y*az+z)*ax+xx;const uint64_t bitAt=i*bits;const size_t w=(size_t)(bitAt>>6);const int off=(int)(bitAt&63);if(w>=longs.size())continue;
    uint64_t v=(uint64_t)longs[w]>>off;if(off+bits>64&&w+1<longs.size())v|=(uint64_t)longs[w+1]<<(64-off);const int id=(int)(v&mask);if(id>=count)continue;
    d.l0[Index(d,ox+xx-lo[0],oy+y-lo[1],oz+z-lo[2])]=base+id;}}
- d.format=1;return true;}
+ d.hasOrigin=true;d.ox=lo[0];d.oy=lo[1];d.oz=lo[2];d.format=1;return true;}
 // Detection by content; 0 = little-endian .mcstructure, otherwise Java big-endian.
 inline bool Decode(const std::vector<uint8_t>& file,Data& d){std::vector<uint8_t> raw;if(!Decompress(file,raw,0x10000000))return false;   // not a game address: size limit
  Tag le;if(Read(raw,false,&le)&&le.get("structure")&&le.get("size")&&ReadMcstructure(le,d))return true;

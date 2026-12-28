@@ -93,6 +93,13 @@ void CheckOffsets(){
   const int at[]={90,64,100};
   REQUIRE(!ScPlacement(d,at,out));
  }
+ // WorldEdit version 2: Offset is a place in the world, Metadata holds the paste offset. Version 3 is left as it is.
+ for(const int version:{2,3}){Tag we=plain;for(auto& entry:we.comp)if(entry.first=="Version")entry.second.i=version;
+  Tag meta=MakeCompound();meta.add("WEOffsetX",MakeInt(-7));meta.add("WEOffsetY",MakeInt(0));meta.add("WEOffsetZ",MakeInt(4));we.add("Metadata",meta);
+  Data d;if(version==3){Tag v=MakeCompound(),b=MakeCompound();b.add("Palette",palette);b.add("Data",cells);we.add("Blocks",b);v.add("Schematic",we);REQUIRE(ReadSponge(v,d));REQUIRE(d.ox==-2&&d.oy==1&&d.oz==3);}
+  else{REQUIRE(ReadSponge(we,d));REQUIRE(d.ox==-7&&d.oy==0&&d.oz==4);}}
+ {Data d;d.sx=d.sy=d.sz=1;d.hasOrigin=true;d.format=1;d.ox=-3;d.oy=2;d.oz=5;const int player[]={10,64,10};int out[3]{};
+  REQUIRE(ScPlacement(d,player,out)&&out[0]==7&&out[1]==66&&out[2]==15);}
  Data bed;bed.sx=1;bed.sy=1;bed.sz=1;bed.l0={0};bed.l1={-1};bed.palette.push_back(JavaEntry("minecraft:stone"));
  bed.ox=101;bed.oy=70;bed.oz=22;
  Data decoded;REQUIRE(Decode(EncodeMcstructure(bed),decoded));
@@ -118,7 +125,7 @@ void CheckOrientation(){
   }
   int a[3]{},b[3]{};ScToWorld(sc,0,0,0,a);ScToWorld(sc,1,0,0,b);
   std::string side=b[0]>a[0]?"east":b[0]<a[0]?"west":b[2]>a[2]?"south":"north";
-  auto states=nbt::JavaEntry("oak_stairs[facing=east,half=top,shape=inner_left]").states;
+  auto states=nbt::JavaEntry("mod:oak_stairs[facing=east,half=top,shape=inner_left]").states;
   auto result=ScTurnStates(states,sc.rot,sc.mx,sc.mz);
   REQUIRE(result.get("facing")->s==side);
   REQUIRE(result.get("shape")->s==(sc.mx!=sc.mz?"inner_right":"inner_left"));
@@ -132,6 +139,70 @@ void CheckOrientation(){
  }
  std::cout<<"PASS 16 rotation and mirror combinations, 480 local/world round trips, stairs and hinges\n";
 }
+}
+// Blocks whose side is written in their own way: every rotation and mirror, and the Java names.
+void CheckSides(){
+ auto text=[](const char* key,const std::string& value){auto t=nbt::MakeCompound();t.add(key,nbt::MakeString(value));return t;};
+ const char* ring[]={"north","east","south","west"};
+ const char* trap[]={"east","west","south","north"};
+ for(int rot=0;rot<4;++rot)for(int flags=0;flags<4;++flags)for(const char* side:ring){
+  const bool mx=(flags&1)!=0,mz=(flags&2)!=0;const std::string turned=ScTurnDir(side,rot,mx,mz);
+  // trapdoor: direction counts east, west, south, north
+  auto states=nbt::MakeCompound();states.add("upside_down_bit",nbt::MakeInt(0));int at=0;while(trap[at]!=std::string(side))++at;
+  states.add("direction",nbt::MakeInt(at));
+  REQUIRE(trap[ScTurnStates(states,rot,mx,mz).get("direction")->i]==turned);
+  // door: the state names the side one step clockwise from the one it faces
+  auto door=nbt::MakeCompound();door.add("door_hinge_bit",nbt::MakeInt(0));door.add("minecraft:cardinal_direction",nbt::MakeString(ScTurnDir(side,1,false,false)));
+  REQUIRE(ScTurnStates(door,rot,mx,mz).get("minecraft:cardinal_direction")->s==ScTurnDir(turned,1,false,false));
+  REQUIRE(ScPropertyMatches(ScTurnStates(door,rot,mx,mz),"facing",nbt::MakeString(turned)));
+  // fences, panes and walls: the side is in the key
+  for(const std::string prefix:{"minecraft:connection_","wall_connection_type_"}){
+   auto wall=nbt::MakeCompound();for(const char* s:ring)wall.add(prefix+s,nbt::MakeInt(s==side?1:0));
+   const auto out=ScTurnStates(wall,rot,mx,mz);REQUIRE(out.comp.size()==4);for(const char* s:ring)REQUIRE(out.get(prefix+s)&&out.get(prefix+s)->i==(turned==s?1:0));
+  }
+ }
+ REQUIRE(ScTurnStates(text("minecraft:corner","inner_left"),0,true,false).get("minecraft:corner")->s=="inner_right");
+ REQUIRE(ScTurnStates(text("minecraft:corner","outer_right"),1,true,true).get("minecraft:corner")->s=="outer_right");
+ REQUIRE(ScTurnStates(text("minecraft:corner","none"),0,true,false).get("minecraft:corner")->s=="none");
+ REQUIRE(ScPropertyMatches(text("minecraft:corner","outer_left"),"shape",nbt::MakeString("outer_left")));
+ REQUIRE(!ScPropertyMatches(text("minecraft:corner","none"),"shape",nbt::MakeString("outer_left")));
+ REQUIRE(ScPropertyMatches(text("minecraft:corner","none"),"shape",nbt::MakeString("straight")));
+ // older Bedrock files count the sides
+ REQUIRE(ScPropertyMatches(text("minecraft:cardinal_direction","north"),"direction",nbt::MakeInt(2)));
+ REQUIRE(!ScPropertyMatches(text("minecraft:cardinal_direction","south"),"direction",nbt::MakeInt(2)));
+ REQUIRE(ScPropertyMatches(text("minecraft:cardinal_direction","west"),"facing_direction",nbt::MakeInt(4)));
+ REQUIRE(!ScPropertyMatches(text("minecraft:cardinal_direction","west"),"facing_direction",nbt::MakeInt(9)));
+ auto fence=nbt::MakeCompound();fence.add("minecraft:connection_north",nbt::MakeInt(1));fence.add("minecraft:connection_east",nbt::MakeInt(0));
+ REQUIRE(ScPropertyMatches(fence,"north",nbt::MakeString("true"))&&!ScPropertyMatches(fence,"east",nbt::MakeString("true")));
+ auto wall=nbt::MakeCompound();wall.add("wall_connection_type_south",nbt::MakeString("short"));wall.add("wall_post_bit",nbt::MakeInt(1));
+ REQUIRE(ScPropertyMatches(wall,"south",nbt::MakeString("low"))&&!ScPropertyMatches(wall,"south",nbt::MakeString("none"))&&ScPropertyMatches(wall,"up",nbt::MakeString("true")));
+ const auto java=ScTurnStates(nbt::JavaEntry("mod:oak_fence[north=true,east=false,south=false,west=false]").states,1,false,false);
+ REQUIRE(java.get("east")->s=="true"&&java.get("north")->s=="false"&&java.comp.size()==4);
+ // Java blocks in Bedrock terms: name, then states; what the table does not know keeps its Java text
+ auto state=[](const char* java,const char* key){const auto e=nbt::JavaEntry(java);const nbt::Tag* t=e.states.get(key);return !t?std::string("-"):t->type==nbt::String?t->s:std::to_string(t->i);};
+ REQUIRE(state("piston[extended=false,facing=north]","facing_direction")=="3");
+ REQUIRE(state("end_rod[facing=up]","facing_direction")=="1");
+ REQUIRE(state("stone_button[face=floor,facing=north,powered=false]","facing_direction")=="1");
+ REQUIRE(state("stone_button[face=wall,facing=north,powered=false]","facing_direction")=="2");
+ REQUIRE(state("oak_stairs[facing=east,half=top,shape=straight,waterlogged=false]","weirdo_direction")=="0");
+ REQUIRE(state("oak_stairs[facing=east,half=top,shape=outer_right,waterlogged=false]","minecraft:corner")=="outer_right");
+ REQUIRE(state("oak_stairs[facing=east,half=top,shape=straight,waterlogged=false]","minecraft:corner")=="none");
+ REQUIRE(state("oak_fence[east=false,north=true,south=false,waterlogged=false,west=false]","minecraft:connection_north")=="1");
+ REQUIRE(state("glass_pane[east=false,north=true,south=false,waterlogged=false,west=false]","minecraft:connection_east")=="0");
+ REQUIRE(state("redstone_wire[east=up,north=side,power=3,south=none,west=none]","redstone_east")=="up");
+ REQUIRE(nbt::JavaEntry("oak_door[facing=north,half=lower,hinge=left,open=false,powered=false]").name=="minecraft:wooden_door");
+ REQUIRE(nbt::JavaEntry("mod:thing[facing=north]").name=="mod:thing"&&state("mod:thing[facing=north]","facing")=="north");
+ // the same turn before and after the conversion
+ auto same=[&](const char* before,int rot,bool mx,bool mz,const char* after){const auto a=nbt::JavaEntry(before),b=nbt::JavaEntry(after);const auto t=ScTurnStates(a.states,rot,mx,mz);
+  REQUIRE(a.name==b.name&&!b.states.comp.empty());for(auto& [k,v]:b.states.comp){const nbt::Tag* h=t.get(k);REQUIRE(h&&h->s==v.s&&h->i==v.i);}};
+ same("oak_sign[rotation=1,waterlogged=false]",1,false,false,"oak_sign[rotation=5,waterlogged=false]");
+ same("oak_sign[rotation=1,waterlogged=false]",0,true,false,"oak_sign[rotation=15,waterlogged=false]");
+ same("rail[shape=south_east,waterlogged=false]",1,false,false,"rail[shape=south_west,waterlogged=false]");
+ same("rail[shape=ascending_east,waterlogged=false]",0,true,false,"rail[shape=ascending_west,waterlogged=false]");
+ same("vine[east=false,north=true,south=false,up=false,west=true]",1,false,false,"vine[east=true,north=true,south=false,up=false,west=false]");
+ same("glow_lichen[down=true,east=false,north=true,south=false,up=false,waterlogged=false,west=false]",0,false,true,"glow_lichen[down=true,east=false,north=false,south=true,up=false,waterlogged=false,west=false]");
+ same("lever[face=wall,facing=north,powered=false]",1,false,false,"lever[face=wall,facing=east,powered=false]");
+ std::puts("PASS trapdoors, doors, fences, walls, stair corners, signs, rails, vines, Java blocks, 16 orientations");
 }
 void CheckWood(){
  nbt::BlockEntry log{"minecraft:oak_log",nbt::MakeCompound()};
@@ -209,4 +280,4 @@ void CheckItems(){
  REQUIRE(!UsableFlight(1.3f,.03f,1.3f,5,2));
  REQUIRE(!UsableFlight(NAN,.03f,.99f,5,2));
 }
-int main(){CheckSlot();CheckJump();CheckFiles();CheckOffsets();CheckOrientation();CheckHandoff();CheckWood();CheckItems();std::puts("PASS movement handoff, item timers and selection, learned flight and placement angles");}
+int main(){CheckSlot();CheckJump();CheckFiles();CheckOffsets();CheckOrientation();CheckSides();CheckHandoff();CheckWood();CheckItems();std::puts("PASS movement handoff, item timers and selection, learned flight and placement angles");}

@@ -19,7 +19,7 @@
 // hotbar slot holding the block (switched only for the first candidate), place + arm swing;
 // Ghost place uses the action queue.
 // Ghosts are drawn as world-space edges (menu.cpp) limited to nearby blocks; unresolved blocks (no model) are drawn as
-// red edges; only block families that have an item in the item registry can be resolved; the 0.35 tint is applied
+// red edges; block families come from the item registry and the level's block palette; the 0.35 tint is applied
 // through the shader colour.
 // 1.26.70 (reports/port-1.26.70/finder.md): block tag block+0xf8, name legacy+0xf0, item registry node+0x48, item+0x188,
 // getChunk region vtable +0x150, subchunks [chunk+0x228,+0x230), palette / words getters and the texture span of the mesh
@@ -87,7 +87,24 @@ inline void ScGameCompound(const Context& c,uint64_t compound,nbt::Tag& out,int 
   if(v.type!=nbt::End)out.comp.push_back({key,v});uint64_t right{};if(!Read(node+0x10,&right))break;node=right;}}
 inline nbt::BlockEntry ScEntryOf(const Context& c,uint64_t block){nbt::BlockEntry e;e.states=nbt::MakeCompound();uint64_t legacy{};char name[96]{};if(Read(block+0x68,&legacy)&&legacy&&Text(legacy+F_BLOCKLEGACY(0xe8),name,sizeof(name)))e.name=name;
  nbt::Tag all;ScGameCompound(c,block+F_BLOCK(0xf0),all);if(auto s=all.get("states"))e.states=*s;if(auto v=all.get("version"))e.version=(int32_t)v->i;if(e.name.empty())if(auto n=all.get("name"))e.name=n->s;return e;}
-// ---- Resolution: block families from the item registry, variants by states
+// ---- Resolution: block families from the item registry and the level's block palette, variants by states
+// Level -> block palette -> vector of every Block at +0x68. The place of the palette in the level is found once, by its
+// contents: thousands of blocks, each with a family (+0x68) named "minecraft:...".
+inline int scPaletteOffset=-1;
+inline bool ScPaletteBlocks(uint64_t palette,uint64_t* begin,uint64_t* end){
+ if(!palette||palette%8||!Read(palette+0x68,begin)||!Read(palette+0x70,end)||!*begin||*begin%8||*end<=*begin||(*end-*begin)%8)return false;
+ const uint64_t count=(*end-*begin)/8;if(count<10000||count>200000)return false;
+ for(uint64_t at:{uint64_t(0),count/3,count/2,count-1}){uint64_t block{},legacy{};char name[96]{};
+  if(!Read(*begin+at*8,&block)||!block||!Read(block+0x68,&legacy)||!legacy||!Text(legacy+F_BLOCKLEGACY(0xe8),name,sizeof(name))||strncmp(name,"minecraft:",10))return false;}
+ return true;}
+// Doors, beds, signs, repeaters... have an item that is not linked to their block: the palette has every family.
+inline void ScPaletteFamilies(const Context& c,std::unordered_map<std::string,uint64_t>& families){uint64_t level{},palette{},begin{},end{};
+ if(!Read(c.actor+F_ACTOR(0x200),&level)||!level)return;
+ if(scPaletteOffset<0)for(int off=0x8;off<0x800;off+=8)if(Read(level+off,&palette)&&ScPaletteBlocks(palette,&begin,&end)){scPaletteOffset=off;break;}
+ if(scPaletteOffset<0||!Read(level+scPaletteOffset,&palette)||!ScPaletteBlocks(palette,&begin,&end))return;
+ uint64_t last=0;for(uint64_t at=begin;at<end;at+=8){uint64_t block{},legacy{};char name[96]{};
+  if(!Read(at,&block)||!block||!Read(block+0x68,&legacy)||!legacy||legacy==last)continue;last=legacy;
+  if(Text(legacy+F_BLOCKLEGACY(0xe8),name,sizeof(name))&&name[0])families.emplace(name,legacy);}}
 inline int scPermOffset=-1;
 inline bool ScPermutations(uint64_t legacy,uint64_t* begin,uint64_t* end){if(scPermOffset<0){for(int off=0x8;off<0x600;off+=8){uint64_t b{},e{},p{},back{};
    if(!Read(legacy+off,&b)||!Read(legacy+off+8,&e)||!b||e<=b||(e-b)%8||(e-b)>8*65536||!Read(b,&p)||!p||!Read(p+0x68,&back)||back!=legacy)continue;scPermOffset=off;break;}if(scPermOffset<0)return false;}
@@ -95,6 +112,7 @@ inline bool ScPermutations(uint64_t legacy,uint64_t* begin,uint64_t* end){if(scP
 inline void ScResolve(const Context& c,ScSchem& sc){std::unordered_map<std::string,uint64_t> families;const uint64_t registry=ItemRegistry(c);uint64_t head{},node{};
  if(registry&&Read(registry+0x98,&head)&&head&&Read(head,&node))for(int v=0;node&&node!=head&&v<16384;++v){uint64_t holder{},item{},block{};char name[96]{};
   if(Read(node+V70(0x40,0x48),&holder)&&holder&&Read(holder,&item)&&item&&Read(item+F_ITEM(0x178),&block)&&block&&Text(block+F_BLOCKLEGACY(0xe8),name,sizeof(name))&&name[0])families.emplace(name,block);if(!Read(node,&node))break;}
+ ScPaletteFamilies(c,families);
  sc.resolved.assign(sc.data.palette.size(),0);sc.isAir.assign(sc.data.palette.size(),0);sc.unresolvedTypes=0;
  sc.equivalents.assign(sc.data.palette.size(),{});
  for(size_t i=0;i<sc.data.palette.size();++i){const auto& want=sc.data.palette[i];if(want.name=="minecraft:air"||want.name=="minecraft:structure_void"){sc.isAir[i]=1;continue;}
@@ -188,7 +206,7 @@ inline void ScLoad(const std::string& name){auto& s=Schematics();std::lock_guard
   if(!ScPlacement(d,p,anchor)){ScSay("Schematic position out of range.");return;}
   sc->px=anchor[0];sc->py=anchor[1];sc->pz=anchor[2];
   ScOriginals()[sc->id]=sc->data;ScResolve(c,*sc);uint64_t level{};Read(c.actor+F_ACTOR(0x200),&level);sc->resolvedLevel=level;sc->warn=sc->unresolvedTypes>0;s.selected=sc->id;
-  ScSay("Loaded '"+sc->name+"' ("+std::to_string(d.sx)+" \xc3\x97 "+std::to_string(d.sy)+" \xc3\x97 "+std::to_string(d.sz)+").");
+  ScSay("Loaded '"+sc->name+"' ("+std::to_string(d.sx)+" \xc3\x97 "+std::to_string(d.sy)+" \xc3\x97 "+std::to_string(d.sz)+") at "+std::to_string(sc->px)+" "+std::to_string(sc->py)+" "+std::to_string(sc->pz)+(d.format==0&&d.hasOrigin&&sc->px==d.ox&&sc->py==d.oy&&sc->pz==d.oz?", its saved position. Use Move to me to bring it here.":"."));
   if(sc->unresolvedTypes)ScSay(std::to_string(sc->unresolvedTypes)+" block types in '"+sc->name+"' aren't available in this version. They show in red.");
   s.list.push_back(std::move(sc));std::lock_guard<std::mutex> dl(s.dirtyGuard);s.classified.clear();});}
 inline void ScUnload(int id){auto& s=Schematics();std::lock_guard<std::recursive_mutex> l(s.guard);s.queue.push_back([id](const Context&){auto& s=Schematics();
@@ -336,5 +354,5 @@ inline void ScRenderWork(void* screenPtr,void* rendererPtr){
  *(uint64_t*)(cache+0x18)=savedRegion;*(int32_t*)(btess+0x80)=savedLayer;
  for(auto it=r.subs.begin();it!=r.subs.end();){if(it->second.serial!=r.serial){for(auto& m:it->second.meshes)BeFreeMesh(c,m.mesh);it=r.subs.erase(it);}else ++it;}
  static const float ghost[4]={.55f,.75f,1.f,.35f},error[4]={1.f,.35f,.35f,.35f};ScDraw(c,screen,renderer,*subs,camera,0,ghost);ScDraw(c,screen,renderer,*subs,camera,1,error);}
-inline void ScRenderGuarded(void* screen,void* renderer){auto& s=Schematics();if(s.fault)return;__try{ScRenderWork(screen,renderer);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&s.fault,1);}}
+inline void ScRenderGuarded(void* screen,void* renderer){auto& s=Schematics();if(s.fault)return;__try{ScRenderWork(screen,renderer);}__except(FaultTraceFilter("Schematics (ScRenderWork)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&s.fault,1);}}
 }

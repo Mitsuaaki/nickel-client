@@ -169,3 +169,9 @@ path data of the same icons. Full text: [ui/assets/LICENSE-lucide.txt](ui/assets
 
 The Discord, GitHub and Spotify logos come from Simple Icons, https://simpleicons.org, released under CC0 1.0. The
 logos remain trademarks of their owners. Full text: [ui/assets/LICENSE-simple-icons.md](ui/assets/LICENSE-simple-icons.md).
+
+## Java block mapping
+
+`native/java_blocks.hpp` (which Bedrock block a Java block becomes) is derived from the table `mappings/blocks.json`
+shipped with PowerNukkitX, https://github.com/PowerNukkitX/PowerNukkitX. It holds the correspondence only, in Nickel's own
+format, with no code from that project.
