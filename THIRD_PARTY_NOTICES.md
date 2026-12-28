@@ -173,5 +173,6 @@ logos remain trademarks of their owners. Full text: [ui/assets/LICENSE-simple-ic
 ## Java block mapping
 
 `native/java_blocks.hpp` (which Bedrock block a Java block becomes) is derived from the table `mappings/blocks.json`
-shipped with PowerNukkitX, https://github.com/PowerNukkitX/PowerNukkitX. It holds the correspondence only, in Nickel's own
-format, with no code from that project.
+shipped with PowerNukkitX, https://github.com/PowerNukkitX/PowerNukkitX, released under the GNU Lesser General Public
+License 3.0, https://www.gnu.org/licenses/lgpl-3.0.html, which can be used in a GPL 3.0 work such as Nickel. It holds the
+correspondence only, in Nickel's own format, with no code from that project.

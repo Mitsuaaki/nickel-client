@@ -149,8 +149,8 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
 - Hit Select also filters Kill Aura, Trigger Bot, PvP Bot and the packet Auto Clicker, and Auto Sword chooses the sword
   for all of them. Measured with a target that has its hurt time: Kill Aura 34 hits sent and 7 landed before, 10 and 9
   now; Trigger Bot 45 and 10, then 9 and 9; Auto Clicker 37 and 5, then 9 and 5. Auto Sword keeps a mace, or a weapon as
-  strong as the best sword. Auto 360 gives the rotation back after its turn. Auto Clicker > Inventory clicks again in the
-  player's inventory. The panel says when another module pauses Auto Sword, Crit Helper, Criticals or Auto MLG.
+  strong as the best sword. Auto 360 gives the rotation back after its turn. Auto Clicker > Inventory should click again in
+  the player's inventory (not seen in game yet). The panel says when another module pauses Auto Sword, Crit Helper, Criticals or Auto MLG.
 - Fast Stop keeps the speed of an elytra glide and the walk of Path Finder, PvP Bot and Inventory Move. No Fall leaves an
   elytra flight alone, so it no longer closes the wings, and takes stairs for ground. Path Finder does not eat while the
   crosshair is on a chest, a door or another block that a right click uses. In game: glide with No Fall at 11.2 b/s down
@@ -160,8 +160,8 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   when it is at least twice as large, and never mixes items that carry data with plain ones. Fast Use delays stop at
   200 ms, the game's own interval: a longer one changed nothing. In game: full armor in 4.3 s, elytra kept, tools chosen
   and given back, 5 to 64, 3 to 64 and 2 to 16 items.
-- Zoom > Sensitivity slows the mouse through Nickel's own look factor. The game option it used to write is not there on
-  every install, and a crash while zoomed left the slower value in the game's settings.
+- Zoom > Sensitivity slows the mouse through Nickel's own look factor. The game option it used to write does not change
+  the sensitivity in game, and a crash while zoomed left the changed value in the game's settings.
 - HUD elements keep their place when the size of the window changes: the share of the free space they were given, counted
   from the size they were placed in. The Module List stays on the screen when its alignment changes.
 - Nametags and the health bar of ESP use the predicted health of other players, as Target HUD and Damage Indicators do,
@@ -343,6 +343,7 @@ Every line was seen in game on the local test server (1.26.71.1) unless it says 
 - The Xray fault path and the Subtitles direction still need a test in game.
 - Auto Crystal: without Velocity the explosion pushes the player back, the aim leaves the base and the loop stops.
 - Rapid Fire: test it with a real mouse button. A button held by `do:key` gives one arrow only.
+
 ## Local integration checks (3.1.0)
 
 The local launcher and in-game menu both use version 3.1.0. Keep this build
