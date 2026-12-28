@@ -150,7 +150,8 @@ Every module was read again and played by hand on 1.26.71.1 on the local test se
   for all of them. Measured with a target that has its hurt time: Kill Aura 34 hits sent and 7 landed before, 10 and 9
   now; Trigger Bot 45 and 10, then 9 and 9; Auto Clicker 37 and 5, then 9 and 5. Auto Sword keeps a mace, or a weapon as
   strong as the best sword. Auto 360 gives the rotation back after its turn. Auto Clicker > Inventory should click again in
-  the player's inventory (not seen in game yet). The panel says when another module pauses Auto Sword, Crit Helper, Criticals or Auto MLG.
+  the player's inventory (not seen in game yet). The panel says when another module pauses Auto Sword, Crit Helper,
+  Criticals or Auto MLG.
 - Fast Stop keeps the speed of an elytra glide and the walk of Path Finder, PvP Bot and Inventory Move. No Fall leaves an
   elytra flight alone, so it no longer closes the wings, and takes stairs for ground. Path Finder does not eat while the
   crosshair is on a chest, a door or another block that a right click uses. In game: glide with No Fall at 11.2 b/s down

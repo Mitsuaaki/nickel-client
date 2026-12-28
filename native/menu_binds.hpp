@@ -130,23 +130,27 @@ static bool modulePress(Module& item,unsigned vk,uint64_t epoch){
     if(!persistent&&!module.legacy(item.id))++settingsRevision;
     return persistent;
 }
-// Use the same short mode names in the chip and in its popup at every language scale.
+// Use the same short mode names in the chip and in its popup at every language scale. The colours are those of the
+// other settings: the value pill of a slider for the chip, the theme's accent for the mode in use.
 static bool choose(const char* id,ImDrawList* d,Mode& mode,ImVec2 low,ImVec2 high,float s,float opacity){
     const bool over=ImGui::IsMouseHoveringRect(low,high);
-    d->AddRectFilled(low,high,Rgba(89,193,166,(over?.21f:.115f)*opacity),3*s);
+    d->AddRectFilled(low,high,AccDim(opacity),0);
+    if(over)d->AddRectFilled(low,high,Rgba(255,255,255,.07f*opacity),0);
     const auto text=nickel::bind::name(mode);
     const float size=std::min((high.y-low.y)*.60f,14.f*s)*FontEmFactor;
     auto* font=Sized(semibold,size);
     const auto extent=font->CalcTextSizeA(size,FLT_MAX,0,text);
     const float x=low.x+(high.x-low.x-extent.x)*.5f-4*s,y=(low.y+high.y)*.5f;
-    d->AddText(font,size,{std::round(x),std::round(y-extent.y*.5f)},Rgba(160,236,212,opacity),text);
-    d->AddTriangleFilled({high.x-11*s,y-1*s},{high.x-5*s,y-1*s},{high.x-8*s,y+2*s},Rgba(153,219,199,opacity));
+    d->AddText(font,size,{std::round(x),std::round(y-extent.y*.5f)},Rgba(255,255,255,opacity),text);
+    d->AddTriangleFilled({high.x-11*s,y-1*s},{high.x-5*s,y-1*s},{high.x-8*s,y+2*s},Rgba(255,255,255,.7f*opacity));
     if(Hit("##bindType",low,{high.x-low.x,high.y-low.y})&&opened)ImGui::OpenPopup(id);
     bool changed=false;
-    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding,6*s);
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding,0);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,{7*s,7*s});
-    ImGui::PushStyleColor(ImGuiCol_PopupBg,IM_COL32(19,20,28,253));
-    ImGui::PushStyleColor(ImGuiCol_Header,IM_COL32(45,76,71,255));
+    ImGui::PushStyleColor(ImGuiCol_PopupBg,IM_COL32(23,23,29,253));
+    ImGui::PushStyleColor(ImGuiCol_Header,AccDeep(1));
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered,AccDim(1));
+    ImGui::PushStyleColor(ImGuiCol_HeaderActive,AccDeep(1));
     if(ImGui::BeginPopup(id)){
         for(Mode value:{Mode::Toggle,Mode::Hold,Mode::HoldOff}){
             if(ImGui::Selectable(nickel::bind::name(value),mode==value,0,{106*s,22*s})){
@@ -155,7 +159,7 @@ static bool choose(const char* id,ImDrawList* d,Mode& mode,ImVec2 low,ImVec2 hig
         }
         ImGui::EndPopup();
     }
-    ImGui::PopStyleColor(2);ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor(4);ImGui::PopStyleVar(2);
     return changed;
 }
 } // namespace binds
