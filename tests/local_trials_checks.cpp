@@ -106,24 +106,27 @@ int main(int argc, char** argv) {
     CHECK(error < .01f);
 
     MouseBuffer input;
+    unsigned mouse = 3, other = 0;   // buttons each stream has carried
     input.Configure(30);
     input.Feed(1, 100);
     input.Feed(2, 105);
-    CHECK(input.Sample(0, 109) == 1 && input.Sample(0, 109) == 0);
+    CHECK(input.Sample(0, 109, mouse) == 1 && input.Sample(0, 109, mouse) == 1);
+    CHECK(input.Sample(0, 110, other) == 0);   // a device that never clicked shows nothing
+    CHECK(input.Sample(0, 128, mouse) == 1 && input.Sample(0, 129, mouse) == 0 && input.Sample(0, 140, mouse) == 0);
     input.Feed(4, 200);
-    CHECK(input.Sample(2, 201) == 2);
+    CHECK(input.Sample(2, 201, mouse) == 2);
     input.Feed(8, 202);
-    CHECK(input.Sample(0, 203) == 0);
+    CHECK(input.Sample(0, 203, mouse) == 0);
     input.Feed(15, 300);
-    CHECK(input.Sample(4, 301) == 7 && input.Sample(4, 302) == 4);
+    CHECK(input.Sample(4, 301, mouse) == 7 && input.Sample(4, 321, mouse) == 4);
     input.Feed(3, 400);
-    CHECK(input.Sample(0, 431) == 0);
+    CHECK(input.Sample(0, 431, mouse) == 0);
     input.Feed(3, 500);
     input.Reset();
-    CHECK(input.Sample(0, 501) == 0);
+    CHECK(input.Sample(0, 501, mouse) == 0);
     input.Configure(0);
     input.Feed(3, 600);
-    CHECK(input.Sample(0, 601) == 0 && input.Sample(3, 602) == 3);
+    CHECK(input.Sample(0, 601, mouse) == 0 && input.Sample(3, 602, mouse) == 3);
 
     using namespace nickel::ores;
     CHECK(Kind("minecraft:deepslate_diamond_ore") == 0 && Kind("diamond_block") == -1);

@@ -52,30 +52,37 @@ struct Dwell {
 
 // Recover a complete press/release pair only if GameInput missed the press.
 // One pending pulse per button. Motion, held buttons and wheel are never queued.
+// The game reads several mouse streams (one per device) and counts a press on each: the pulse goes to the streams that
+// have carried a real press of this button, for `kPulse` ms, one frame. A press made during a pulse is part of it.
 struct Button {
+    static constexpr uint64_t kPulse=20;
     bool down=false,seen=false,held=false,pending=false;
-    uint64_t pressed=0,lastSample=0;
+    uint64_t pressed=0,lastSample=0,pulse=0;   // pulse: end of the one being shown
     void Edge(bool push,uint64_t now,unsigned window) {
         if(push==down)return;
         down=push;
         if(push) {
             pressed=now;
-            seen=held || (lastSample && now-lastSample<=window);
+            seen=held || now<pulse || (lastSample && now-lastSample<=window);
             pending=false;
         } else pending=!seen && now-pressed<=window;
     }
     bool Read(bool physical,uint64_t now,unsigned window) {
         held=physical;
         if(physical){seen=true;pending=false;lastSample=now;return true;}
+        if(now<pulse)return true;
         if(!pending)return false;
         pending=false;
-        return now-pressed<=window;
+        if(now-pressed>window)return false;
+        pulse=now+kPulse;
+        return true;
     }
 };
 
 struct MouseBuffer {
     std::mutex guard;
     std::atomic<unsigned> window{0};
+    std::atomic<bool> raw{false};   // the window receives raw mouse input
     Button buttons[2];
     void Reset() {
         std::lock_guard<std::mutex> lock(guard);
@@ -90,10 +97,12 @@ struct MouseBuffer {
         if(!ms)return;
         for(int i=0;i<4;i++)if(edges&(1u<<i))buttons[i/2].Edge((i&1)==0,now,ms);
     }
-    unsigned Sample(unsigned raw,uint64_t now) {
+    // `carried`: buttons this stream has shown pressed, kept by the caller for each stream.
+    unsigned Sample(unsigned raw,uint64_t now,unsigned& carried) {
         std::lock_guard<std::mutex> lock(guard);
+        carried|=raw&3;
         const unsigned ms=window.load();
-        if(ms)for(int i=0;i<2;i++)if(buttons[i].Read((raw&(1u<<i))!=0,now,ms))raw|=1u<<i;
+        if(ms)for(int i=0;i<2;i++)if((carried&(1u<<i))&&buttons[i].Read((raw&(1u<<i))!=0,now,ms))raw|=1u<<i;
         return raw;
     }
 };

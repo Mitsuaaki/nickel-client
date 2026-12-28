@@ -117,6 +117,8 @@ void DecodeLogo(){
 // so most clicks would be dropped.
 struct InputMessage{HWND hwnd;UINT message;WPARAM wparam;LPARAM lparam;uint64_t bindGeneration=0;};std::mutex inputQueueMutex;std::vector<InputMessage> inputQueue;
 bool InputForMenu(UINT message){return (message>=WM_MOUSEFIRST&&message<=WM_MOUSELAST)||(message>=WM_KEYFIRST&&message<=WM_KEYLAST)||message==WM_MOUSELEAVE||message==WM_SETFOCUS||message==WM_KILLFOCUS||message==WM_INPUTLANGCHANGE;}
+// Milliseconds, finer than GetTickCount64 (about 16 ms steps).
+uint64_t ClickClock(){return (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();}
 static bool AccountInput(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
  using namespace nickel::accounts;
  auto& entry=shortcuts();
@@ -156,7 +158,12 @@ LRESULT CALLBACK WindowProc(HWND hwnd,UINT message,WPARAM wparam,LPARAM lparam){
    RAWINPUT data{};UINT size=sizeof(data);
    if(GetRawInputData((HRAWINPUT)lparam,RID_INPUT,&data,&size,sizeof(RAWINPUTHEADER))==sizeof(data)
      &&data.header.dwType==RIM_TYPEMOUSE&&(data.data.mouse.usButtonFlags&15))
-    input.Feed(data.data.mouse.usButtonFlags,GetTickCount64());
+    {input.raw=true;input.Feed(data.data.mouse.usButtonFlags,ClickClock());}
+  }
+  // No raw input reaches this window: the ordinary button messages carry the same clicks.
+  if(!input.raw&&!overlay::MenuIsOpen()&&overlay::Playing()){
+   const unsigned edge=message==WM_LBUTTONDOWN||message==WM_LBUTTONDBLCLK?1u:message==WM_LBUTTONUP?2u:message==WM_RBUTTONDOWN||message==WM_RBUTTONDBLCLK?4u:message==WM_RBUTTONUP?8u:0u;
+   if(edge)input.Feed(edge,ClickClock());
   }
  }
  // Autotest in the background (dev focus): the game never hears that it lost the focus, so it opens no pause screen
@@ -693,7 +700,7 @@ thread_local int inputDepth=0;
 // counters differ by a constant; forcing them to a single frozen value shifted one of them (Y position and wheel).
 // Each stream therefore keeps its own frozen value and offset. The key is the reading's device
 // (IGameInputReading::GetDevice, index 5 in v1 to v4); the object is only used as a key and released immediately.
-struct InputStream{bool frozen=false,seen=false;int64_t offset[4]{},held[4]{},last[2]{},lastWheel{},skipWheel{};double carry[2]{};};   // last / carry: Sticky Aim scale
+struct InputStream{bool frozen=false,seen=false;unsigned carried=0;int64_t offset[4]{},held[4]{},last[2]{},lastWheel{},skipWheel{};double carry[2]{};};   // last / carry: Sticky Aim scale
 std::map<void*,InputStream> inputStreams;
 void FilterMouse(void* self,GameInputMouse* state){
  void* device=nullptr;((void(STDMETHODCALLTYPE*)(void*,void**))(*(void***)self)[5])(self,&device);if(device)((IUnknown*)device)->Release();
@@ -702,8 +709,8 @@ void FilterMouse(void* self,GameInputMouse* state){
  int64_t raw[4]={state->positionX,state->positionY,state->wheelX,state->wheelY};
  if(overlay::MenuIsOpen()){stream.seen=false;if(!stream.frozen){stream.frozen=true;for(int i=0;i<4;++i)stream.held[i]=raw[i]-stream.offset[i];}for(int i=0;i<4;++i)stream.offset[i]=raw[i]-stream.held[i];state->buttons=0;}else{stream.frozen=false;
   auto& input=nickel::practice::Input();
-  if(input.window&&overlay::Playing()&&GetForegroundWindow()==GetAncestor(gameWindow,GA_ROOT))
-   state->buttons=input.Sample(state->buttons,GetTickCount64());
+  if(overlay::Playing()&&GetForegroundWindow()==GetAncestor(gameWindow,GA_ROOT))
+   state->buttons=input.Sample(state->buttons,ClickClock(),stream.carried);
   // dev buttons first, so a forced release (Auto Clicker, Right Clicker) also applies to a button the test holds
   if(nickel::accounts::shortcuts().capturesLeft(GetTickCount64()))state->buttons&=~1u;
  state->buttons=overlay::SyntheticButtons(state->buttons|overlay::DevButtons());overlay::DevLook(&raw[0],&raw[1]);
