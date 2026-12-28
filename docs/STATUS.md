@@ -343,9 +343,9 @@ Every line was seen in game on the local test server (1.26.71.1) unless it says 
 - The Xray fault path and the Subtitles direction still need a test in game.
 - Auto Crystal: without Velocity the explosion pushes the player back, the aim leaves the base and the loop stops.
 - Rapid Fire: test it with a real mouse button. A button held by `do:key` gives one arrow only.
-## Local integration checks (3.0.0)
+## Local integration checks (3.1.0)
 
-The local launcher and in-game menu both use version 3.0.0. Keep this build
+The local launcher and in-game menu both use version 3.1.0. Keep this build
 separate from the 2.8.0-beta test folder and its saved configuration.
 
 The [French test guide](TEST_LOCAL_FR.md) covers the four pull requests and the
