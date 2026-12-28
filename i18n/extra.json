@@ -581,7 +581,15 @@
   "Refused update host {0}.": "Servidor de actualización rechazado: {0}.",
   "Too many redirects.": "Demasiadas redirecciones.",
   "The downloaded file does not match the signed release. Nothing was installed.": "El archivo descargado no coincide con la versión firmada. No se instaló nada.",
-  "The update failed and the previous launcher could not be put back; rename Nickel.exe.old to Nickel.exe.": "La actualización falló y no se pudo restaurar el lanzador anterior; cambia el nombre de Nickel.exe.old a Nickel.exe."
+  "The update failed and the previous launcher could not be put back; rename Nickel.exe.old to Nickel.exe.": "La actualización falló y no se pudo restaurar el lanzador anterior; cambia el nombre de Nickel.exe.old a Nickel.exe.",
+  "Player visibility": "Visibilidad de jugadores",
+  "At 0% keep players hidden, at 100% show their skins, otherwise draw translucent silhouettes": "Con 0 % siguen ocultos, con 100 % se ve su skin; entre ambos, una silueta translúcida",
+  "Combine game lighting with a desktop shadow boost, or use either separately": "Combina la luz del juego con el aclarado de sombras en pantalla, o usa solo uno",
+  "Combined": "Combinado",
+  "Game light": "Luz del juego",
+  "Shadows only": "Solo sombras",
+  "Guest servers": "Servidores de invitados",
+  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.": "Usa una identidad autofirmada cuando el servidor elegido lo permite de forma explícita. Se aplica en la próxima conexión."
  },
  "fr": {
   "Speeds up the local bow draw; arrow power on servers stays the same": "Accélère la charge de l’arc de votre côté seulement ; la puissance des flèches sur les serveurs ne change pas",
@@ -1183,7 +1191,15 @@
   "Too many redirects.": "Trop de redirections.",
   "The downloaded file does not match the signed release. Nothing was installed.": "Le fichier téléchargé ne correspond pas à la version signée. Rien n'a été installé.",
   "The update failed and the previous launcher could not be put back; rename Nickel.exe.old to Nickel.exe.": "La mise à jour a échoué et l'ancien lanceur n'a pas pu être remis ; renomme Nickel.exe.old en Nickel.exe.",
-  "The game had already loaded its sky. Restart Minecraft and load Nickel before joining a world.": "Le jeu avait déjà chargé son ciel. Redémarre Minecraft et charge Nickel avant de rejoindre un monde."
+  "The game had already loaded its sky. Restart Minecraft and load Nickel before joining a world.": "Le jeu avait déjà chargé son ciel. Redémarre Minecraft et charge Nickel avant de rejoindre un monde.",
+  "Player visibility": "Visibilité des joueurs",
+  "At 0% keep players hidden, at 100% show their skins, otherwise draw translucent silhouettes": "À 0 %, les joueurs restent cachés ; à 100 %, leur skin s'affiche ; entre les deux, une silhouette translucide",
+  "Combine game lighting with a desktop shadow boost, or use either separately": "Combine la lumière du jeu et l'éclaircissement des ombres à l'écran, ou utilise l'un des deux",
+  "Combined": "Combiné",
+  "Game light": "Lumière du jeu",
+  "Shadows only": "Ombres seulement",
+  "Guest servers": "Serveurs invités",
+  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.": "Utilise une identité auto-signée quand le serveur choisi l'autorise clairement. S'applique à la prochaine connexion."
  },
  "zh": {
   "theme": "主题",
@@ -1768,7 +1784,15 @@
   "Refused update host {0}.": "已拒绝更新主机 {0}。",
   "Too many redirects.": "重定向次数过多。",
   "The downloaded file does not match the signed release. Nothing was installed.": "下载的文件与已签名的版本不符。未安装任何内容。",
-  "The update failed and the previous launcher could not be put back; rename Nickel.exe.old to Nickel.exe.": "更新失败，且无法恢复之前的启动器；请将 Nickel.exe.old 重命名为 Nickel.exe。"
+  "The update failed and the previous launcher could not be put back; rename Nickel.exe.old to Nickel.exe.": "更新失败，且无法恢复之前的启动器；请将 Nickel.exe.old 重命名为 Nickel.exe。",
+  "Player visibility": "玩家可见度",
+  "At 0% keep players hidden, at 100% show their skins, otherwise draw translucent silhouettes": "0% 时玩家保持隐藏，100% 时显示皮肤，其余情况绘制半透明轮廓",
+  "Combine game lighting with a desktop shadow boost, or use either separately": "将游戏光照与屏幕暗部提亮结合使用，或只用其中一种",
+  "Combined": "组合",
+  "Game light": "游戏光照",
+  "Shadows only": "仅暗部",
+  "Guest servers": "访客服务器",
+  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.": "当所选服务器明确允许时使用自签名身份。从下次加入时生效。"
  },
  "ja": {
   "theme": "テーマ",
@@ -2350,7 +2374,15 @@
   "Refused update host {0}.": "更新ホスト {0} を拒否しました",
   "Too many redirects.": "リダイレクトが多すぎます",
   "The downloaded file does not match the signed release. Nothing was installed.": "ダウンロードしたファイルが署名済みのリリースと一致しません。何もインストールされていません",
-  "The update failed and the previous launcher could not be put back; rename Nickel.exe.old to Nickel.exe.": "更新に失敗し、以前のランチャーを元に戻せませんでした。Nickel.exe.old の名前を Nickel.exe に変更してください"
+  "The update failed and the previous launcher could not be put back; rename Nickel.exe.old to Nickel.exe.": "更新に失敗し、以前のランチャーを元に戻せませんでした。Nickel.exe.old の名前を Nickel.exe に変更してください",
+  "Player visibility": "プレイヤーの表示度",
+  "At 0% keep players hidden, at 100% show their skins, otherwise draw translucent silhouettes": "0%では隠れたまま、100%ではスキンを表示、その間は半透明の影を描画します",
+  "Combine game lighting with a desktop shadow boost, or use either separately": "ゲームの明かりと画面の影の明るさ補正を組み合わせるか、片方だけを使います",
+  "Combined": "組み合わせ",
+  "Game light": "ゲームの明かり",
+  "Shadows only": "影のみ",
+  "Guest servers": "ゲストサーバー",
+  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.": "選んだサーバーがはっきり許可している場合に自己署名の認証を使います。次の参加から有効です。"
  },
  "pt": {
   "theme": "tema",
@@ -2935,7 +2967,15 @@
   "Refused update host {0}.": "Servidor de atualização recusado: {0}.",
   "Too many redirects.": "Redirecionamentos demais.",
   "The downloaded file does not match the signed release. Nothing was installed.": "O arquivo baixado não corresponde à versão assinada. Nada foi instalado.",
-  "The update failed and the previous launcher could not be put back; rename Nickel.exe.old to Nickel.exe.": "A atualização falhou e não foi possível restaurar o launcher anterior; renomeie Nickel.exe.old para Nickel.exe."
+  "The update failed and the previous launcher could not be put back; rename Nickel.exe.old to Nickel.exe.": "A atualização falhou e não foi possível restaurar o launcher anterior; renomeie Nickel.exe.old para Nickel.exe.",
+  "Player visibility": "Visibilidade dos jogadores",
+  "At 0% keep players hidden, at 100% show their skins, otherwise draw translucent silhouettes": "Em 0% ficam ocultos, em 100% a skin aparece; entre os dois, uma silhueta translúcida",
+  "Combine game lighting with a desktop shadow boost, or use either separately": "Combina a luz do jogo com o clareamento de sombras na tela, ou usa só um deles",
+  "Combined": "Combinado",
+  "Game light": "Luz do jogo",
+  "Shadows only": "Só sombras",
+  "Guest servers": "Servidores de convidados",
+  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.": "Usa uma identidade autoassinada quando o servidor escolhido permite isso claramente. Vale a partir da próxima conexão."
  },
  "it": {
   "theme": "tema",
@@ -3527,7 +3567,15 @@
   "Refused update host {0}.": "Server di aggiornamento rifiutato: {0}.",
   "Too many redirects.": "Troppi reindirizzamenti.",
   "The downloaded file does not match the signed release. Nothing was installed.": "Il file scaricato non corrisponde alla versione firmata. Non è stato installato nulla.",
-  "The update failed and the previous launcher could not be put back; rename Nickel.exe.old to Nickel.exe.": "L'aggiornamento non è riuscito e non è stato possibile ripristinare il launcher precedente; rinomina Nickel.exe.old in Nickel.exe."
+  "The update failed and the previous launcher could not be put back; rename Nickel.exe.old to Nickel.exe.": "L'aggiornamento non è riuscito e non è stato possibile ripristinare il launcher precedente; rinomina Nickel.exe.old in Nickel.exe.",
+  "Player visibility": "Visibilità dei giocatori",
+  "At 0% keep players hidden, at 100% show their skins, otherwise draw translucent silhouettes": "A 0% restano nascosti, a 100% si vede la skin; nel mezzo, una sagoma traslucida",
+  "Combine game lighting with a desktop shadow boost, or use either separately": "Combina la luce del gioco con lo schiarimento delle ombre a schermo, o usa solo uno dei due",
+  "Combined": "Combinato",
+  "Game light": "Luce del gioco",
+  "Shadows only": "Solo ombre",
+  "Guest servers": "Server per ospiti",
+  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.": "Usa un'identità autofirmata quando il server scelto lo consente esplicitamente. Vale dal prossimo accesso."
  },
  "de": {
   "theme": "Design",
@@ -4114,7 +4162,15 @@
   "Refused update host {0}.": "Update-Host {0} abgelehnt.",
   "Too many redirects.": "Zu viele Weiterleitungen.",
   "The downloaded file does not match the signed release. Nothing was installed.": "Die heruntergeladene Datei entspricht nicht der signierten Version. Es wurde nichts installiert.",
-  "The update failed and the previous launcher could not be put back; rename Nickel.exe.old to Nickel.exe.": "Das Update ist fehlgeschlagen und der vorherige Launcher konnte nicht wiederhergestellt werden; benenne Nickel.exe.old in Nickel.exe um."
+  "The update failed and the previous launcher could not be put back; rename Nickel.exe.old to Nickel.exe.": "Das Update ist fehlgeschlagen und der vorherige Launcher konnte nicht wiederhergestellt werden; benenne Nickel.exe.old in Nickel.exe um.",
+  "Player visibility": "Sichtbarkeit der Spieler",
+  "At 0% keep players hidden, at 100% show their skins, otherwise draw translucent silhouettes": "Bei 0 % bleiben Spieler verborgen, bei 100 % sieht man ihren Skin, dazwischen eine durchscheinende Silhouette",
+  "Combine game lighting with a desktop shadow boost, or use either separately": "Verbindet das Licht des Spiels mit aufgehellten Schatten auf dem Bildschirm oder nutzt nur eines davon",
+  "Combined": "Kombiniert",
+  "Game light": "Spiellicht",
+  "Shadows only": "Nur Schatten",
+  "Guest servers": "Gastserver",
+  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.": "Nutzt eine selbstsignierte Identität, wenn der gewählte Server das ausdrücklich erlaubt. Gilt ab der nächsten Verbindung."
  },
  "pl": {
   "theme": "motyw",
@@ -4698,7 +4754,15 @@
   "Refused update host {0}.": "Odrzucono host aktualizacji {0}.",
   "Too many redirects.": "Zbyt wiele przekierowań.",
   "The downloaded file does not match the signed release. Nothing was installed.": "Pobrany plik nie jest zgodny z podpisaną wersją. Nic nie zainstalowano.",
-  "The update failed and the previous launcher could not be put back; rename Nickel.exe.old to Nickel.exe.": "Aktualizacja nie powiodła się i nie udało się przywrócić poprzedniego launchera; zmień nazwę Nickel.exe.old na Nickel.exe."
+  "The update failed and the previous launcher could not be put back; rename Nickel.exe.old to Nickel.exe.": "Aktualizacja nie powiodła się i nie udało się przywrócić poprzedniego launchera; zmień nazwę Nickel.exe.old na Nickel.exe.",
+  "Player visibility": "Widoczność graczy",
+  "At 0% keep players hidden, at 100% show their skins, otherwise draw translucent silhouettes": "Przy 0% gracze są ukryci, przy 100% widać ich skórki, pomiędzy rysowana jest półprzezroczysta sylwetka",
+  "Combine game lighting with a desktop shadow boost, or use either separately": "Łączy światło gry z rozjaśnianiem cieni na ekranie albo używa tylko jednego z nich",
+  "Combined": "Połączone",
+  "Game light": "Światło gry",
+  "Shadows only": "Tylko cienie",
+  "Guest servers": "Serwery dla gości",
+  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.": "Używa tożsamości podpisanej samodzielnie, gdy wybrany serwer wyraźnie na to pozwala. Działa od następnego połączenia."
  },
  "ru": {
   "Player visibility": "Видимость игроков",
@@ -5831,7 +5895,15 @@
   "Refused update host {0}.": "{0} güncelleme sunucusu reddedildi.",
   "Too many redirects.": "Çok fazla yönlendirme.",
   "The downloaded file does not match the signed release. Nothing was installed.": "İndirilen dosya imzalı sürümle eşleşmiyor. Hiçbir şey yüklenmedi.",
-  "The update failed and the previous launcher could not be put back; rename Nickel.exe.old to Nickel.exe.": "Güncelleme başarısız oldu ve önceki başlatıcı geri konamadı; Nickel.exe.old dosyasının adını Nickel.exe yap."
+  "The update failed and the previous launcher could not be put back; rename Nickel.exe.old to Nickel.exe.": "Güncelleme başarısız oldu ve önceki başlatıcı geri konamadı; Nickel.exe.old dosyasının adını Nickel.exe yap.",
+  "Player visibility": "Oyuncu görünürlüğü",
+  "At 0% keep players hidden, at 100% show their skins, otherwise draw translucent silhouettes": "%0'da oyuncular gizli kalır, %100'de skinleri görünür, arada yarı saydam bir silüet çizilir",
+  "Combine game lighting with a desktop shadow boost, or use either separately": "Oyun ışığını ekrandaki gölge aydınlatmasıyla birleştirir ya da yalnızca birini kullanır",
+  "Combined": "Birleşik",
+  "Game light": "Oyun ışığı",
+  "Shadows only": "Yalnızca gölgeler",
+  "Guest servers": "Misafir sunucuları",
+  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.": "Seçilen sunucu açıkça izin verdiğinde kendinden imzalı kimlik kullanır. Sonraki bağlantıdan itibaren geçerlidir."
  },
  "ar": {
   "theme": "السمة",
@@ -6451,6 +6523,14 @@
   "Refused update host {0}.": "تم رفض خادم التحديث {0}.",
   "Too many redirects.": "عمليات إعادة توجيه كثيرة جدا.",
   "The downloaded file does not match the signed release. Nothing was installed.": "الملف الذي تم تنزيله لا يطابق الإصدار الموقع رقميا. لم يتم تثبيت أي شيء.",
-  "The update failed and the previous launcher could not be put back; rename Nickel.exe.old to Nickel.exe.": "فشل التحديث وتعذرت استعادة المشغل السابق؛ أعد تسمية Nickel.exe.old إلى Nickel.exe."
+  "The update failed and the previous launcher could not be put back; rename Nickel.exe.old to Nickel.exe.": "فشل التحديث وتعذرت استعادة المشغل السابق؛ أعد تسمية Nickel.exe.old إلى Nickel.exe.",
+  "Player visibility": "ظهور اللاعبين",
+  "At 0% keep players hidden, at 100% show their skins, otherwise draw translucent silhouettes": "عند 0% يبقى اللاعبون مخفيين، وعند 100% تظهر أشكالهم، وبينهما يُرسم ظل شبه شفاف",
+  "Combine game lighting with a desktop shadow boost, or use either separately": "يجمع إضاءة اللعبة مع تفتيح الظلال على الشاشة، أو يستخدم أحدهما فقط",
+  "Combined": "مدمج",
+  "Game light": "إضاءة اللعبة",
+  "Shadows only": "الظلال فقط",
+  "Guest servers": "خوادم الضيوف",
+  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.": "يستخدم هوية موقعة ذاتيًا عندما يسمح الخادم المختار بذلك صراحة. يسري من الانضمام التالي."
  }
 }

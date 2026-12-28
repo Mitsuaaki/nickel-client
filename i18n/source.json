@@ -2716,6 +2716,8 @@
   "Normal attack",
   "Waiting for your jump",
   "Waiting for descent",
+  "Guest servers",
+  "Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.",
   "ACCOUNT",
   "Xbox account",
   "F4 on the title screen. Sign out or switch profiles.",

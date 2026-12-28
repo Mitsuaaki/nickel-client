@@ -2,6 +2,16 @@
 #pragma once
 
 static void SyncSession(const FrameOptions& frame) {
+    {
+        static Module* ids = ModuleById("spoofer");
+        using namespace nickel::login_ids;
+        const unsigned fields = ids ? (Flag(*ids,"device_id",true)?kDevice:0u)
+            | (Flag(*ids,"self_signed_id",true)?kSelfSigned:0u)
+            | (Flag(*ids,"client_random_id",true)?kClientRandom:0u)
+            | (Flag(*ids,"device_model",true)?kModel:0u)
+            | (Flag(*ids,"uuid",true)?kUuid:0u) : 0u;
+        game::ConfigureLoginIds(ModuleEnabled(ids),fields,WriteLog);
+    }
     // Pack Switcher (game_pack_switcher.hpp, menu_packs.hpp): GameUpdate hook #30; turning it on from the menu opens the pack window.
     {
         static Module* ps = ModuleById("pack_switcher");

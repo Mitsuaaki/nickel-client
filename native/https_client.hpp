@@ -2,8 +2,9 @@
 // The overlay's shared HTTPS layer, for PUBLIC (community API); it can also stream answers.
 // Tests without the game: tests/https_client_checks.cpp (policy, digest, SSE, and requests to a local test server).
 //
-// - Only hosts named in a HostPolicy are reached, over HTTPS on port 443. Plain HTTP is accepted only for 127.0.0.1,
-//   and only when the policy allows it (the tests' local server). The URL is checked before any connection is made.
+// - The default HostPolicy reaches named HTTPS hosts on port 443 and optional HTTP on 127.0.0.1. Callers may opt in
+//   individual canonical URLs, including IPv6 literals and a selected service port, without widening that default.
+//   The URL is checked before any connection is made.
 // - Redirects are never followed by WinHTTP. A caller may allow a few redirects to the same scheme, host and port;
 //   one to another origin is refused (Error::RedirectRefused), so a compromised response cannot move the client to a
 //   host the policy does not name.
@@ -221,9 +222,56 @@ inline bool ParseUrl(std::string_view text, Url* out) {
 struct HostPolicy {
     std::vector<std::string> httpsHosts;  // exact host names (no wildcard, no subdomain), reached on port 443 only
     bool allowLoopbackHttp = false;       // http://127.0.0.1:<port>, for the tests' local server
+    std::vector<Url> exactUrls;           // opt-in canonical URLs, with exact scheme, host, port and target
 };
 
-inline bool Allowed(const HostPolicy& policy, const Url& url) {
+namespace detail {
+
+inline bool ValidExactHost(std::string_view host) {
+    if (host.empty() || host.size() > 254) {
+        return false;
+    }
+    std::string lower;
+    lower.reserve(host.size());
+    for (const char c : host) {
+        if (c <= 0x20 || c >= 0x7f) {
+            return false;
+        }
+        lower += Lower(c);
+    }
+    if (lower.find(':') == std::string::npos) {
+        std::string_view dns(lower);
+        if (dns.back() == '.') {
+            dns.remove_suffix(1);
+        }
+        return ValidHost(dns);
+    }
+    if (lower.size() > 45 || lower.find_first_not_of("0123456789abcdef:.") != std::string::npos) {
+        return false;
+    }
+    // The Windows parser validates numeric IPv6 without DNS, sockets, or a new linked library.
+    using ParseIpv6 = LONG(WINAPI*)(const char*, const char**, void*);
+    static const auto parse = reinterpret_cast<ParseIpv6>(
+            GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlIpv6StringToAddressA"));
+    alignas(8) std::array<uint8_t, 16> address{};
+    const char* end = nullptr;
+    return parse != nullptr && parse(lower.c_str(), &end, address.data()) == 0 && end != nullptr && *end == '\0';
+}
+
+inline bool ValidExactUrl(const Url& url) {
+    if ((url.scheme != "https" && url.scheme != "http") || url.port == 0 || !ValidExactHost(url.host)
+            || url.target.empty() || url.target[0] != '/') {
+        return false;
+    }
+    for (const char c : url.target) {
+        if (c <= 0x20 || c >= 0x7f || c == '\\' || c == '#') {
+            return false;
+        }
+    }
+    return true;
+}
+
+inline bool AllowedByDefault(const HostPolicy& policy, const Url& url) {
     if (url.scheme == "http") {
         return policy.allowLoopbackHttp && url.host == "127.0.0.1";
     }
@@ -238,12 +286,54 @@ inline bool Allowed(const HostPolicy& policy, const Url& url) {
     return false;
 }
 
+} // namespace detail
+
+// A literal canonical URL for an explicitly selected endpoint; empty when any component is invalid.
+inline std::string ExactUrlText(const Url& url) {
+    if (!detail::ValidExactUrl(url)) {
+        return {};
+    }
+    std::string host;
+    host.reserve(url.host.size());
+    for (const char c : url.host) {
+        host += detail::Lower(c);
+    }
+    const bool ipv6 = host.find(':') != std::string::npos;
+    std::string text = url.scheme + "://" + (ipv6 ? "[" + host + "]" : host) + ":"
+            + std::to_string(url.port) + url.target;
+    return text.size() <= 2048 ? text : std::string();
+}
+
+inline bool ExactUrlAllowed(const HostPolicy& policy, const Url& url) {
+    for (const Url& exact : policy.exactUrls) {
+        if (!ExactUrlText(exact).empty() && exact.scheme == url.scheme && exact.port == url.port
+                && detail::EqualsNoCase(exact.host, url.host) && exact.target == url.target) {
+            return true;
+        }
+    }
+    return false;
+}
+
+inline bool Allowed(const HostPolicy& policy, const Url& url) {
+    return detail::AllowedByDefault(policy, url) || ExactUrlAllowed(policy, url);
+}
+
 // Parses and checks a URL against the policy: Error::None, BadUrl or HostNotAllowed.
 inline Error CheckUrl(const HostPolicy& policy, std::string_view text, Url* out) {
+    for (const Url& exact : policy.exactUrls) {
+        const std::string canonical = ExactUrlText(exact);
+        if (!canonical.empty() && text == canonical) {
+            *out = exact;
+            for (char& c : out->host) {
+                c = detail::Lower(c);
+            }
+            return Error::None;
+        }
+    }
     if (!ParseUrl(text, out)) {
         return Error::BadUrl;
     }
-    return Allowed(policy, *out) ? Error::None : Error::HostNotAllowed;
+    return detail::AllowedByDefault(policy, *out) ? Error::None : Error::HostNotAllowed;
 }
 
 inline bool SameOrigin(const Url& a, const Url& b) {
@@ -700,6 +790,7 @@ public:
         if (response.error != Error::None) {
             return response;
         }
+        const bool exact = ExactUrlAllowed(options_.policy, url);
         Request hop = request;
         for (int redirects = 0;; ++redirects) {
             response = Exchange(hop, url, cancel, nullptr);
@@ -713,6 +804,10 @@ public:
             const std::string* location = response.FindHeader("Location");
             Url next;
             if (location == nullptr || !ResolveSameOriginRedirect(url, *location, &next)) {
+                response.error = Error::RedirectRefused;
+                return response;
+            }
+            if (exact && !ExactUrlAllowed(options_.policy, next)) {
                 response.error = Error::RedirectRefused;
                 return response;
             }
@@ -867,13 +962,13 @@ private:
         return true;
     }
 
-    static void Configure(HINTERNET request, const Url& url, int timeoutMs) {
+    static void Configure(HINTERNET request, const Url& url, int timeoutMs, bool exact) {
         DWORD redirects = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
         WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &redirects, sizeof(redirects));
         DWORD disabled = WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
         WinHttpSetOption(request, WINHTTP_OPTION_DISABLE_FEATURE, &disabled, sizeof(disabled));
-        if (url.scheme == "http") {
-            // The loopback test server: never through a proxy.
+        if (url.scheme == "http" || exact) {
+            // Explicit service endpoints and the loopback test server use their own direct connection.
             WINHTTP_PROXY_INFO direct{};
             direct.dwAccessType = WINHTTP_ACCESS_TYPE_NO_PROXY;
             WinHttpSetOption(request, WINHTTP_OPTION_PROXY, &direct, sizeof(direct));
@@ -997,7 +1092,8 @@ private:
         if (token.Cancelled()) {
             return Failure(Error::Cancelled);
         }
-        InternetHandle connection{WinHttpConnect(session_, detail::Widen(url.host).c_str(), url.port, 0)};
+        const std::string connectionHost = url.host.find(':') == std::string::npos ? url.host : "[" + url.host + "]";
+        InternetHandle connection{WinHttpConnect(session_, detail::Widen(connectionHost).c_str(), url.port, 0)};
         if (connection.handle == nullptr) {
             return LastFailure(token);
         }
@@ -1013,7 +1109,7 @@ private:
                 || !exchange.Watch()) {
             return LastFailure(token);
         }
-        Configure(exchange.handle, url, request.timeoutMs);
+        Configure(exchange.handle, url, request.timeoutMs, ExactUrlAllowed(options_.policy, url));
         detail::AsyncCall* call = exchange.call;
         call->body = request.body;
         const DWORD bodySize = static_cast<DWORD>(call->body.size());
@@ -1035,7 +1131,8 @@ private:
             return Failure(error, code);
         }
         Response response;
-        response.url = url.scheme + "://" + url.host + ":" + std::to_string(url.port) + url.target;
+        const std::string authority = url.host.find(':') != std::string::npos ? "[" + url.host + "]" : url.host;
+        response.url = url.scheme + "://" + authority + ":" + std::to_string(url.port) + url.target;
         ReadStatusAndHeaders(exchange.handle, &response);
         // A HEAD, 1xx, 204 or 304 has no body, whatever length it declares.
         const bool bodiless = request.method == "HEAD" || response.status < 200 || response.status == 204

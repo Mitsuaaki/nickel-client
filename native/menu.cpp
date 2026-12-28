@@ -96,6 +96,8 @@
 #include "file_dialog.hpp"
 #include "game_network.hpp"
 #include "game_crit_helper.hpp"
+#include "game_guest_join.hpp"
+#include "game_login_ids.hpp"
 #include "game_transport.hpp"
 #include "player/pearls_fishing_and_regen.hpp"
 #include "game_items.hpp"
@@ -265,7 +267,7 @@ std::wstring configPath;RECT previousClip{};int cursorBalance=0;
 // range 4.5, delay 75 ms, 1 placement per tick.
 struct MenuOption{const char* key;const char* title;const char* description;bool value;bool initial;};
 MenuOption interfaceOptions[]={{"background-blur","Background blur","Blurs the entire game behind the menu.",false,false},{"module-descriptions","Module descriptions","Shows descriptions on module cards and when you hover over a setting.",true,true},{"remember-menu-state","Remember menu state","Keeps your search, selected module and open settings when you close the menu.",false,false},{"auto-save-config","Auto save config","Saves setting changes to your current config automatically.",false,false},{"open-in-menus","Open in menus","Lets the menu and keybinds work while chat, pause or another game screen is open.",false,false},{"blur-theme","Blur theme","Blurs the theme background behind the menu so text and modules stand out.",false,false}};   // "Open in menus" lets client keys work while another game screen is open
-MenuOption connectionOptions[]={{"raknet-fallback","RakNet fallback","Joins servers added by address over RakNet when they give no NetherNet answer, instead of failing. Applies from the next join.",true,true},{"force-raknet","Force RakNet","Always joins servers added by address over RakNet, even when they also accept NetherNet. Applies from the next join.",false,false}};
+MenuOption connectionOptions[]={{"raknet-fallback","RakNet fallback","Joins servers added by address over RakNet when they give no NetherNet answer, instead of failing. Applies from the next join.",true,true},{"force-raknet","Force RakNet","Always joins servers added by address over RakNet, even when they also accept NetherNet. Applies from the next join.",false,false},{"guest-servers","Guest servers","Uses self-signed authentication when the selected server explicitly permits it. Applies from the next join.",false,false}};
 MenuOption chatOption={"chat-commands","Chat commands","Runs Nickel commands typed in the chat. Off sends every line as typed.",true,true};   // Settings > Chat, with the command prefix (game_chat_commands.hpp)
 // Settings > Connection, after connectionOptions. Not a [menu] toggle: it is kept in its own file, which configs do not
 // carry (pub::ReadCommunitySetting; PublicOption() and SetPublicCommunity() in public_ui.hpp).
@@ -824,13 +826,24 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
   if(status.empty())status=m.enabled?"Waiting for a world":"Off";
   Label(d,regular,12*s,R(24,0),Fit(regular,12,status,245).c_str(),muted);y+=25;
  }
- if(!profile&&(m.id=="spoofer"||m.id=="edition_faker"||m.id=="disabler")){
+ if(!profile&&m.id=="spoofer"){
+  auto hint=[&](const std::string& line){Label(d,regular,12*s,R(24,0),Fit(regular,12,line,245).c_str(),muted);y+=21;};
+  {hint(game::LoginIdsStatus());
+   const auto ids=std::atomic_load_explicit(&game::LoginIds().profile,std::memory_order_acquire);
+   if(ids){
+    if(ids->fields&nickel::login_ids::kDevice)hint("DeviceId: "+ids->device);
+    if(ids->fields&nickel::login_ids::kSelfSigned)hint("SelfSignedId: "+ids->selfSigned);
+    if(ids->fields&nickel::login_ids::kClientRandom)hint("ClientRandomId: "+std::to_string(ids->clientRandom));
+    if(ids->fields&nickel::login_ids::kUuid){hint("UUID: "+ids->uuid);
+     hint((game::LoginIds().applied.load()&nickel::login_ids::kUuid)?"Guest UUID applied":"UUID requires a server permitting guest login");}
+   }}
+  y+=8;}
+ if(!profile&&(m.id=="edition_faker"||m.id=="disabler")){
   const auto& trial=nickel::trials::Current();
   auto hint=[&](const std::string& line){Label(d,regular,12*s,R(24,0),Fit(regular,12,line,245).c_str(),muted);y+=21;};
   if(m.id=="disabler")hint(m.enabled?"Client delays paused":"Off");
   else{hint("Local simulation only. Login unchanged.");
    if(!m.enabled)hint("Off");
-   else if(m.id=="spoofer"&&!trial.fields)hint("Select a field to simulate.");
    else if(!trial.active)hint("Join a world or server to test.");
    else{hint(trial.preview);
     std::istringstream labels(trial.labels);std::string row;while(std::getline(labels,row))hint(row);
@@ -1276,7 +1289,7 @@ void DrawHud(ImTextureID logo){
  Port70Sweep();
  if(static Module* gui=ModuleById("click_gui");gui&&gui->enabled)gui->enabled=false;   // in memory only: a 2.6.2 config with it on would otherwise read EDITED right after loading
  MenuFrameUi frameUi;
- const auto options=runtime::ReadFrameOptions(ImGui::GetTime(),frameUi,connectionOptions[0].value,connectionOptions[1].value);
+ const auto options=runtime::ReadFrameOptions(ImGui::GetTime(),frameUi,connectionOptions[0].value,connectionOptions[1].value,connectionOptions[2].value);
  auto* users=options.users;
  static Module* oreMap=ModuleById("seed_ore_esp");
  const bool inWorldView=UpdateHudShown();ImDrawList* const worldList=ImGui::GetBackgroundDrawList();

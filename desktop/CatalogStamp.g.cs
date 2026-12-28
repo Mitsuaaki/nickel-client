@@ -4,5 +4,5 @@ internal static class CatalogStamp
 {
     public const int Modules = 203;
     public const int Settings = 1062;
-    public const string Sha256 = "50BD7219726D5F3D8FBB47AD0D3B984BA699F1427AB4ECA91601D1116B36CDDA";
+    public const string Sha256 = "C386AB32D325C28A2FACB207D1940A258014D04A44AFC13F288EAFCFC26320A3";
 }
