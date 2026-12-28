@@ -112,9 +112,9 @@ current window, source and any fixed target. Back off according to measured
 latency, bounded by the configured minimum and 250 ms.
 
 `inventory_tweaks_checks` covers gesture state with simulated stacks. The
-server bench has no Inventory Tweaks scenario. Check focus changes with a
-pinned chest slot and a concurrent edit in a shared chest in game before
-release. No live item transfer or drop was verified in this local build.
+server bench has no Inventory Tweaks scenario. Seen in game on a 27-slot chest:
+drag both ways, wheel for one item and a stack, matching, deposit, sort, pins,
+rectangle, drop. Not yet: focus changes, an edit in a shared chest.
 ## Background FPS
 
 Utility > Background FPS defaults to 10 FPS and accepts 1–60. Present and Present1
@@ -326,7 +326,17 @@ Every line was seen in game on the local test server (1.26.71.1) unless it says 
 - Subtitles, Anchor Fixed: Direction 0 is north. Missing lyrics are asked for again after 30 s when the site failed.
 - Elytra Fly "From Inventory" takes rockets from the inventory (slot 20 to the hotbar, 2 used). The test arena puts its
   kit back by itself: test this one outside the arenas.
-- The Xray fault path, Restock, Combo Jump and the Subtitles direction still need a test in game.
+- Schematics "Restock" brings the blocks from the inventory to an empty hotbar slot, then places them.
+- Raw Input Buffer had no effect: a press shorter than a frame was lost in the window without raw input. It now also reads
+  the ordinary button messages and shows the press for 20 ms, only to a device that has already clicked. 40 presses
+  shorter than a frame: 40 reach the server, 11 to 18 before. 40 presses of 60 ms: 40, none doubled.
+- Inventory Tweaks: Sort Side skipped the empty slots of a chest and Quick Deposit stopped when a stack had to be split,
+  because a slot the server sent empty reads "count 1, no item". One pin press in three also reached the game, or counted
+  twice: the game sees a press up to 16 ms before the message. Both fixed (18 presses out of 18).
+- Background FPS (62 to 10 behind, back to 62), Custom Paperdoll and the world map key (Minimap on) work. The test word
+  `do:focus=1` turns Background FPS off until `do:focus=0`.
+- Notifications shows a toast for a module's own key only, not for a click in the menu.
+- The Xray fault path, Combo Jump and the Subtitles direction still need a test in game.
 - Auto Crystal: without Velocity the explosion pushes the player back, the aim leaves the base and the loop stops.
 - Rapid Fire: test it with a real mouse button. A button held by `do:key` gives one arrow only.
 ## Local integration checks (3.0.0)
