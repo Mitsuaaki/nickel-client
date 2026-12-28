@@ -24,6 +24,7 @@ struct Capture {
     float w{}, h{};
     std::array<bool, 256> owned{}, previous{};
     std::array<unsigned, 256> active{};
+    std::array<uint64_t, 256> taken{};   // time of the last press queued for each key
     unsigned stroke = 0;
     Slot lastPoint{};
     uint64_t motionAt = 0;
@@ -36,6 +37,13 @@ struct Capture {
 
     static unsigned mods() {
         return (down(VK_SHIFT) ? Shift : 0u) | (down(VK_CONTROL) ? Ctrl : 0u) | (down(VK_MENU) ? Alt : 0u);
+    }
+
+    // One physical press reaches GameInput, the messages and the key state at slightly different times.
+    static constexpr uint64_t samePress = 50;
+
+    bool justTaken(unsigned key, uint64_t now) const {
+        return taken[key] && now >= taken[key] && now - taken[key] < samePress;
     }
 
     static bool held(unsigned chord) {
@@ -115,6 +123,7 @@ struct Capture {
         } else {
             owned[key] = previous[key] = true;
             active[key] = chord;
+            taken[key] = now;
             if (action == Gesture::Sweep) {
                 stroke = chord;
                 lastPoint = slot;
@@ -143,7 +152,9 @@ struct Capture {
 
     bool dragging(unsigned chord, uint64_t now) {
         std::lock_guard<std::mutex> l(guard);
-        return chord && (held(chord) || (chord == stroke && motionAt && now >= motionAt && now - motionAt < 75));
+        return chord
+               && (held(chord) || (chord == stroke && motionAt && now >= motionAt && now - motionAt < 75)
+                       || (active[chord & 255] == chord && justTaken(chord & 255, now)));
     }
 
     // Resume only a previously owned press on an unchanged, verified surface.
@@ -253,6 +264,9 @@ struct Capture {
         if (owned[key]) {
             return true;
         }
+        if (mouse && key != Wheel && justTaken(key, now)) {
+            return owned[key] = previous[key] = true;
+        }
         if (!mouse && (lp & (1LL << 30))) {
             return false;
         }
@@ -278,7 +292,8 @@ struct Capture {
     }
 
     // GameInput and Win32 may describe the same physical press. Only the first source queues it.
-    bool claim(unsigned key) {
+    // `pressed`: the caller has just seen the button go down itself, the key state may follow a little later.
+    bool claim(unsigned key, bool pressed = false) {
         if (!key || key >= Wheel || !deadline.load(std::memory_order_relaxed)) {
             return false;
         }
@@ -287,10 +302,10 @@ struct Capture {
         if (now > deadline) {
             return false;
         }
-        if (owned[key]) {
+        if (owned[key] || (pressed && justTaken(key, now))) {
             return true;
         }
-        if (previous[key] || !down(key)) {
+        if (!pressed && (previous[key] || !down(key))) {
             return false;
         }
         POINT p{};
@@ -328,7 +343,7 @@ struct Capture {
             if (!key || key == Wheel) {
                 continue;
             }
-            const bool hit = down(key)
+            const bool hit = down(key) || (owned[key] && justTaken(key, now))
                              || (stroke && (stroke & 255) == key && motionAt && now >= motionAt && now - motionAt < 75);
             if (!hit && (stroke & 255) == key) {
                 stroke = 0;

@@ -331,8 +331,7 @@ void IvPress(InvGesture& run, const iv::Press& e, iv::Config& cfg, uint64_t now,
 template <class Read>
 void IvContinue(InvGesture& run, const iv::Config& cfg, iv::Slot at, uint64_t now, const Read& read) {
     auto& p = run.plan;
-    const bool held =
-            p.drag ? iv::capture().dragging(run.heldChord, now) : run.heldChord && iv::Capture::held(run.heldChord);
+    const bool held = iv::capture().dragging(run.heldChord, now);
     if (run.boxFrom.valid()) {
         if (!held && iv::Capture::down(run.heldChord & 255)) {
             run.cancel();

@@ -700,7 +700,7 @@ thread_local int inputDepth=0;
 // counters differ by a constant; forcing them to a single frozen value shifted one of them (Y position and wheel).
 // Each stream therefore keeps its own frozen value and offset. The key is the reading's device
 // (IGameInputReading::GetDevice, index 5 in v1 to v4); the object is only used as a key and released immediately.
-struct InputStream{bool frozen=false,seen=false;unsigned carried=0;int64_t offset[4]{},held[4]{},last[2]{},lastWheel{},skipWheel{};double carry[2]{};};   // last / carry: Sticky Aim scale
+struct InputStream{bool frozen=false,seen=false;unsigned carried=0,shown=0,eaten=0;int64_t offset[4]{},held[4]{},last[2]{},lastWheel{},skipWheel{};double carry[2]{};};   // last / carry: Sticky Aim scale
 std::map<void*,InputStream> inputStreams;
 void FilterMouse(void* self,GameInputMouse* state){
  void* device=nullptr;((void(STDMETHODCALLTYPE*)(void*,void**))(*(void***)self)[5])(self,&device);if(device)((IUnknown*)device)->Release();
@@ -720,9 +720,10 @@ void FilterMouse(void* self,GameInputMouse* state){
   auto& capture=nickel::tweaks::capture();
   if(stream.seen&&raw[3]!=stream.lastWheel&&capture.wheelBound())stream.skipWheel+=raw[3]-stream.lastWheel;
   stream.lastWheel=raw[3];stream.seen=true;
-  if((state->buttons&1u)&&capture.claim(VK_LBUTTON))state->buttons&=~1u;
-  if((state->buttons&2u)&&capture.claim(VK_RBUTTON))state->buttons&=~2u;
-  if((state->buttons&4u)&&capture.claim(VK_MBUTTON))state->buttons&=~4u;
+  // A press the inventory shortcuts have taken stays hidden from this stream until the stream shows the release.
+  static constexpr int buttonKeys[3]={VK_LBUTTON,VK_RBUTTON,VK_MBUTTON};const unsigned pressed=state->buttons&7u;stream.eaten&=pressed;
+  for(int i=0;i<3;++i)if((pressed&~stream.eaten&(1u<<i))&&capture.claim(buttonKeys[i],!(stream.shown&(1u<<i))))stream.eaten|=1u<<i;
+  stream.shown=pressed;state->buttons&=~stream.eaten;
   if(!overlay::Playing())for(int i=0;i<4;++i)stream.offset[i]=0;}   // a game screen with a cursor reads absolute positions: no offset left from the menu
  state->positionX=raw[0]-stream.offset[0];state->positionY=raw[1]-stream.offset[1];state->wheelX=raw[2]-stream.offset[2];state->wheelY=raw[3]-stream.offset[3]-stream.skipWheel;
 }

@@ -108,9 +108,13 @@ inline iv::Item IvRead(const Context& c, const InvSurface& view, iv::Slot s, uin
     if (!stack || !Read(stack + 0x22, &amount)) {
         return {};
     }
-    if (!amount) {
-        item.safe = !StackItem(stack);
+    // An empty slot has no item. Its count is not always 0: a slot the server sent empty reads 1.
+    if (!StackItem(stack)) {
+        item.safe = true;
         return item;
+    }
+    if (!amount) {
+        return {};
     }
     item.amount = amount;
     if (!(item.type = ActionItem(stack)) || (onlyType && item.type != onlyType) || !Read(stack + 0x18, &item.block)

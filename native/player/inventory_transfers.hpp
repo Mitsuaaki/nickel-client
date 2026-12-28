@@ -157,9 +157,9 @@ inline int PbTransfer(const Context& c,uintptr_t actor,int type,uint8_t srcC,int
   else if(src.container==dst.container&&srcSlot==dstSlot)result=4;
   else if(type==1&&(count!=have||!dstStackLocal||StackItem(dstStackLocal)))result=1;
   else if(type==4&&(count!=1||have<=1||have>PbItemLimit(ActionItem(srcStack))||
-          !Read(srcStack+0x10,&splitTag)||splitTag||!dstStackLocal||StackItem(dstStackLocal)||PbCount(dstStackLocal)))result=1;
+          !Read(srcStack+0x10,&splitTag)||splitTag||!dstStackLocal||StackItem(dstStackLocal)))result=1;
   else if(type==3&&(!PbPlainMerge(srcStack,dstStackLocal,count)||
-          (count==have&&(!empty||PbCount(empty)||ActionItem(empty)))))result=1;
+          (count==have&&(!empty||ActionItem(empty)))))result=1;
   else{const uint64_t dstModel=ActionStackAt(c,dst.container,dstSlot);const InvSlotInfo si=InvInfo(src,srcStack),di=InvInfo(dst,dstModel);
    alignas(16) uint8_t oldSrc[0x100]{},oldDst[0x100]{};auto copy=reinterpret_cast<void(*)(void*,uint64_t)>(c.base+Rva(0x1a52620));auto kill=[&](void* stack){reinterpret_cast<void(*)(void*,int)>(c.base+Rva(0x2f5950))(stack,0);};
    if(type==4){

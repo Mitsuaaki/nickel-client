@@ -455,6 +455,19 @@ void nativeInputs() {
     game::IvPress(run, {G::Count, Shift | Alt | Left, s(10), 0, now + 18, true}, cfg, now + 19, simple);
     check(!run.plan.preview && run.plan.queue.size() == 4, "a two-by-two box commits on release");
     gate.clear();
+    // GameInput saw the press first: the key state is still up, and the message comes a few milliseconds later.
+    const auto first = GetTickCount64();
+    std::vector<Press> events;
+    gate.publish(defaults, layout, 450, surface.h, first);
+    gate.take(Left, Alt, s(4), 0, first);
+    gate.drain(s(4), first + 2, events);
+    check(events.size() == 1 && events.front().action == G::Lock, "a pin press is queued");
+    gate.drain(s(4), first + 6, events);
+    check(events.empty() && gate.owned[Left] && gate.claim(Left, true) && gate.presses.empty(),
+          "a key state that lags neither repeats the press nor gives it to the game");
+    gate.drain(s(4), first + Capture::samePress, events);
+    check(events.empty() && !gate.owned[Left], "the press ends once the key state is up");
+    gate.clear();
 }
 #endif
 void shortcuts() {
