@@ -267,7 +267,7 @@ inline float PredictDamage(const Context& c,uintptr_t attacker,uintptr_t target)
 inline void PredictAttackWork(uintptr_t local,uintptr_t target){Context c{};uint64_t id{};if(!Local(&c)||!RuntimeId(target,&id))return;uintptr_t tr{};uint32_t te{};float max=20,cur{};
  if(!(ActorEntity(target,&tr,&te)&&Attribute(tr,te,V70(6,7),&cur,&max)&&std::isfinite(max)&&max>0))max=20;const float damage=PredictDamage(c,local,target);auto& p=Predict();std::lock_guard<std::mutex> lock(p.guard);
  const bool fresh=p.map.find(id)==p.map.end();Prediction& r=p.map[id];if(fresh)r.health=max;r.max=max;r.damage=damage;r.pending=true;r.attackNs=PredictNow();r.attacked=true;}
-inline void PredictAttackGuarded(uintptr_t local,uintptr_t target){if(Predict().fault)return;__try{PredictAttackWork(local,target);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Predict().fault,1);}}
+inline void PredictAttackGuarded(uintptr_t local,uintptr_t target){if(Predict().fault)return;__try{PredictAttackWork(local,target);}__except(FaultTraceFilter("Attack prediction (PredictAttackWork)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&Predict().fault,1);}}
 inline void PredictActorEvent(uint64_t id,uint8_t type){auto& p=Predict();std::lock_guard<std::mutex> lock(p.guard);auto f=p.map.find(id);if(f==p.map.end())return;Prediction& r=f->second;const uint64_t now=PredictNow();
  if(type==3){r.health=0;r.pending=false;r.hurtNs=now;r.hurt=true;return;}
  const bool pending=r.pending;r.pending=false;if(!pending)return;if(r.attacked&&(double)(now-r.attackNs)/1e6>1000.0)return;if(r.health<=0)r.health=r.max;
@@ -277,7 +277,7 @@ inline void PredictLevelWork(uint64_t packet){int32_t event{};uint32_t data{};fl
  if(std::abs((int)((data>>16)&0xff)-0xf8)>12||std::abs((int)((data>>8)&0xff)-0x24)>12||std::abs((int)(data&0xff)-0x23)>12)return;Context c{};if(!Local(&c))return;auto& p=Predict();std::lock_guard<std::mutex> lock(p.guard);
  for(auto& e:p.map){Prediction& r=e.second;if(r.server||!(r.health>0))continue;float heal=0;uintptr_t actor{};uint64_t sv{};float at[3];if(ActorByRuntimeId(c.registry,e.first,&actor)&&actor&&Read(actor+F_ACTOR(0x240),&sv)&&sv&&Floats(sv,at,3)){const float dx=pos[0]-at[0],dy=pos[1]-at[1],dz=pos[2]-at[2],dist=std::sqrt(dx*dx+dy*dy+dz*dz);heal=dist<4?(dist*-.25f+1)*8:0;}
   r.health=std::min(r.health+heal,r.max);}}
-inline void PredictLevelGuarded(uint64_t packet){if(Predict().fault)return;__try{PredictLevelWork(packet);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Predict().fault,1);}}
+inline void PredictLevelGuarded(uint64_t packet){if(Predict().fault)return;__try{PredictLevelWork(packet);}__except(FaultTraceFilter("Attack prediction (PredictLevelWork)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&Predict().fault,1);}}
 // Without a local player everything is cleared; otherwise a record hit more than 30 s ago is removed
 inline void PredictCleanup(bool local){auto& p=Predict();std::lock_guard<std::mutex> lock(p.guard);if(!local){p.map.clear();return;}const uint64_t now=PredictNow();
  for(auto it=p.map.begin();it!=p.map.end();){const Prediction& r=it->second;if(r.hurt&&(double)(now-r.hurtNs)/1e6>30000.0&&r.attacked&&(double)(now-r.attackNs)/1e6>30000.0)it=p.map.erase(it);else ++it;}}

@@ -93,5 +93,5 @@ inline void AutoCrystalTick(){auto& s=AutoCrystal();if(s.fault)return;__try{Auto
 inline bool AutoCrystalBuildCancel(){auto& s=AutoCrystal();if(!s.enabled)return false;if(s.busy)return true;if(s.requireCrystal)return false;
  Context c{};if(!Local(&c)||!StickyHasInput(c)||ActionNameIs(ActionHeld(c,c.actor),"end_crystal")||!ActionHasItem(c,c.actor,"end_crystal"))return false;
  AutoCrystalTarget t{};AutoCrystalAim(c,&t);return t.valid;}
-inline bool AutoCrystalBuildCancelGuarded(){if(AutoCrystal().fault)return false;__try{return AutoCrystalBuildCancel();}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&AutoCrystal().fault,1);return false;}}
+inline bool AutoCrystalBuildCancelGuarded(){if(AutoCrystal().fault)return false;__try{return AutoCrystalBuildCancel();}__except(FaultTraceFilter("Auto Crystal (AutoCrystalBuildCancel)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&AutoCrystal().fault,1);return false;}}
 }

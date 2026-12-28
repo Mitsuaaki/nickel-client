@@ -97,7 +97,7 @@ inline void BeTickWork(void* levelPointer){
   if(entityAt)for(const auto& b:sub.found){int pos[3]={out1.x+b.x,out1.y+b.y,out1.z+b.z};if(reinterpret_cast<uint64_t(*)(uint64_t,int*)>(entityAt)(region,pos))out1.actors.push_back(b);}
   out->push_back(std::move(out1));}
  AcquireSRWLockExclusive(&s.lock);s.selected=out;s.region=region;ReleaseSRWLockExclusive(&s.lock);}
-inline void BeTick(void* level){if(BlockEsp().fault)return;__try{BeTickWork(level);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&BlockEsp().fault,1);}}
+inline void BeTick(void* level){if(BlockEsp().fault)return;__try{BeTickWork(level);}__except(FaultTraceFilter("Block ESP (BeTickWork)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&BlockEsp().fault,1);}}
 inline void BeSetBlock(uint64_t sub){auto& s=BlockEsp();if(!s.config.enabled||s.fault)return;std::lock_guard<std::mutex> lock(s.pendingGuard);if(s.pending.size()<4096)s.pending.push_back(sub);}
 
 // ---------------------------------------------------------------- meshing and drawing (LevelRenderPrep

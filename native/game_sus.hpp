@@ -194,5 +194,5 @@ inline void SusWork(void* levelPointer){
  if(published){std::vector<SusFlag> out;out.reserve(state.flagged.size());for(auto& e:state.flagged)out.push_back(e.second);AcquireSRWLockExclusive(&shared.lock);shared.flagged.swap(out);ReleaseSRWLockExclusive(&shared.lock);}
  InterlockedIncrement(&shared.ticks);
 }
-inline void SusGuarded(void* level){__try{SusWork(level);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Sus().fault,1);}}
+inline void SusGuarded(void* level){__try{SusWork(level);}__except(FaultTraceFilter("Base Finder clues (SusWork)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&Sus().fault,1);}}
 }

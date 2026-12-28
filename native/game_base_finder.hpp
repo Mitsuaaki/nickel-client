@@ -271,7 +271,7 @@ inline void BaseFinderWork(){auto& s=BaseFinder();auto& st=BfData();BfConfig cfg
    else hit->recorded=true;}}
  if(cfg.notify)BfNotifyHeld(c,st);else st.noticeHeld=0;
  st.pass.clear();BfPublish(st);}
-inline void BaseFinderTick(){auto& s=BaseFinder();if(s.fault)return;__try{BaseFinderWork();}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&s.fault,1);}}
+inline void BaseFinderTick(){auto& s=BaseFinder();if(s.fault)return;__try{BaseFinderWork();}__except(FaultTraceFilter("Base Finder (BaseFinderWork)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&s.fault,1);}}
 inline void BaseFinderSetBlock(uint64_t sub,uint64_t block){auto& s=BaseFinder();if(s.fault)return;bool ages;{std::lock_guard<std::mutex> l(s.guard);if(!s.cfg.enabled)return;ages=s.cfg.chunkAges;}
  std::lock_guard<std::mutex> l(s.pendGuard);if(s.dirty.size()<8192)s.dirty.push_back(sub);
  if(ages&&block){uint64_t legacy{};uint8_t bits{};Context c{};if(Read(block+0x68,&legacy)&&legacy&&Read(legacy+0x29,&bits)&&(bits&2)&&Client(&c)&&BfIntState(c,block,"liquid_depth")!=0&&s.flowing.size()<8192)s.flowing.push_back(sub);}}

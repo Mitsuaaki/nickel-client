@@ -119,7 +119,7 @@ inline void ArmorWork(void* view,void* ui){
  else for(int i=0;i<result.count;++i)RenderIcon(context,ui,ctx,context.actor,stacks[i],(request.x+5*s+(request.vertical?0:i*22*s))*ratioX,(request.y+5*s+(request.vertical?i*22*s:0))*ratioY,s*20*ratioX*.0625f,1.f);
  reinterpret_cast<void(*)(uint8_t*)>(context.base+Rva(0x57e29e0))(ctx);
 }
-inline void ArmorGuarded(void* view,void* ui){__try{ArmorWork(view,ui);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Armor().fault,1);}}
+inline void ArmorGuarded(void* view,void* ui){__try{ArmorWork(view,ui);}__except(FaultTraceFilter("Item HUD (ArmorWork)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&Armor().fault,1);}}
 
 // ---- Item Counter: counts the items picked in the "Items" setting across the inventory and off hand, then has
 // the game draw their icons with a 22-unit step.
@@ -213,7 +213,7 @@ inline void InvHudWork(void* ui){
  for(int i=0;i<27;++i)if(stacks[i])RenderIcon(context,ui,ctx,context.actor,stacks[i],(request.x+(3+20*(i%9))*u)*rx,(request.y+(3+22*(i/9))*u)*ry,k,1.f);
  reinterpret_cast<void(*)(uint8_t*)>(context.base+Rva(0x57e29e0))(ctx);
 }
-inline void InvHudGuarded(void* ui){__try{InvHudWork(ui);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&InvHud().fault,1);}}
+inline void InvHudGuarded(void* ui){__try{InvHudWork(ui);}__except(FaultTraceFilter("Item HUD (InvHudWork)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&InvHud().fault,1);}}
 // ---- Effect Display icons: drawn by the game during screen rendering, one "textures/ui/<name>"
 // resource-pack image per effect:
 // tex = ui->vtable[0x100](ui, &TexturePtr (0x20 bytes), &ResourceLocation, 0)
@@ -272,7 +272,7 @@ inline void IconWork(void* ui){
   DropShared(context,texture[1]);DropShared(context,texture[3]);}
  InterlockedIncrement(&shared.frames);
 }
-inline void IconGuarded(void* ui){__try{IconWork(ui);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Icons().fault,1);}}
+inline void IconGuarded(void* ui){__try{IconWork(ui);}__except(FaultTraceFilter("Item HUD (IconWork)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&Icons().fault,1);}}
 // ---- World -> screen projector, built in the same hook before the game call:
 // ci = *(ui+8); lr = ci->vtable[0x5c8](ci); camera = ci->vtable[0x5c0](ci); VP = Proj(camera+0x440) x View(camera+0x3c0)
 // (column-major); origin = *(lr+0x480)+0x658 (1.26.70: slots 0x508 / 0x500, *(lr+0x488)+0x660). Two virtual game calls per frame, under SEH, only while a world-drawing
@@ -286,8 +286,8 @@ inline void ProjectorWork(void* ui){
  for(int c=0;c<4;++c)for(int row=0;row<4;++row){float sum=0;for(int k=0;k<4;++k)sum+=projection[k*4+row]*look[c*4+k];out[c*4+row]=sum;}
  AcquireSRWLockExclusive(&view.lock);memcpy(view.m,out,sizeof(out));memcpy(view.origin,origin,sizeof(origin));view.scaleY=std::fabs(projection[5]);view.tick=GetTickCount64();ReleaseSRWLockExclusive(&view.lock);InterlockedExchange(&view.seen,1);
 }
-inline void ProjectorGuarded(void* ui){__try{ProjectorWork(ui);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&View().fault,1);}}
-inline void CounterGuarded(void* ui){__try{CounterWork(ui);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Counter().fault,1);}}
+inline void ProjectorGuarded(void* ui){__try{ProjectorWork(ui);}__except(FaultTraceFilter("Item HUD (ProjectorWork)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&View().fault,1);}}
+inline void CounterGuarded(void* ui){__try{CounterWork(ui);}__except(FaultTraceFilter("Item HUD (CounterWork)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&Counter().fault,1);}}
 inline void(*volatile screenUtility)()=nullptr;
 inline void(*volatile combatScreen)(const char*)=nullptr;   // Combat modules (game_combat.hpp), called on ScreenViewRender
 inline void(*volatile screenDev)(void* view)=nullptr;   // autotest of the test copies: closes the pause screen (dev_drive.hpp)

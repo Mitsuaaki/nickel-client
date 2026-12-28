@@ -127,6 +127,6 @@ inline void SightWork(){
   if(state.cleared.size()<65536&&std::find(state.cleared.begin(),state.cleared.end(),entity)==state.cleared.end())state.cleared.push_back(entity);
  }
 }
-inline void SightGuarded(){__try{SightWork();}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Sight().fault,1);}}
+inline void SightGuarded(){__try{SightWork();}__except(FaultTraceFilter("Visual entities (SightWork)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&Sight().fault,1);}}
 
 }

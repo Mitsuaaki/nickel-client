@@ -31,5 +31,5 @@ inline void VisualRangeWork(){auto& v=VisualRange();Context c{};
   for(auto& p:now)if(!v.seen.count(p.first))ClientMessage(c,"\xc2\xa7""e"+p.second+"\xc2\xa7r entered your visual range");
   if(v.leave)for(auto& p:v.seen)if(!now.count(p.first))ClientMessage(c,"\xc2\xa7""7"+p.second+" left your visual range");}
  v.seen.swap(now);v.last[0]=pos[0];v.last[1]=pos[1];v.last[2]=pos[2];v.valid=true;}
-inline void VisualRangeTick(){if(VisualRange().fault)return;__try{VisualRangeWork();}__except(EXCEPTION_EXECUTE_HANDLER){VisualRange().fault=true;}}
+inline void VisualRangeTick(){if(VisualRange().fault)return;__try{VisualRangeWork();}__except(FaultTraceFilter("Visual Range (VisualRangeWork)",GetExceptionInformation())){FaultTraceFlush();VisualRange().fault=true;}}
 }

@@ -167,7 +167,7 @@ inline bool HlAddWork(void* actorPtr){
  if(local)return HlRenderPlayerModel();
  const auto mp=s.settings.Read();return HlSelect(*mp,actor,false)!=0;
 }
-inline bool HlAddGuarded(void* actor){__try{return HlAddWork(actor);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Highlight().faultWhere,4);InterlockedExchange(&Highlight().fault,1);return false;}}
+inline bool HlAddGuarded(void* actor){__try{return HlAddWork(actor);}__except(FaultTraceFilter("Highlight (HlAddWork)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&Highlight().faultWhere,4);InterlockedExchange(&Highlight().fault,1);return false;}}
 
 // ---------------------------------------------------------------- hook #0: entity render
 struct HlPending{bool on=false;uintptr_t scene=0,list=0;uint64_t count=0;uint8_t slot0=0,slot3=0;long saved17c=0;};
@@ -188,8 +188,8 @@ inline void HlAfter(const HlPending& p){
  auto& s=Highlight();InterlockedExchange(&s.tid17c,p.saved17c);std::lock_guard<std::mutex> lock(s.guard);
  if(p.slot0)HlRecordRange(s,p.scene,p.list,p.count,p.slot0,0);if(p.slot3)HlRecordRange(s,p.scene,p.list,p.count,p.slot3,3);
 }
-inline HlPending HlBeforeGuarded(void* params,void* actor){__try{return HlBefore(params,actor);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Highlight().faultWhere,1);InterlockedExchange(&Highlight().fault,1);return HlPending{};}}
-inline void HlAfterGuarded(const HlPending& p){HlCount_(HdAfter);__try{HlAfter(p);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Highlight().faultWhere,2);InterlockedExchange(&Highlight().fault,1);}}
+inline HlPending HlBeforeGuarded(void* params,void* actor){__try{return HlBefore(params,actor);}__except(FaultTraceFilter("Highlight (HlBefore)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&Highlight().faultWhere,1);InterlockedExchange(&Highlight().fault,1);return HlPending{};}}
+inline void HlAfterGuarded(const HlPending& p){HlCount_(HdAfter);__try{HlAfter(p);}__except(FaultTraceFilter("Highlight (HlAfter)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&Highlight().faultWhere,2);InterlockedExchange(&Highlight().fault,1);}}
 // Attached to the existing hook #0 detour (game_filter.hpp ActorDetour): no second hook at the same address.
 // ---------------------------------------------------------------- Hand Chams: element ranges added by hand rendering
 // Before hook #230: scene element count; hook #0 (local player, once): type 2 range (arm);
@@ -213,8 +213,8 @@ inline void HlHandPostWork(){auto& s=Highlight();auto& h=HlHand();if(!h.tid||h.t
   if(bits){const uint64_t b=h.before+i,e=h.before+j;for(uint64_t k=b;k<e&&k<HlCount(h.list);++k){uint8_t* it=HlItem(h.list,k);if(!it)continue;it[0x0b]|=1;if(bits&2)*reinterpret_cast<uint64_t*>(it)&=0xfffdffffffffffffull;}
    r.ranges.push_back({h.list,b,e,bits,slot});}
   i=j;}}
-inline void HlHandPre(){__try{HlHandPreWork();}__except(EXCEPTION_EXECUTE_HANDLER){HlHand().tid=0;InterlockedExchange(&Highlight().faultWhere,5);InterlockedExchange(&Highlight().fault,1);}}
-inline void HlHandPost(){__try{HlHandPostWork();}__except(EXCEPTION_EXECUTE_HANDLER){HlHand().tid=0;InterlockedExchange(&Highlight().faultWhere,6);InterlockedExchange(&Highlight().fault,1);}}
+inline void HlHandPre(){__try{HlHandPreWork();}__except(FaultTraceFilter("Highlight (HlHandPreWork)",GetExceptionInformation())){FaultTraceFlush();HlHand().tid=0;InterlockedExchange(&Highlight().faultWhere,5);InterlockedExchange(&Highlight().fault,1);}}
+inline void HlHandPost(){__try{HlHandPostWork();}__except(FaultTraceFilter("Highlight (HlHandPostWork)",GetExceptionInformation())){FaultTraceFlush();HlHand().tid=0;InterlockedExchange(&Highlight().faultWhere,6);InterlockedExchange(&Highlight().fault,1);}}
 inline void HlOffPre(uint64_t* mark){auto& h=HlHand();if(h.tid&&h.tid==GetCurrentThreadId())*mark=HlCount(h.list);}
 inline void HlOffPost(uint64_t mark){auto& h=HlHand();if(mark!=~0ull&&h.tid&&h.tid==GetCurrentThreadId())h.ranges.push_back({mark,HlCount(h.list),3});}
 inline void HlActorPre(void* params,void* actor,ActorRenderToken* token){
@@ -273,7 +273,7 @@ inline uint64_t HlGraphWork(HlArgs& a){
   if(dropped){for(const auto& rg:copy.ranges)HlSetItems(rg,false);for(const auto& rg:copy.ranges)if(rg.slot==passes[0].slot&&(rg.style&passes[0].mask))HlSetItems(rg,true);}}   // port70: what the dropped passes would have drawn goes back to the ordinary draw (it vanished otherwise)
  return result;
 }
-inline bool HlGraphGuarded(HlArgs& a,uint64_t* result){HlCount_(HdGraph);__try{*result=HlGraphWork(a);return true;}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Highlight().faultWhere,3);InterlockedExchange(&Highlight().fault,1);return false;}}
+inline bool HlGraphGuarded(HlArgs& a,uint64_t* result){HlCount_(HdGraph);__try{*result=HlGraphWork(a);return true;}__except(FaultTraceFilter("Highlight (HlGraphWork)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&Highlight().faultWhere,3);InterlockedExchange(&Highlight().fault,1);return false;}}
 inline uint64_t HlGraphDetour(uint64_t a1,uint64_t a2,uint64_t a3,uint64_t a4,uint64_t a5,uint64_t a6,uint64_t a7,uint64_t a8,uint64_t a9,uint64_t a10,uint64_t a11,uint64_t a12,uint64_t a13,uint64_t a14,uint64_t a15,uint64_t a16,uint64_t a17,uint64_t a18,uint64_t a19,uint64_t a20,uint64_t a21){
  auto& s=Highlight();
  if(!HlActive())return hlGraphOriginal(a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15,a16,a17,a18,a19,a20,a21);
@@ -325,7 +325,7 @@ inline float* HlWallsWork(uint64_t params,uint64_t context,uint64_t position,flo
  const float S[16]={sc,0,0,0, 0,sc,0,0, 0,0,sc,0, 0,0,0,1};float t1[16],t2[16],t3[16];HlMul(t1,m,S);HlMul(t2,t1,v);HlMul(t3,t2,w);
  std::memcpy(saved,w,64);std::memcpy((void*)world,t3,64);return (float*)world;
 }
-inline float* HlWallsGuarded(uint64_t params,uint64_t context,uint64_t position,float saved[16]){__try{return HlWallsWork(params,context,position,saved);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Highlight().fault,1);return nullptr;}}
+inline float* HlWallsGuarded(uint64_t params,uint64_t context,uint64_t position,float saved[16]){__try{return HlWallsWork(params,context,position,saved);}__except(FaultTraceFilter("Highlight (HlWallsWork)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&Highlight().fault,1);return nullptr;}}
 
 // ---------------------------------------------------------------- configuration and install
 inline void ConfigureHighlight(const HlModules& m){

@@ -329,7 +329,7 @@ inline void PvpBotSprintWork(uint64_t input,uint64_t state,uint64_t movement){au
  bits=((out[1]<-0.30000001192092896f)?1u<<14:0u)|((0.30000001192092896f<out[1])?1u<<13:0u)|(bits&0xfffe1effu)|((0.30000001192092896f<out[0])?1u<<15:0u)|((out[0]<-0.30000001192092896f)?1u<<16:0u)|(sprint?1u<<8:0u);
  memcpy((void*)(input+4),out,8);memcpy((void*)(input+0x24),out,8);uint8_t& flags=*(uint8_t*)(input+0x60);flags=(uint8_t)((flags&0xfd)|(sprint?2:0));
  if(movement)memcpy((void*)movement,out,8);moduleWalkAt=GetTickCount64();}
-inline void PvpBotSprint(uint64_t input,uint64_t state,uint64_t movement){auto& s=PvpBot();if(s.faultSprint)return;__try{PvpBotSprintWork(input,state,movement);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&s.faultSprint,1);}}
+inline void PvpBotSprint(uint64_t input,uint64_t state,uint64_t movement){auto& s=PvpBot();if(s.faultSprint)return;__try{PvpBotSprintWork(input,state,movement);}__except(FaultTraceFilter("PvP Bot (PvpBotSprintWork)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&s.faultSprint,1);}}
 
 // ---- PacketReceive: Jump Reset (the packet is never cancelled)
 // Block the feet are in (position - OffsetsComponent[0], floored): Jump Reset does not fire on a ladder or in a cobweb.
@@ -342,7 +342,7 @@ inline void PvpBotReceiveWork(uintptr_t packet){auto& s=PvpBot();if(!s.enabled||
  {std::lock_guard<std::mutex> lock(s.state);if(!s.st.built||!s.st.move.active)return;}
  float m[3];if(!Floats(packet+0x38,m,3)||m[2]*m[2]+m[0]*m[0]<0.009999999776482582f||!ActionOnGround(c.actor))return;if(LocalHas(c,0x78e89f39u)||LocalHas(c,0x832a2768u)||!PvpFeetFree(c))return;
  float pitch{},yaw{};if(!RotRead(c.actor,&pitch,&yaw))return;const float r=yaw*0.01745329238474369f;if(!(cosf(r)*m[2]<sinf(r)*m[0]))return;JumpRequest(c.actor);}
-inline void PvpBotReceive(uintptr_t packet){auto& s=PvpBot();if(s.faultReceive)return;__try{PvpBotReceiveWork(packet);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&s.faultReceive,1);}}
+inline void PvpBotReceive(uintptr_t packet){auto& s=PvpBot();if(s.faultReceive)return;__try{PvpBotReceiveWork(packet);}__except(FaultTraceFilter("PvP Bot (PvpBotReceiveWork)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&s.faultReceive,1);}}
 
 // ---- screen render: Refill Hotbar
 inline bool PvpRefillFind(const Context& c,uintptr_t actor,int* src,int* dst){const uint64_t box=ActionContainer(actor);const int n=ActionSize(c,box);

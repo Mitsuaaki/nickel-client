@@ -260,7 +260,7 @@ inline bool KdReceive(void* shared) {
     auto& s = KnockbackDesync();
     if (s.fault) return false;
     __try { return KdReceiveWork(shared); }
-    __except (EXCEPTION_EXECUTE_HANDLER) { s.fault = true; return false; }
+    __except (FaultTraceFilter("Knockback Desync (KdReceiveWork)",GetExceptionInformation())) { FaultTraceFlush(); s.fault = true; return false; }
 }
 inline void KdTickWork() {
     auto& s = KnockbackDesync();
@@ -276,7 +276,7 @@ inline void KdTick() {
     auto& s = KnockbackDesync();
     if (s.fault) return;
     __try { KdTickWork(); }
-    __except (EXCEPTION_EXECUTE_HANDLER) { s.fault = true; }
+    __except (FaultTraceFilter("Knockback Desync (KdTickWork)",GetExceptionInformation())) { FaultTraceFlush(); s.fault = true; }
 }
 
 // ============================================================ Auto Jump Reset
@@ -398,7 +398,7 @@ inline bool AjrReceive(void* shared) {
     auto& s = AutoJumpReset();
     if (s.fault) return false;
     __try { return AjrReceiveWork(shared); }
-    __except (EXCEPTION_EXECUTE_HANDLER) { s.fault = true; return false; }
+    __except (FaultTraceFilter("Auto Jump Reset (AjrReceiveWork)",GetExceptionInformation())) { FaultTraceFlush(); s.fault = true; return false; }
 }
 inline void AjrTickWork() {
     auto& s = AutoJumpReset();
@@ -418,7 +418,7 @@ inline void AjrTick() {
     auto& s = AutoJumpReset();
     if (s.fault) return;
     __try { AjrTickWork(); }
-    __except (EXCEPTION_EXECUTE_HANDLER) { s.fault = true; }
+    __except (FaultTraceFilter("Auto Jump Reset (AjrTickWork)",GetExceptionInformation())) { FaultTraceFlush(); s.fault = true; }
 }
 
 // ============================================================ Look TP
@@ -487,7 +487,7 @@ inline void LookTpTick() {
     auto& s = LookTp();
     if (s.fault) return;
     __try { LookTpTickWork(); }
-    __except (EXCEPTION_EXECUTE_HANDLER) { s.fault = true; s.done = true; }
+    __except (FaultTraceFilter("Look TP (LookTpTickWork)",GetExceptionInformation())) { FaultTraceFlush(); s.fault = true; s.done = true; }
 }
 
 // ============================================================ Auto MLG

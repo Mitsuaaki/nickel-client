@@ -41,7 +41,7 @@ inline void SpammerWork(){auto& s=Spammer();std::string pick;{std::lock_guard<st
   if(s.messages.empty())return;static uint64_t seed=GetTickCount64()*0x9e3779b97f4a7c15ull;uint64_t z=(seed+=0x9e3779b97f4a7c15ull);z=(z^(z>>30))*0xbf58476d1ce4e5b9ull;z=(z^(z>>27))*0x94d049bb133111ebull;z^=z>>31;
   pick=s.messages[z%s.messages.size()];}
  Context c{};if(!Local(&c)||pick.empty())return;if(pick[0]=='/')SendCommand(c,pick);else SendChat(c,pick);}
-inline void SpammerTick(){if(Spammer().fault)return;__try{SpammerWork();}__except(EXCEPTION_EXECUTE_HANDLER){Spammer().fault=true;}}
+inline void SpammerTick(){if(Spammer().fault)return;__try{SpammerWork();}__except(FaultTraceFilter("Utility (SpammerWork)",GetExceptionInformation())){FaultTraceFlush();Spammer().fault=true;}}
 
 struct AutoDisconnectShared{std::mutex guard;bool enabled=false,command=false,disableOnExecute=false,triggered=false;int threshold=6;std::string text;std::atomic<bool> disableRequest{false},fault{false};};
 inline AutoDisconnectShared& AutoDisconnect(){static auto* s=new AutoDisconnectShared;return *s;}
@@ -52,7 +52,7 @@ inline void AutoDisconnectWork(){auto& a=AutoDisconnect();Context c{};std::lock_
   a.disableRequest=true;return;}
  SendCommand(c,"/"+(a.text.size()&&a.text[0]=='/'?a.text.substr(1):a.text));ClientMessage(c,"Auto Disconnect triggered the disconnect command and will not run again until you reconnect.");
  if(a.disableOnExecute)a.disableRequest=true;}
-inline void AutoDisconnectTick(){if(AutoDisconnect().fault)return;__try{AutoDisconnectWork();}__except(EXCEPTION_EXECUTE_HANDLER){AutoDisconnect().fault=true;}}
+inline void AutoDisconnectTick(){if(AutoDisconnect().fault)return;__try{AutoDisconnectWork();}__except(FaultTraceFilter("Utility (AutoDisconnectWork)",GetExceptionInformation())){FaultTraceFlush();AutoDisconnect().fault=true;}}
 
 // No Packet (PacketSendEvent): without Filter every send is cancelled; with Filter only the listed ids
 // (decimal integers). Id = packet->vtable[1]().

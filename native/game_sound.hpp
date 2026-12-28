@@ -19,7 +19,7 @@ using SoundFunction=void(*)(void*,void*);inline SoundFunction soundOriginal=null
 inline void SoundWork(void* description){
  char name[128]{};float p[3],v=1;if(!description||!Text((uintptr_t)description,name,sizeof(name))||!name[0]||!Floats((uintptr_t)description+0x20,p,3))return;Floats((uintptr_t)description+0x30,&v,1);
  auto& s=Sounds();std::lock_guard<std::mutex> lock(s.guard);if(s.heard.size()>=256)s.heard.erase(s.heard.begin());s.heard.push_back({name,{p[0],p[1],p[2]},v,GetTickCount64()});InterlockedExchange(&s.seen,1);}
-inline void SoundGuarded(void* description){__try{SoundWork(description);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Sounds().fault,1);}}
+inline void SoundGuarded(void* description){__try{SoundWork(description);}__except(FaultTraceFilter("Sounds (SoundWork)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&Sounds().fault,1);}}
 inline void SoundDetour(void* self,void* description){auto& s=Sounds();if(s.enabled&&!s.fault){Context c{};if(Local(&c))SoundGuarded(description);}soundOriginal(self,description);}
 inline int InstallSoundHook(void(*log)(const char*)){
  static int state=0;if(state)return state;state=-1;uintptr_t base{};uint32_t size{};if(!Supported(&base,&size)){if(log)log("Sound ESP: not the supported Minecraft image, no hook installed");return state;}

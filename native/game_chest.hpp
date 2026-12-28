@@ -101,5 +101,5 @@ inline void ChestWork(void* levelPointer){
  std::vector<std::array<float,6>> out;out.reserve(boxes.size());for(const Box& b:boxes)out.push_back({(float)b.lo[0],(float)b.lo[1],(float)b.lo[2],(float)b.hi[0]+1,(float)b.hi[1]+1,(float)b.hi[2]+1});
  AcquireSRWLockExclusive(&shared.lock);shared.boxes.swap(out);++shared.version;ReleaseSRWLockExclusive(&shared.lock);InterlockedIncrement(&shared.ticks);
 }
-inline void ChestGuarded(void* level){__try{ChestWork(level);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Chests().fault,1);}}
+inline void ChestGuarded(void* level){__try{ChestWork(level);}__except(FaultTraceFilter("Chest ESP (ChestWork)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&Chests().fault,1);}}
 }

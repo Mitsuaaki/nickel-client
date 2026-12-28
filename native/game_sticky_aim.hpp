@@ -39,5 +39,5 @@ inline void StickyAimWork(){auto& s=StickyAim();
  if(s.targetOnly){uint64_t id{},last{},serial{};{auto& e=Shared();std::lock_guard<std::mutex> lock(e.guard);last=e.attackTarget;serial=e.attackSerial;}
   if(!RuntimeId(actor,&id)||serial==s.serial||id!=last){StickyRestore(s);return;}}
  StickyApply(s);}
-inline void StickyAimTick(){auto& s=StickyAim();if(s.fault)return;__try{StickyAimWork();}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&s.fault,1);}}
+inline void StickyAimTick(){auto& s=StickyAim();if(s.fault)return;__try{StickyAimWork();}__except(FaultTraceFilter("Sticky Aim (StickyAimWork)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&s.fault,1);}}
 }

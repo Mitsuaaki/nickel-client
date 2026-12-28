@@ -119,5 +119,5 @@ inline void ReplenishWork(){if(!Replenish().enabled)return;Context c{};if(!Local
 inline void(*volatile inventoryModulesFrame)()=nullptr;   // Auto Totem / Auto Armor (game_player.hpp)
 inline void InvCancel(int key){auto& s=Inventory();std::lock_guard<std::recursive_mutex> lock(s.guard);s.queue.erase(key);}
 inline void InventoryFrame(){if(Inventory().fault)return;__try{ReplenishWork();if(auto f=inventoryModulesFrame)f();InvRenderWork();}__except(EXCEPTION_EXECUTE_HANDLER){Inventory().fault=true;if(actionLog)actionLog("Inventory: fault caught, transactions stopped until restart");}}
-inline bool InventoryReceive(uintptr_t packet){if(Inventory().fault)return false;__try{return InvReceiveWork(packet);}__except(EXCEPTION_EXECUTE_HANDLER){Inventory().fault=true;return false;}}
+inline bool InventoryReceive(uintptr_t packet){if(Inventory().fault)return false;__try{return InvReceiveWork(packet);}__except(FaultTraceFilter("Inventory (InvReceiveWork)",GetExceptionInformation())){FaultTraceFlush();Inventory().fault=true;return false;}}
 }

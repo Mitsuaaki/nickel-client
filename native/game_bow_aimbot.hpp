@@ -234,7 +234,7 @@ inline void BowAimbotWork(){
   Context ctx{};if(!Local(&ctx))return false;TrajectoryParams params{};if(BowWanted(ctx,actor,&params)<0)return false;
   if(st.hasId){uintptr_t target{};if(!ActorByRuntimeId(ctx.registry,st.id,&target)||!target)return false;}return true;};   // still wanted
  RotSubmit(std::move(q));}
-inline void BowAimbotTick(){auto& s=BowAimbot();if(s.fault)return;__try{BowAimbotWork();}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&s.fault,1);}}
+inline void BowAimbotTick(){auto& s=BowAimbot();if(s.fault)return;__try{BowAimbotWork();}__except(FaultTraceFilter("Bow Aimbot (BowAimbotWork)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&s.fault,1);}}
 
 // ScreenViewRender: publishes the indicator point while the aim is valid and a bow is drawn.
 inline void BowAimbotScreenWork(){

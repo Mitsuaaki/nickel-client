@@ -121,8 +121,8 @@ inline bool HandWork(void* self,void* ctx,void* actor,int hand,HandSaved* saved)
  const Mat4 result=under*Translation(shift[0],shift[1],shift[2])*(Translation(p[0],p[1],p[2])*extra*Translation(-p[0],-p[1],-p[2]))*targetLocal;for(float value:result.m)if(!std::isfinite(value))return false;
  saved->top=top;saved->stack=stack;saved->copy=current;memcpy((void*)top,result.m,64);*(uint8_t*)(stack+0x38)=1;InterlockedExchange(&shared.seen,1);return true;
 }
-inline bool HandGuarded(void* self,void* ctx,void* actor,int hand,HandSaved* saved){__try{return HandWork(self,ctx,actor,hand,saved);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Hand().fault,1);return false;}}
-inline void HandRestore(const HandSaved& saved){__try{memcpy((void*)saved.top,saved.copy.m,64);*(uint8_t*)(saved.stack+0x38)=1;}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Hand().fault,1);}}
+inline bool HandGuarded(void* self,void* ctx,void* actor,int hand,HandSaved* saved){__try{return HandWork(self,ctx,actor,hand,saved);}__except(FaultTraceFilter("Hand (HandWork)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&Hand().fault,1);return false;}}
+inline void HandRestore(const HandSaved& saved){__try{memcpy((void*)saved.top,saved.copy.m,64);*(uint8_t*)(saved.stack+0x38)=1;}__except(FaultTraceFilter("Hand",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&Hand().fault,1);}}
 using HandRenderFunction=void(*)(void*,void*,void*,uint8_t);using MainHandFunction=void(*)(void*,void*,void*,void*,uint8_t,uint8_t,uint8_t,uint8_t);using OffHandFunction=void(*)(void*,void*,void*,void*,uint8_t);
 inline HandRenderFunction handRenderOriginal=nullptr;inline MainHandFunction mainHandOriginal=nullptr;inline OffHandFunction offHandOriginal=nullptr;inline thread_local bool insideHandRender=false,insideMainHand=false;
 // Freecam cancels ItemInHandRenderEvent unconditionally while active.

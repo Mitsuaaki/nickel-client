@@ -148,7 +148,7 @@ inline void MapWork(void* levelPointer){
  if(state.loading){bool all=true;for(uint64_t key:visible)if(!state.tracked[key].read){all=false;break;}if(all){InterlockedExchange(&shared.loadMs,(long)(GetTickCount64()-state.loading));state.loading=0;}}
  InterlockedIncrement(&shared.ticks);
 }
-inline void MapGuarded(void* level){__try{MapWork(level);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Map().fault,1);}}
+inline void MapGuarded(void* level){__try{MapWork(level);}__except(FaultTraceFilter("Minimap (MapWork)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&Map().fault,1);}}
 using TickFunction=uint64_t(*)(void*);using SetBlockFunction=uint64_t(*)(void*,uint8_t,uint16_t,void*);inline TickFunction tickOriginal=nullptr;inline SetBlockFunction setBlockOriginal=nullptr;
 // Extra LevelTickEvent subscriber (Freecam); hook #249 is installed once.
 inline void(*volatile levelTickListener)()=nullptr;

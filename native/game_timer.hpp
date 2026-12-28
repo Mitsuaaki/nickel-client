@@ -24,5 +24,5 @@ inline void TimerWork(){auto& t=Timer();uint64_t a{},b{};if(!TimerClocks(&a,&b))
  {static bool told=false;if(t.enabled&&!told&&utilityLog){told=true;char line[160];snprintf(line,sizeof(line),"Timer: clocks found, simulation %.2f tps, render %.2f tps, wanted %.2f",*(float*)a,*(float*)b,(float)t.rate);utilityLog(line);}}
  if(t.enabled){if(!t.has){t.saved=*(float*)a;t.has=true;TimerSync(a,b);}const float r=t.rate;*(float*)a=r;*(float*)b=r;}
  else if(t.has){t.has=false;*(float*)a=t.saved;*(float*)b=t.saved;TimerSync(a,b);}}
-inline void TimerTick(){if(Timer().fault)return;__try{TimerWork();}__except(EXCEPTION_EXECUTE_HANDLER){Timer().fault=true;}}
+inline void TimerTick(){if(Timer().fault)return;__try{TimerWork();}__except(FaultTraceFilter("Timer (TimerWork)",GetExceptionInformation())){FaultTraceFlush();Timer().fault=true;}}
 }

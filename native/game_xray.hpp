@@ -50,25 +50,25 @@ inline bool XrayOn(){auto& x=Xray();return x.enabled&&!x.fault;}
 // #5
 using XrayLookupFn=uint64_t(*)(uint64_t,uint64_t,uint64_t,uint64_t);inline XrayLookupFn xrayLookupOriginal=nullptr;
 inline uint64_t XrayLookupWork(uint64_t rcx,uint64_t result){if(!XrayOn()||XrayAllowed(result))return result;uint64_t air{};return Read(rcx,&air)?air:result;}
-inline uint64_t XrayLookupDetour(uint64_t a,uint64_t b,uint64_t c,uint64_t d){const uint64_t r=xrayLookupOriginal(a,b,c,d);__try{return XrayLookupWork(a,r);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Xray().fault,1);return r;}}
+inline uint64_t XrayLookupDetour(uint64_t a,uint64_t b,uint64_t c,uint64_t d){const uint64_t r=xrayLookupOriginal(a,b,c,d);__try{return XrayLookupWork(a,r);}__except(FaultTraceFilter("Xray (XrayLookupWork)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&Xray().fault,1);return r;}}
 // #6
 using XrayLightFn=uint64_t(*)(uint64_t,uint64_t,uint64_t,uint64_t);inline XrayLightFn xrayLightOriginal=nullptr;
-inline uint64_t XrayLightDetour(uint64_t a,uint64_t b,uint64_t c,uint64_t d){const uint64_t r=xrayLightOriginal(a,b,c,d);if(XrayOn()&&b){__try{*(uint16_t*)b=0x0f0f;}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Xray().fault,1);}}return r;}
+inline uint64_t XrayLightDetour(uint64_t a,uint64_t b,uint64_t c,uint64_t d){const uint64_t r=xrayLightOriginal(a,b,c,d);if(XrayOn()&&b){__try{*(uint16_t*)b=0x0f0f;}__except(FaultTraceFilter("Xray",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&Xray().fault,1);}}return r;}
 // #10 / #11
 inline void XrayVisible(uint8_t* p){
  *(uint32_t*)p=0;*(uint16_t*)(p+4)=0;*(uint16_t*)p=0x106;p[2]=1;p[0]=0x3e;*(uint32_t*)(p+1)|=0x1010204;p[1]=0x3d;p[5]|=3;p[3]|=6;p[4]|=6;   // not a game address: packed flag bits
  uint32_t f;std::memcpy(&f,p+2,4);const uint32_t before=f;f|=0x38100804u;std::memcpy(p+2,&f,4);p[3]=(uint8_t)(((before>>8)&0xff)|0x30);p[4]|=0x20;p[5]|=0x18;
 }
 using XrayVisFn=uint64_t(*)(uint64_t,uint64_t,uint64_t,uint64_t);inline XrayVisFn xrayVisOriginal[2]{};
-inline uint64_t XrayVis0(uint64_t a,uint64_t b,uint64_t c,uint64_t d){const uint64_t r=xrayVisOriginal[0](a,b,c,d);if(XrayOn()&&a){__try{XrayVisible((uint8_t*)a+2);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Xray().fault,1);}}return r;}
-inline uint64_t XrayVis1(uint64_t a,uint64_t b,uint64_t c,uint64_t d){const uint64_t r=xrayVisOriginal[1](a,b,c,d);if(XrayOn()&&b){__try{XrayVisible((uint8_t*)b);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Xray().fault,1);}}return r;}
+inline uint64_t XrayVis0(uint64_t a,uint64_t b,uint64_t c,uint64_t d){const uint64_t r=xrayVisOriginal[0](a,b,c,d);if(XrayOn()&&a){__try{XrayVisible((uint8_t*)a+2);}__except(FaultTraceFilter("Xray (XrayVisible)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&Xray().fault,1);}}return r;}
+inline uint64_t XrayVis1(uint64_t a,uint64_t b,uint64_t c,uint64_t d){const uint64_t r=xrayVisOriginal[1](a,b,c,d);if(XrayOn()&&b){__try{XrayVisible((uint8_t*)b);}__except(FaultTraceFilter("Xray (XrayVisible)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&Xray().fault,1);}}return r;}
 // #7/#8
-inline bool XrayTessellate(void* tessellator,void* block){if(!XrayOn())return false;bool hide=false;__try{hide=!XrayAllowed((uintptr_t)block);*((uint8_t*)tessellator+0x7a)=0;}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Xray().fault,1);}return hide;}
+inline bool XrayTessellate(void* tessellator,void* block){if(!XrayOn())return false;bool hide=false;__try{hide=!XrayAllowed((uintptr_t)block);*((uint8_t*)tessellator+0x7a)=0;}__except(FaultTraceFilter("Xray (XrayAllowed)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&Xray().fault,1);}return hide;}
 // #9
 inline bool XrayBlockActorHidden(uint64_t context,uint64_t source,uint64_t position){   // 1.26.70: same slots (context = the block entity's render object, +0x48; source +0x10)
  if(!XrayOn()||!context||!source)return false;__try{uint64_t t{},fn{};if(!Read(context,&t)||!Read(t+0x48,&fn)||!fn||!reinterpret_cast<bool(*)(uint64_t)>(fn)(context))return false;
   uint64_t st{},get{};if(!Read(source,&st)||!Read(st+0x10,&get)||!get)return false;const uint64_t block=reinterpret_cast<uint64_t(*)(uint64_t,uint64_t)>(get)(source,position);return block&&!XrayAllowed(block);}
- __except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Xray().fault,1);return false;}}
+ __except(FaultTraceFilter("Xray (XrayAllowed)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&Xray().fault,1);return false;}}
 // Rebuilds the chunk meshes.
 inline void XrayReloadChunks(){Context c{};if(!Client(&c))return;uintptr_t base{};uint32_t size{};if(!Supported(&base,&size))return;uint64_t table{},fn{},lr{},head{},node{};
  if(!Read(c.client,&table)||!Read(table+VT_CLIENT(0x5c8),&fn)||!fn||!CallGetter(fn,c.client,&lr)||!lr||!Read(lr+0x30,&head)||!head||!Read(head,&node))return;
@@ -79,7 +79,7 @@ inline void ConfigureXray(bool on,const std::string& text){auto& x=Xray();on=on&
   while(from<text.size()){size_t to=text.find(',',from);if(to==std::string::npos)to=text.size();if(to>from)x.names.insert(text.substr(from,to-from));from=to+1;}}
  ReleaseSRWLockExclusive(&x.lock);InterlockedExchange(&x.enabled,on?1:0);lightXray=on;if(changed)InterlockedExchange(&x.reload,1);}
 inline void XrayScreenTick(){auto& x=Xray();static ULONGLONG lastBump=0;const ULONGLONG now=GetTickCount64();if(now-lastBump>10000){lastBump=now;x.gen.fetch_add(1,std::memory_order_release);}   // block legacies can be freed and reused: refresh the verdicts regularly
- if(InterlockedExchange(&x.reload,0)){x.gen.fetch_add(1,std::memory_order_release);__try{XrayReloadChunks();}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&x.fault,1);}}}
+ if(InterlockedExchange(&x.reload,0)){x.gen.fetch_add(1,std::memory_order_release);__try{XrayReloadChunks();}__except(FaultTraceFilter("Xray (XrayReloadChunks)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&x.fault,1);}}}
 inline int InstallXrayHooks(void(*log)(const char*)){
  static int status=0;if(status)return status;status=-1;uintptr_t base{};uint32_t size{};if(!Supported(&base,&size))return status;
  if(InstallFoliageHooks(log)!=1||InstallBlockActorHook(log)!=1||InstallLightHooks(log)!=1){if(log)log("Xray: a shared hook is unavailable");return status;}

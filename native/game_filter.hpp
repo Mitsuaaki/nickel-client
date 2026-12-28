@@ -58,7 +58,7 @@ inline bool EffectHidden(void* descriptor){auto& shared=Filter();uint64_t object
 using FogFunction=uint64_t(*)(void*,void*,void*,void*);inline FogFunction fogOriginal=nullptr;
 inline void FogWork(void* fog){auto& shared=Filter();if(!shared.noRender)return;uint8_t lava{},snow{},water{};if(!Read((uintptr_t)fog+V70(0x96b,0x973),&lava)||!Read((uintptr_t)fog+V70(0x96a,0x972),&snow)||!Read((uintptr_t)fog+V70(0x968,0x970),&water))return;
  const bool clear=lava?shared.lavaFog!=0:snow?shared.snowFog!=0:water?shared.waterFog!=0:shared.fog!=0;if(!clear)return;const float away[2]={1000000.f,1000008.f};memcpy((void*)((uintptr_t)fog+V70(0x434,0x43c)),away,8);InterlockedExchange(&shared.fogSeen,1);}
-inline void FogGuarded(void* fog){__try{FogWork(fog);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Filter().fault,1);}}
+inline void FogGuarded(void* fog){__try{FogWork(fog);}__except(FaultTraceFilter("Visual filters (FogWork)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&Filter().fault,1);}}
 // Extra listener on the same hook (Custom Sky fog), called after No Render
 inline void(*fogListener)(void*)=nullptr;
 inline uint64_t FogDetour(void* fog,void* b,void* c,void* d){const uint64_t result=fogOriginal(fog,b,c,d);if(fog&&!Filter().fault)FogGuarded(fog);if(fog&&fogListener)fogListener(fog);return result;}
@@ -99,7 +99,7 @@ inline bool BlockActorFar(uint64_t holder,uint64_t entity,uint64_t positionPoint
  if(!reinterpret_cast<bool(*)(uint64_t)>(first)(entity)||reinterpret_cast<bool(*)(uint64_t)>(second)(entity))return false;int32_t at[3];if(!Read(positionPointer,&at[0])||!Read(positionPointer+4,&at[1])||!Read(positionPointer+8,&at[2]))return false;
  float origin[3];auto& view=View();if(!view.tick||GetTickCount64()-view.tick>500)return false;AcquireSRWLockShared(&view.lock);memcpy(origin,view.origin,12);ReleaseSRWLockShared(&view.lock);const float dx=at[0]+.5f-origin[0],dy=at[1]+.5f-origin[1],dz=at[2]+.5f-origin[2];return dx*dx+dy*dy+dz*dz>shared.blockRadius*shared.blockRadius;
 }
-inline bool BlockActorGuarded(uint64_t holder,uint64_t entity,uint64_t position){__try{return BlockActorFar(holder,entity,position);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Filter().fault,1);return false;}}
+inline bool BlockActorGuarded(uint64_t holder,uint64_t entity,uint64_t position){__try{return BlockActorFar(holder,entity,position);}__except(FaultTraceFilter("Visual filters",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&Filter().fault,1);return false;}}
 // Walls subscriber (BlockActorRenderEvent): returns the modified world matrix to restore after drawing.
 inline float* (*volatile blockActorWalls)(uint64_t params,uint64_t context,uint64_t position,float saved[16])=nullptr;
 // Xray subscriber: true = block entity of an unlisted block, drawing cancelled.

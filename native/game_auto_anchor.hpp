@@ -66,7 +66,7 @@ inline void AutoAnchorBuild(const int32_t* clicked,uint8_t face){auto& s=AutoAnc
  const int32_t pos[3]={clicked[0]+(step?dx[face]:0),clicked[1]+(step?dy[face]:0),clicked[2]+(step?dz[face]:0)};
  std::lock_guard<std::mutex> lock(s.guard);if(s.active&&AnchorSame(s.target,pos))return;for(auto& cell:s.cells)if(AnchorSame(cell.pos,pos))return;
  s.cells.push_back({{pos[0],pos[1],pos[2]},ActionNs()});}
-inline void AutoAnchorBuildGuarded(const int32_t* pos,uint8_t face){if(AutoAnchor().fault)return;__try{AutoAnchorBuild(pos,face);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&AutoAnchor().fault,1);}}
+inline void AutoAnchorBuildGuarded(const int32_t* pos,uint8_t face){if(AutoAnchor().fault)return;__try{AutoAnchorBuild(pos,face);}__except(FaultTraceFilter("Auto Anchor (AutoAnchorBuild)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&AutoAnchor().fault,1);}}
 
 inline void AutoAnchorForget(){auto& s=AutoAnchor();ActionCancel(kAutoAnchor);std::lock_guard<std::mutex> lock(s.guard);s.cells.clear();s.active=false;}
 inline void AutoAnchorWork(){auto& s=AutoAnchor();if(s.resetPending.exchange(false))AutoAnchorForget();if(!s.enabled)return;
@@ -102,6 +102,6 @@ inline void AutoAnchorWork(){auto& s=AutoAnchor();if(s.resetPending.exchange(fal
 // BuildBlock: true cancels the game's own placement of the glowstone selected by a visible sequence.
 inline bool AutoAnchorBuildCancel(){auto& s=AutoAnchor();if(!s.enabled||s.ghost)return false;{std::lock_guard<std::mutex> lock(s.guard);if(!s.active)return false;}
  Context c{};return Local(&c)&&ActionNameIs(ActionHeld(c,c.actor),"glowstone");}
-inline bool AutoAnchorBuildCancelGuarded(){if(AutoAnchor().fault)return false;__try{return AutoAnchorBuildCancel();}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&AutoAnchor().fault,1);return false;}}
+inline bool AutoAnchorBuildCancelGuarded(){if(AutoAnchor().fault)return false;__try{return AutoAnchorBuildCancel();}__except(FaultTraceFilter("Auto Anchor (AutoAnchorBuildCancel)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&AutoAnchor().fault,1);return false;}}
 inline void AutoAnchorTick(){auto& s=AutoAnchor();if(s.fault)return;__try{AutoAnchorWork();}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&s.fault,1);if(actionLog)actionLog("Auto Anchor: fault caught, module stopped until restart");}}
 }

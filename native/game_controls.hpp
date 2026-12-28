@@ -39,7 +39,7 @@ inline int ControlWork(void* control){
  AcquireSRWLockExclusive(&shared.lock);auto& live=shared.slots[index];live.width=own[0]/ratioX;live.height=own[1]/ratioY;if(!slot.moved){live.nativeX=where[0]/ratioX;live.nativeY=where[1]/ratioY;}if(slot.x>-10000)live.moved=true;++live.seen;ReleaseSRWLockExclusive(&shared.lock);return 0;
 }
 inline uint64_t ControlSeenTick(int){return Controls().cursorTick;}
-inline int ControlGuarded(void* control){__try{return ControlWork(control);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Controls().fault,1);return 0;}}
+inline int ControlGuarded(void* control){__try{return ControlWork(control);}__except(FaultTraceFilter("Game controls (ControlWork)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&Controls().fault,1);return 0;}}
 inline std::atomic<void(*)(void*)> observeInventoryCell{};
 inline int ControlDetour(void* a,void* control,void* c,void* d,void* e,void* f,uint8_t g){
  if(!Controls().fault&&ControlGuarded(control))return 0;
@@ -63,7 +63,7 @@ inline void PopupWork(uint64_t text){
  const std::string name(data,size);std::string out=format;if(out.size()>=6)for(size_t at=out.find("{name}");at!=std::string::npos;at=out.find("{name}",at+name.size()))out.replace(at,6,name);
  if(out.size()>room){out.resize(room);InterlockedExchange(&shared.clipped,1);}memcpy(data,out.data(),out.size());data[out.size()]=0;*(uint64_t*)(text+0x10)=out.size();InterlockedIncrement(&shared.seen);
 }
-inline void PopupGuarded(void* text){__try{PopupWork((uint64_t)text);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Format().fault,1);}}
+inline void PopupGuarded(void* text){__try{PopupWork((uint64_t)text);}__except(FaultTraceFilter("Game controls (PopupWork)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&Format().fault,1);}}
 inline bool PopupDetour(void* a,void* text,void* c,void* d){const bool result=popupOriginal(a,text,c,d);if(result&&!Format().fault)PopupGuarded(text);return result;}
 inline int InstallPopupHook(void(*log)(const char*)){
  static int state=0;if(state)return state;state=-1;uintptr_t base{};uint32_t size{};if(!Supported(&base,&size))return state;

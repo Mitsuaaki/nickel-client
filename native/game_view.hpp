@@ -33,7 +33,7 @@ inline void FovWork(float* value){auto& shared=Camera();static float shown=0;sta
  if(known){const float scale=shared.fovScale;if(scale>0){fov=std::clamp(fov*scale,5*.017453292f,150*.017453292f);*value=fov;InterlockedExchange(&shared.customSeen,1);}shared.lastFov=fov;}
  if(!shared.zoom){valid=false;return;}if(!known)return;
  float target=fov*(1-std::clamp(shared.zoomAmount,0.f,1.f));if(shared.zoomAnimation){const float from=valid?shown:fov;float next=from+(target-from)*.15f;if((target-from)*(target-next)<0)next=target;target=next;}shown=target;valid=true;*value=target;InterlockedExchange(&shared.fovSeen,1);}
-inline void FovGuarded(float* value){__try{FovWork(value);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Camera().fault,1);}}
+inline void FovGuarded(float* value){__try{FovWork(value);}__except(FaultTraceFilter("Camera (FovWork)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&Camera().fault,1);}}
 inline float* FovDetour(void* self,float* out,void* c,void* d){float* result=fovOriginal(self,out,c,d);if(result&&!Camera().fault)FovGuarded(result);return result;}
 
 using LightFunction=void**(*)(void*,void**,void*,void*);inline LightFunction lightOriginal[2]{};

@@ -51,7 +51,7 @@ inline void SkyInsertWork(SkyEvent& ev){
  if(type==6){if(!c.clouds)ev.cancel=true;return;}
  if(type==7){if(s.active&&*(const int32_t*)(obj+0x6c)!=2)ev.cancel=true;return;}
  if(s.active&&SkyOverworld())ev.cancel=true;}
-inline void SkyInsertGuarded(SkyEvent& ev){__try{SkyInsertWork(ev);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Sky().fault,1);ev.cancel=false;ev.extra=0;}}
+inline void SkyInsertGuarded(SkyEvent& ev){__try{SkyInsertWork(ev);}__except(FaultTraceFilter("Sky (SkyInsertWork)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&Sky().fault,1);ev.cancel=false;ev.extra=0;}}
 using SkyInsertFunction=void(*)(void*,uint64_t*);inline SkyInsertFunction skyInsertOriginal=nullptr;
 // Hook #219 stub: fire the event, call the game if not cancelled, then one pass per requested extra pass.
 inline void SkyInsertDetour(void* builder,uint64_t* desc){
@@ -65,7 +65,7 @@ inline bool FancySkiesDetour(void* self){bool result=fancySkiesOriginal(self);au
 inline void SkyFogWork(void* object){auto& s=Sky();if(!s.config.enabled)return;const uint64_t fog=(uint64_t)object;
  const bool off=!(s.active&&SkyOverworld());if(*(const uint8_t*)(fog+F_LEVELRENDERERPLAYER(0x968))||*(const uint8_t*)(fog+F_LEVELRENDERERPLAYER(0x96b))||*(const uint8_t*)(fog+F_LEVELRENDERERPLAYER(0x96a))||off)return;
  const int mode=s.config.mode<0||s.config.mode>4?0:s.config.mode;memcpy((void*)(fog+F_LEVELRENDERERPLAYER(0x424)),skyModes[mode].color,16);}
-inline void SkyFogListener(void* fog){__try{SkyFogWork(fog);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Sky().fault,1);}}
+inline void SkyFogListener(void* fog){__try{SkyFogWork(fog);}__except(FaultTraceFilter("Sky (SkyFogWork)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&Sky().fault,1);}}
 inline bool SkyUnavailable(){auto& s=Sky();return s.config.enabled&&s.waiting&&s.frames==skyWait;}
 inline void ConfigureSky(const SkyConfig& c){auto& s=Sky();AcquireSRWLockExclusive(&s.lock);s.config=c;if(!c.enabled)s.active=false;ReleaseSRWLockExclusive(&s.lock);InterlockedExchange(&Materials().overridePack,c.overridePack?1:0);}
 inline int InstallSkyHooks(void(*log)(const char*)){

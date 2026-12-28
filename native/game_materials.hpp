@@ -77,7 +77,7 @@ inline bool MaterialWork(const uint8_t** data,size_t* size){
   if(!vanilla&&!s.overridePack){InterlockedExchange(&s.skyState,3);return false;}
   InterlockedExchange(&s.skyState,vanilla?1:2);*data=s.skyPatched.data();*size=s.skyPatched.size();return true;}
  return false;}
-inline bool MaterialGuarded(const uint8_t** data,size_t* size){__try{return MaterialWork(data,size);}__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&Materials().fault,1);return false;}}
+inline bool MaterialGuarded(const uint8_t** data,size_t* size){__try{return MaterialWork(data,size);}__except(FaultTraceFilter("Materials (MaterialWork)",GetExceptionInformation())){FaultTraceFlush();InterlockedExchange(&Materials().fault,1);return false;}}
 inline void* MaterialStreamDetour(void* self,const uint8_t* data,size_t size,int flag){
  if(data&&size>=0x43&&!Materials().fault){const uint8_t* d=data;size_t n=size;if(MaterialGuarded(&d,&n)){data=d;size=n;}}
  return materialStreamOriginal(self,data,size,flag);}
