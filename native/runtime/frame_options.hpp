@@ -11,20 +11,12 @@ struct FrameOptions {
 };
 
 static nickel::trials::Session ReadSession(Module* users) {
-    static Module* simEdition = ModuleById("edition_faker");
-    auto& trial = nickel::trials::Current();
-    const bool editionOn = ModuleEnabled(simEdition);
-    if (!editionOn && !trial.active && !ModuleEnabled(users)) {
+    if (!ModuleEnabled(users)) {
         return {};
     }
     game::Server endpoint{};
     const bool joined = game::ReadServer(&endpoint);
     const auto session = nickel::trials::Session::From(joined, endpoint.singleplayer, endpoint.address, endpoint.port);
-    if (editionOn || trial.active) {
-        const auto platform = editionOn ? Find(*simEdition, "platform") : nullptr;
-        static const std::wstring folder = NickelDataFolder();
-        trial.Update(session, 0, platform ? platform->text : "", folder, GetTickCount64());
-    }
     return session;
 }
 

@@ -1,5 +1,18 @@
 # Current state and how to continue
 
+## Edition Faker
+
+Utility > Edition Faker offers Android, iOS, Windows, Xbox, PlayStation and
+Nintendo Switch. Reconnect after choosing a platform. Native integration is
+limited to the verified Bedrock 1.26.71.1 build. The device model uses the
+existing login string hook. Account identity, signing and server permissions
+remain unchanged.
+
+Touch Input works on each platform. Switch Interaction Mode between Crosshair
+and Touch while playing. A miss in the air skips the local hand animation.
+Smooth Stick eases keyboard starts and turns over 120 ms and stops on release.
+Tap to Crouch uses left Shift. Both optional controls default to off.
+
 ## Full Bright
 
 Visuals > Full Bright defaults to Combined for existing profiles. Game light
@@ -668,7 +681,7 @@ Visuals, Utility and HUD (15/12 evening, dist\Nickel-fix-1215k to -1215s, every 
 - Not testable here: Raw Input Buffer reads raw mouse messages, and the screen tool refuses clicks in the game (it
   re-centres the pointer) while `do:key=1` goes through GameInput. Also Nickel Users (needs two sessions), Seed Ore
   Esp (needs a seed), Player Locator (needs BDS), Subtitles, Spotify, Discord, Stream Hide, Pack Switcher (low
-  priority). Spoofer and Edition Faker are local simulations only (no real bypass), as required.
+  priority). See the current Edition Faker and Spoofer sections above for platform and profile behavior.
 
 **Owner's state to restore:** Auto Lava was ON in the owner's config; it is a one-shot module (places one lava
 bucket and turns off), left OFF to avoid lava beside the NPCs: switch it back on by hand. Auto Mace settings were

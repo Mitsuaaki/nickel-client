@@ -171,12 +171,16 @@ inline bool SprintBreakForward(uint64_t movement,float* previous){
 inline void SprintRestoreForward(uint64_t movement,float previous){
  reinterpret_cast<float*>(movement)[1]=previous;
 }
+inline std::atomic<void(*)(uint64_t,uint64_t,uint64_t,bool)> sprintTouchControls{nullptr};
 inline void FreeCameraSprintDetour(uint64_t a,uint64_t b,uint64_t c,uint64_t d,uint64_t e,uint64_t f,uint64_t g,uint64_t input,uint64_t i,uint64_t j,uint64_t flags,uint64_t movement,uint64_t m,uint64_t n){
  FreeCameraSprintGuarded(input,movement,flags);if(auto dv=sprintDev)dv(input,j,movement);if(auto u=sprintUtility)u(input,j);if(auto mv=sprintMovement)mv(input,j,flags);if(auto sc=sprintScript)sc(input,j,movement);if(auto pb=sprintPvpBot)pb(input,j,movement);if(auto pf=sprintPathFinder)pf(input,j,movement);if(auto mc=sprintMoveC)mc(input,j,flags,movement);if(auto cr=sprintCrouch)cr(input,j);
  if(auto iv=sprintInventory)iv(input,j,movement);   // Inventory Move runs before Auto Sprint
  static volatile long critFault=0;
  bool interrupt=false;
  const bool walk=GuardBool("Crit Helper: sprint",&critFault,sprintCritHelper,input,j,m,&interrupt);
+ static volatile long touchFault=0;
+ GuardVoid("Edition Faker: local controls",&touchFault,sprintTouchControls.load(std::memory_order_acquire),
+           input,j,movement,FreeCameraActive());
  uint64_t forcedOld=0;auto autoSprint=sprintAutoSprint;const bool forced=!walk&&autoSprint&&autoSprint(input,movement,m,&forcedOld);
  // The game receives the address of a local copy of the 16 bytes at rdx (rdx itself if the read fails); rcx
  // is forwarded.

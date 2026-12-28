@@ -206,16 +206,18 @@ int main(int argc, char** argv) {
         CHECK(!initial.guestServers && ReadFrameOptions(0, ui, false, false, true).guestServers);
         CHECK(initial.pauseLag && initial.pauseTiming && initial.pauseDelays && Input().window == 30);
         CHECK(game::reads == 0);
+        ModuleById("edition_faker")->enabled = true;
+        const auto edition = ReadFrameOptions(0, ui, false, false);
+        CHECK(!edition.session.joined && game::reads == 0 && !Current().active);
         ModuleById("nickel_users")->enabled = true;
         ModuleById("spoofer")->enabled = true;
-        ModuleById("edition_faker")->enabled = true;
         for (const auto* host :
              {"", "127.0.0.1", "localhost", "::1", "192.168.1.2", "203.0.113.8", "[2001:db8::1]", "play.example.net"}) {
             game::endpoint = {!*host, host, 19132};
             auto frame = ReadFrameOptions(0, ui, false, false);
             CHECK(frame.session.joined && bool(frame.session.server) == bool(*host));
             CHECK(frame.pauseLag && frame.pauseDelays && frame.pauseTiming && Input().window == 30);
-            CHECK(Current().active && !Current().fields && !Current().platform.empty() && !Current().saved);
+            CHECK(!Current().active && !Current().fields && Current().platform.empty() && !Current().saved);
         }
         ui.gameplay = false;
         pause.enabled = false;

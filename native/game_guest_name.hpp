@@ -14,6 +14,7 @@ inline GuestNameStringFn guestNameStringOriginal=nullptr;
 inline uintptr_t guestNameImage=0;
 using GuestStringInput=const void*(*)(uintptr_t,const void*);
 inline std::atomic<GuestStringInput> guestStringIdInput{nullptr};
+inline std::atomic<GuestStringInput> loginPlatformModelInput{nullptr};
 
 // These are the same two accessors used by the game's ThirdPartyName serialization.
 inline bool GuestProfileName(uintptr_t image,uintptr_t client,std::string* name){
@@ -73,6 +74,7 @@ __declspec(noinline) inline void* __fastcall GuestNameString(void* self,const vo
     const auto caller=reinterpret_cast<uintptr_t>(_ReturnAddress())-guestNameImage;
     value=GuestNameInputGuarded(caller,value);
     if(auto input=guestStringIdInput.load(std::memory_order_acquire))value=input(caller,value);
+    if(auto model=loginPlatformModelInput.load(std::memory_order_acquire))value=model(caller,value);
     return guestNameStringOriginal(self,value);
 }
 

@@ -12,6 +12,49 @@ static void SyncSession(const FrameOptions& frame) {
             | (Flag(*ids,"uuid",true)?kUuid:0u) : 0u;
         game::ConfigureLoginIds(ModuleEnabled(ids),fields,WriteLog);
     }
+    {
+        static Module* ef = ModuleById("edition_faker");
+        auto& s = game::EditionFaker();
+        const bool on = ModuleEnabled(ef);
+        const auto* setting = ef ? Find(*ef,"platform") : nullptr;
+        const auto* selected = setting ? &nickel::edition::PlatformFor(setting->text) : &nickel::edition::kDefaultPlatform;
+        if (s.selected.load() != selected) s.selected = selected;
+        if (!on && s.enabled) s.reported = nullptr;
+        const auto* interaction = ef ? Find(*ef,"interaction_mode") : nullptr;
+        const auto mode = interaction ? nickel::edition::InteractionFor(interaction->text) : nickel::edition::Interaction::Crosshair;
+        s.interaction.store(mode, std::memory_order_relaxed);
+        s.touch = ef && Flag(*ef,"touch_input",true);
+        if (on) game::InstallEditionFaker(WriteLog);
+        s.sendReady = on && s.state == 1 && game::InstallSendHook(WriteLog) == 1;
+        game::sendEditionInput = s.sendReady ? game::EditionInput : nullptr;
+        const bool touch = on && s.state == 1 && s.touch.load(std::memory_order_relaxed);
+        const unsigned controls = touch
+            ? (Flag(*ef,"smooth_stick",false) ? nickel::edition::kSmoothStick : 0u) |
+              (Flag(*ef,"tap_crouch",false) ? nickel::edition::kTapCrouch : 0u)
+            : 0u;
+        s.playing = touch && frame.ui.GameplayAllowed();
+        if (touch) game::InstallEditionSwing(WriteLog);
+        if ((controls & nickel::edition::kSmoothStick) && game::InstallFreeCameraHooks(WriteLog) == 1)
+            game::sprintTouchControls.store(game::EditionLocalInput, std::memory_order_release);
+        if ((controls & nickel::edition::kTapCrouch) && game::InstallFreeLookHooks(WriteLog) == 1)
+            game::updateEditionCrouch.store(game::EditionCrouchUpdate, std::memory_order_release);
+        s.localControls.store(controls, std::memory_order_release);
+        game::UpdateEditionControls(controls);
+        game::receiveEditionTrace = on && s.state == 1 && game::InstallReceiveHooks(WriteLog) == 1
+            ? game::EditionConnectionTrace : nullptr;
+        s.enabled = on;
+        static unsigned logged = 0;
+        const unsigned generated = s.logins.load();
+        if (generated != logged) {
+            logged = generated;
+            const auto* reported = s.reported.load();
+            if (WriteLog && reported) {
+                char message[96]{};
+                snprintf(message,sizeof(message),"Edition Faker: platform %s (DeviceOS=%d)",reported->name,reported->deviceOs);
+                WriteLog(message);
+            }
+        }
+    }
     // Pack Switcher (game_pack_switcher.hpp, menu_packs.hpp): GameUpdate hook #30; turning it on from the menu opens the pack window.
     {
         static Module* ps = ModuleById("pack_switcher");

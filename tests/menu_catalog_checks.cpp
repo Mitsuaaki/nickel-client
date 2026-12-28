@@ -4,6 +4,7 @@
 #include <string>
 #include "catalog/editor_defaults.hpp"
 #include "crosshair_pattern.hpp"
+#include "edition_faker_rules.hpp"
 
 namespace {
 int failures = 0;
@@ -50,6 +51,33 @@ overlay::Setting* Get(std::vector<overlay::Module>& list, const char* module, co
 
 int main() {
     std::vector<overlay::Module> list = overlay::modules; // the real catalogue
+    const auto* platform = Get(list, "edition_faker", "platform");
+    const int deviceOs[] = {1, 2, 8, 13, 11, 12};
+    Check(platform && platform->text == "Android" && platform->options.size() == std::size(deviceOs),
+          "Edition Faker preserves the old default and offers all six platforms");
+    const auto* interaction = Get(list, "edition_faker", "interaction_mode");
+    const auto* faker = Find(list, "edition_faker");
+    Check(interaction && faker && interaction->kind == "enum" && interaction->text == "Crosshair" &&
+          interaction->options == std::vector<std::string>{"Crosshair","Touch"} &&
+          interaction->dependsOn == 1 && interaction->dependsEqual && interaction->dependsValue == 1 &&
+          faker->settings[1].id == "touch_input", "Interaction mode follows Touch Input and defaults to Crosshair");
+    using nickel::edition::Interaction;
+    for (const char* id : {"smooth_stick", "tap_crouch"}) {
+        const auto* control = Get(list,"edition_faker",id);
+        Check(control && control->kind == "bool" && control->number == 0 && control->dependsOn == 1 &&
+              control->dependsEqual && control->dependsValue == 1, "Local touch controls are optional and follow Touch Input");
+    }
+    using nickel::edition::InteractionFor;
+    Check(InteractionFor("") == Interaction::Crosshair && InteractionFor("Crosshair") == Interaction::Crosshair &&
+          InteractionFor("Touch") == Interaction::Touch && InteractionFor("unknown") == Interaction::Crosshair,
+          "Existing and unknown interaction settings use the default");
+    if (platform && platform->options.size() == std::size(deviceOs)) {
+        for (size_t i = 0; i < platform->options.size(); ++i) {
+            const auto& choice = nickel::edition::PlatformFor(platform->options[i]);
+            Check(platform->options[i] == choice.name && choice.deviceOs == deviceOs[i],
+                  "Every platform menu entry maps to its Bedrock device OS");
+        }
+    }
     Check(Get(list, "block_hit", "animation")->options.size() == 3, "Block Hit animation ships with choices");
     Check(Get(list, "custom_sky", "mode")->text == "Aurora", "Custom Sky mode ships with a valid default");
     Check(Get(list, "custom_crosshair", "shape")->dependsOn == -1, "crosshair shape never depends on itself");
