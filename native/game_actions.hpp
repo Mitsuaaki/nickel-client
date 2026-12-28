@@ -425,6 +425,9 @@ inline void NukerWork(){auto& n=Nuker();NukerShared s;{std::lock_guard<std::mute
  Context c{};if(!Local(&c))return;uint64_t gm{},state{};if(!Read(c.actor+F_ACTOR(0xac8),&gm)||!gm)return;const uint64_t region=ActorRegion(c);if(!region||!Read(c.actor+F_ACTOR(0x240),&state)||!state)return;
  float pos[3]{};for(int i=0;i<3;++i)if(!Read(state+i*4,&pos[i]))return;float lift=0;uintptr_t off{};if(Element(c.registry,c.entity,"OffsetsComponent",0x44,&off))Read(off,&lift);
  int fx=(int)floorf(pos[0]),fy=(int)floorf(pos[1]-lift),fz=(int)floorf(pos[2]);
+ static std::unordered_map<uint64_t,int64_t> tried;static uint64_t triedRegion=0;if(region!=triedRegion){tried.clear();triedRegion=region;}   // a block the server put back waits 2 s
+ for(auto it=tried.begin();it!=tried.end();)it=ActionMs(it->second)>2000.0?tried.erase(it):std::next(it);
+ auto key=[](const int32_t* q){return ((uint64_t)(q[0]&0x3ffffff)<<38)|((uint64_t)(q[2]&0x3ffffff)<<12)|(uint64_t)(q[1]&0xfff);};
  int low,high;if(!s.horizontal){high=s.yLimit?s.yRadius:s.radius;low=-high;}else{low=(s.height<-1?s.height:-1)+1;high=(s.height>1?s.height:1)-1;}
  uint8_t breaking{};Read(c.actor+F_ACTOR(0xb4a),&breaking);int32_t current[3]{};if(breaking==1){Read(gm+0x10,&current[0]);Read(gm+0x14,&current[1]);Read(gm+0x18,&current[2]);}
  if(s.onBreak){NukerHookDestroy(c,gm);if(n.broken.exchange(false)){n.center[0]=n.brokenAt[0];n.center[1]=n.brokenAt[1];n.center[2]=n.brokenAt[2];n.pending=10;}
@@ -432,7 +435,7 @@ inline void NukerWork(){auto& n=Nuker();NukerShared s;{std::lock_guard<std::mute
  struct Cand{int32_t p[3];int d;};std::vector<Cand> best;const size_t cap=s.perTick>0?(size_t)s.perTick:0;if(!cap)return;
  auto worse=[](const Cand& a,const Cand& b){return a.d<b.d;};
  for(int dx=-s.radius;dx<=s.radius;++dx)for(int dy=low;dy<=high;++dy)for(int dz=-s.radius;dz<=s.radius;++dz){const int32_t p[3]={fx+dx,fy+dy,fz+dz};
-  if(breaking==1&&p[0]==current[0]&&p[1]==current[1]&&p[2]==current[2])continue;if(!NukerAllowed(RegionBlock(c,region,p),s))continue;
+  if(breaking==1&&p[0]==current[0]&&p[1]==current[1]&&p[2]==current[2])continue;if(!NukerAllowed(RegionBlock(c,region,p),s)||tried.count(key(p)))continue;
   const int d=dx*dx+dy*dy+dz*dz;if(best.size()<cap){best.push_back({{p[0],p[1],p[2]},d});std::push_heap(best.begin(),best.end(),worse);}
   else if(d<best.front().d){std::pop_heap(best.begin(),best.end(),worse);best.back()={{p[0],p[1],p[2]},d};std::push_heap(best.begin(),best.end(),worse);}}
  std::sort(best.begin(),best.end(),[](const Cand& a,const Cand& b){return a.d<b.d;});if(best.empty())return;
@@ -444,7 +447,7 @@ inline void NukerWork(){auto& n=Nuker();NukerShared s;{std::lock_guard<std::mute
  n.nuking=true;
  for(auto& b:best){if(!NukerAllowed(RegionBlock(c,region,b.p),s))continue;const float dy=pos[1]-((float)b.p[1]+0.5f),dx=pos[0]-((float)b.p[0]+0.5f),dz=pos[2]-((float)b.p[2]+0.5f);
   const float ax=fabsf(dx),ay=fabsf(dy),az=fabsf(dz);uint8_t face;if(ax>=ay&&ax>=az)face=(uint8_t)(dx>0?5:4);else if(ay>=az)face=(uint8_t)(dy>0);else face=(uint8_t)(dz>0?3:2);
-  int32_t at[3]={b.p[0],b.p[1],b.p[2]};reinterpret_cast<void(*)(uint64_t,int32_t*,uint8_t)>(destroy)(gm,at,face);}
+  int32_t at[3]={b.p[0],b.p[1],b.p[2]};tried[key(b.p)]=ActionNs();reinterpret_cast<void(*)(uint64_t,int32_t*,uint8_t)>(destroy)(gm,at,face);}
 }
 inline void NukerTick(){if(Nuker().fault)return;__try{NukerWork();}__except(EXCEPTION_EXECUTE_HANDLER){Nuker().fault=true;if(actionLog)actionLog("Nuker: fault caught, module stopped until restart");}}
 // ---- Mine Aura (level tick; Nickel module): keeps mining the blocks you started mining after you look away, several at once.
@@ -453,8 +456,11 @@ inline void NukerTick(){if(Nuker().fault)return;__try{NukerWork();}__except(EXCE
 // - A listed block the game is not mining any more gains that rate every tick; at 1 it is destroyed with the call Nuker makes
 //   (gamemode vtable +0x10, progress forced to 1 around it), one block per tick. A block that is gone, not breakable (legacy
 //   flag +0x29 & 0x10), further than Range or never seen progressing is dropped.
-struct MineAuraShared{std::mutex guard;bool enabled=false;int maxBlocks=3;float range=5;struct Job{int32_t p[3];uint8_t face;float progress,rate;uint64_t block;};uint64_t region=0;std::vector<Job> jobs;std::atomic<bool> fault{false};};   // jobs: level tick only
+// - The gain belongs to the item in hand: with another one selected the block waits, as the server would refuse it.
+struct MineAuraShared{std::mutex guard;bool enabled=false;int maxBlocks=3;float range=5;struct Job{int32_t p[3];uint8_t face;float progress,rate;uint64_t block;int32_t slot=-1;};uint64_t region=0;std::vector<Job> jobs;std::atomic<bool> fault{false};};   // jobs: level tick only
 inline MineAuraShared& MineAura(){static auto* m=new MineAuraShared;return *m;}
+// A listed block still needs the item in this slot: Auto Tool keeps it in hand until then. Level tick only.
+inline bool MineAuraNeeds(int32_t slot){auto& m=MineAura();if(m.fault)return false;for(auto& j:m.jobs)if(j.rate>0&&j.slot==slot)return true;return false;}
 inline void MineAuraWork(){auto& m=MineAura();int cap;float range;{std::lock_guard<std::mutex> lock(m.guard);if(!m.enabled){m.jobs.clear();return;}cap=m.maxBlocks;range=m.range;}
  Context c{};if(!Local(&c)){m.jobs.clear();return;}uint64_t gm{},state{};if(!Read(c.actor+F_ACTOR(0xac8),&gm)||!gm)return;const uint64_t region=ActorRegion(c);if(!region||!Read(c.actor+F_ACTOR(0x240),&state)||!state)return;
  float pos[3]{};for(int i=0;i<3;++i)if(!Read(state+i*4,&pos[i]))return;
@@ -465,11 +471,12 @@ inline void MineAuraWork(){auto& m=MineAura();int cap;float range;{std::lock_gua
   auto it=std::find_if(m.jobs.begin(),m.jobs.end(),[&](const MineAuraShared::Job& j){return !memcmp(j.p,current,12);});
   if(it==m.jobs.end()){if(cap>0&&(int)m.jobs.size()>=cap)m.jobs.erase(m.jobs.begin(),m.jobs.begin()+((int)m.jobs.size()-cap+1));m.jobs.push_back({{current[0],current[1],current[2]},face,0,0,block});it=m.jobs.end()-1;}
   if(it->block!=block){it->block=block;it->rate=0;}
-  it->face=face;it->progress=now;if(now>before)it->rate=now-before;}
+  it->face=face;it->progress=now;if(now>before){it->rate=now-before;if(const int32_t* held=ActionSelected(c.actor))it->slot=*held;}}
  bool destroyed=false;
  for(size_t i=0;i<m.jobs.size();){auto& j=m.jobs[i];if(mining&&!memcmp(j.p,current,12)){++i;continue;}
   uint8_t a{},b{};const float dx=pos[0]-(j.p[0]+0.5f),dy=pos[1]-(j.p[1]+0.5f),dz=pos[2]-(j.p[2]+0.5f);
   if(!(j.rate>0)||dx*dx+dy*dy+dz*dz>range*range||RegionBlock(c,region,j.p)!=j.block||!BlockFlags(j.block,&a,&b)||!(b&0x10)){m.jobs.erase(m.jobs.begin()+i);continue;}
+  const int32_t* held=ActionSelected(c.actor);if(!held||*held!=j.slot){++i;continue;}   // the speed belongs to the item it was mined with
   j.progress+=j.rate;if(j.progress<1.f||destroyed){++i;continue;}
   const uint64_t destroy=Virtual0(c,gm,0x10);if(!destroy)return;const float savedA=*(float*)(gm+0x24),savedB=*(float*)(gm+0x20);
   const bool previous=Nuker().nuking.load();

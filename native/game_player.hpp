@@ -170,7 +170,7 @@ inline void PlayerTickWork(){auto& s=Players();std::lock_guard<std::mutex> l(s.g
   if(s.afkRotate){RotRequest r;r.module=kRotAntiAfk;r.yaw=s.afkSense?25.f:-25.f;r.pitch=0;r.relative=true;r.mode=0;r.priority=0;RotSubmit(std::move(r));s.afkSense=!s.afkSense;}}
  // Auto Tool: switch back once the player stops breaking
  if(s.wasTool&&!s.tool){AutoToolStop(s,&c);}s.wasTool=s.tool;
- if(s.tool&&s.toolChosen){uint8_t breaking{};Read(c.actor+F_ACTOR(0xb4a),&breaking);if(!breaking)AutoToolStop(s,&c);}}
+ if(s.tool&&s.toolChosen){uint8_t breaking{};Read(c.actor+F_ACTOR(0xb4a),&breaking);if(!breaking&&!(ActionSelected(c.actor)&&*ActionSelected(c.actor)==s.toolSlot&&MineAuraNeeds(s.toolSlot)))AutoToolStop(s,&c);}}
 inline void PlayerTick(){static volatile long stopped_=0;if(!game::FeatureStopped(&stopped_))__try{PlayerTickWork();}__except(game::FeatureFault("PlayerTick",&stopped_,GetExceptionInformation())){game::FeatureFlush();}}
 // ---- ContinueDestroyBlock (before the game call)
 inline void AutoToolDestroyWork(uint64_t gm,const int32_t* pos){auto& s=Players();std::lock_guard<std::mutex> l(s.guard);if(!s.tool||s.toolChosen)return;float progress{};if(!Read(gm+0x24,&progress)||progress<s.toolMin)return;
