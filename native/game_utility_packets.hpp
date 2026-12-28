@@ -98,7 +98,7 @@ struct InstaBreakShared{std::mutex guard;bool enabled=false,client=true,haste=tr
  // so "Packets" is enforced per tick here; without it a high frame rate floods the server (PNX kicks above 1500/s).
  int tickSent=0;
  // Client mode: last instant break not yet answered by the server (pendingAt 0 = none); Haste owed to it.
- int32_t pending[3]{};uint64_t pendingAt=0;bool hasteDue=false;};
+ int32_t pending[3]{};uint64_t pendingAt=0,lastAt=0;int32_t brokenId=0;bool hasteDue=false,restart=false;};   // restart: a refused block must be started again
 inline InstaBreakShared& InstaBreak(){static auto* s=new InstaBreakShared;return *s;}
 inline bool InstaBreakAllowed(uint64_t gamemode,const int32_t* pos,const std::vector<std::string>& blocks){uint64_t player{};Context c{};if(!Read(gamemode+8,&player)||!player||!Local(&c))return false;
  const uint64_t region=ActorRegion(c);const uint64_t block=region?RegionBlock(c,region,pos):0;std::string name;if(!block||!XrayBlockName(block,&name))return false;return std::find(blocks.begin(),blocks.end(),name)!=blocks.end();}
@@ -148,7 +148,7 @@ struct LocatorShared{std::mutex guard;volatile long enabled=0;std::unordered_map
 inline LocatorShared& Locator(){static auto* s=new LocatorShared;return *s;}
 inline void InstaConfirmWork(uintptr_t packet){auto& s=InstaBreak();{std::lock_guard<std::mutex> lock(s.guard);if(!s.pendingAt)return;}if(PacketIdOf(packet)!=0x15)return;
  int32_t p[3]{};for(int i=0;i<3;++i)if(!Read(packet+0x30+i*4,&p[i]))return;
- std::lock_guard<std::mutex> lock(s.guard);if(p[0]==s.pending[0]&&p[1]==s.pending[1]&&p[2]==s.pending[2])s.pendingAt=0;}   // accepted or restored: the client is in sync again
+ std::lock_guard<std::mutex> lock(s.guard);if(p[0]==s.pending[0]&&p[1]==s.pending[1]&&p[2]==s.pending[2]){s.pendingAt=0;int32_t id{};if(Read(packet+0x44,&id)&&id!=s.brokenId)s.lastAt=0;}}   // answered: the client is in sync again. Another block there (air): accepted
 inline void LocatorReceiveWork(uintptr_t packet){auto& s=Locator();if(!s.enabled)return;const int id=PacketIdOf(packet);
  if(id==0x0b||id==0x3d){std::lock_guard<std::mutex> lock(s.guard);s.players.clear();return;}if(id!=0x146)return;
  int64_t uid{};uint8_t variant{};float p[3]{};if(!Read(packet+0x30,&uid)||!Read(packet+0x48,&variant))return;const bool shown=variant==0&&Floats(packet+0x3c,p,3);
@@ -175,20 +175,25 @@ inline bool(*volatile buildCancel)()=nullptr;   // Schematics: normal placement 
 inline void(*volatile buildObserve)(const int32_t* pos,uint8_t face)=nullptr;   // Combat: Auto Anchor remembers placed anchors
 inline uint64_t BuildBlockDetour(uint64_t gm,int32_t* pos,uint8_t face,uint8_t r9,uint64_t a5){AutoSignBuildGuarded(pos,face);if(auto bo=buildObserve)bo(pos,face);if(auto bc=buildCancel)if(bc())return 0;return buildBlockOriginal(gm,pos,face,r9,a5);}
 using DestroyFunction=uint32_t(*)(uint64_t,int32_t*,uint8_t,uint64_t,uint8_t*);inline DestroyFunction destroyOriginal=nullptr;
-inline bool InstaBreakPre(uint64_t gm,int32_t* pos,bool* haste){auto& s=InstaBreak();{Context c{};uint64_t player{};if(!Local(&c)||!Read(gm+8,&player)||player!=c.actor)return false;}   // event only for the local player
+// *start: the server put the block back and forgot its progress; the game would only go on with it, so it is started again.
+inline bool InstaBreakPre(uint64_t gm,int32_t* pos,bool* haste,bool* start){auto& s=InstaBreak();{Context c{};uint64_t player{};if(!Local(&c)||!Read(gm+8,&player)||player!=c.actor)return false;}   // event only for the local player
  bool white,due;std::vector<std::string> blocks;{std::lock_guard<std::mutex> lock(s.guard);if(!s.enabled||!s.client)return false;
   if(s.pendingAt){if(GetTickCount64()-s.pendingAt<500)return false;s.pendingAt=0;}   // previous break unanswered: normal progress meanwhile
+  if(s.lastAt&&!memcmp(pos,s.pending,12)&&GetTickCount64()-s.lastAt<1500){s.lastAt=GetTickCount64();*start=std::exchange(s.restart,false);return false;}   // put back by the server: normal progress while it is still being mined
   *haste=s.haste;due=s.haste&&s.hasteDue;white=s.white;if(white)blocks=s.blocks;}
  // A rejected block must also keep its normal cooldown in DestroyDetour.
  if(white&&!InstaBreakAllowed(gm,pos,blocks))return false;
  if(due){*reinterpret_cast<uint64_t*>(gm+0x90)=0;std::lock_guard<std::mutex> lock(s.guard);s.hasteDue=false;}
+ {Context c{};int32_t id=0;if(Local(&c))if(const uint64_t region=ActorRegion(c))if(const uint64_t block=RegionBlock(c,region,pos))Read(block+F_BLOCK(0x114),&id);std::lock_guard<std::mutex> lock(s.guard);s.brokenId=id;}
  *reinterpret_cast<float*>(gm+0x24)=1.f;*reinterpret_cast<float*>(gm+0x20)=1.f;return true;}
 // After a destroy: an instant one waits for the server's answer; Haste is owed only after an instant one.
-inline void InstaBreakDone(const int32_t* pos,bool on,bool haste){auto& s=InstaBreak();std::lock_guard<std::mutex> lock(s.guard);s.hasteDue=on&&haste;if(on){memcpy(s.pending,pos,sizeof(s.pending));s.pendingAt=GetTickCount64();}}
-inline bool InstaBreakPreGuarded(uint64_t gm,int32_t* pos,bool* haste){__try{return InstaBreakPre(gm,pos,haste);}__except(EXCEPTION_EXECUTE_HANDLER){return false;}}
+inline void InstaBreakDone(const int32_t* pos,bool on,bool haste){auto& s=InstaBreak();std::lock_guard<std::mutex> lock(s.guard);s.hasteDue=on&&haste;if(on){memcpy(s.pending,pos,sizeof(s.pending));s.pendingAt=s.lastAt=GetTickCount64();s.restart=true;}else if(!memcmp(s.pending,pos,sizeof(s.pending)))s.lastAt=0;}   // mined normally: over
+inline bool InstaBreakPreGuarded(uint64_t gm,int32_t* pos,bool* haste,bool* start){__try{return InstaBreakPre(gm,pos,haste,start);}__except(EXCEPTION_EXECUTE_HANDLER){return false;}}
 inline void(*instaLog)(const char*)=nullptr;
-inline uint32_t DestroyDetour(uint64_t gm,int32_t* pos,uint8_t face,uint64_t r9,uint8_t* destroyed){if(auto at=autoToolDestroy)at(gm,pos);bool haste=false;const bool on=InstaBreakPreGuarded(gm,pos,&haste);float delta=0;const bool packetMode=InstaPacketPreGuarded(gm,pos,&delta);
- {static int told=0;if(told<3&&instaLog){++told;char l[128];snprintf(l,sizeof(l),"Insta Break diag: continue-destroy called, module %s",on?"applied":"not applied");instaLog(l);}}const uint32_t r=destroyOriginal(gm,pos,face,r9,destroyed);
+inline uint32_t DestroyDetour(uint64_t gm,int32_t* pos,uint8_t face,uint64_t r9,uint8_t* destroyed){if(auto at=autoToolDestroy)at(gm,pos);bool haste=false,start=false;const bool on=InstaBreakPreGuarded(gm,pos,&haste,&start);float delta=0;const bool packetMode=InstaPacketPreGuarded(gm,pos,&delta);
+ {static int told=0;if(told<3&&instaLog){++told;char l[128];snprintf(l,sizeof(l),"Insta Break diag: continue-destroy called, module %s",on?"applied":"not applied");instaLog(l);}}
+ if(start)if(Context c{};Client(&c))if(const uint64_t begin=Virtual0(c,gm,0x08))return reinterpret_cast<bool(*)(uint64_t,int32_t*,uint8_t,uint8_t*)>(begin)(gm,pos,face,destroyed);   // StartDestroyBlock
+ const uint32_t r=destroyOriginal(gm,pos,face,r9,destroyed);
  if(destroyed&&*destroyed==1)InstaBreakDone(pos,on,haste);if(packetMode&&destroyed&&*destroyed==1)InstaPacketPost(gm,delta);return r;}
 inline int InstallBlockActionHooks(void(*log)(const char*)){static int state=0;if(state)return state;state=-1;uintptr_t base{};uint32_t size{};if(!Supported(&base,&size))return state;
  const uint8_t build[16]={0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0x48,0x81,0xec,(uint8_t)V70(0x58,0x18)},destroy[16]={0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0x48,0x81,0xec,0xd8};
