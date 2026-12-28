@@ -1886,7 +1886,7 @@ void DrawHud(ImTextureID logo){
   InterlockedExchange(&game::Sight().playersOnly,!sightActive||Flag(*sight,"players_only",true)?1:0);
   InterlockedExchange(&game::Sight().percent,sightPercent);
   if(sightActive&&game::InstallWorldHook(WriteLog)==1){
-   game::levelPrepFinish=game::SightEnd;game::levelPrepStart=game::SightGuarded;
+   game::levelPrepStart=game::SightGuarded;
   }
   InterlockedExchange(&game::Sight().enabled,sightActive?1:0);
   static bool reported=false;

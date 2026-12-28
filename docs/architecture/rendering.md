@@ -53,9 +53,10 @@ values keep the game model hidden and submit a depth-tested figure with
 the chosen opacity. Its pose follows render position, yaw and movement.
 Changing world, dimension or actor clears the previous pose.
 
-At 100%, the native model is revealed during level render preparation.
-The cleanup runs on exit from the outermost call. It restores the
-invisibility bit only if the owner and flag component still match.
+At 100%, the invisibility bit is cleared when level render preparation
+starts and stays clear: the game also reads it outside that call. When the
+module is turned off or the slider lowered, the next preparation puts the
+bit back, only if the entity still has the same owner.
 The visual entity rules checks cover opacity, geometry and motion resets.
 
 ## Stream Hide
