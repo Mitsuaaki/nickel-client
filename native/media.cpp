@@ -44,8 +44,8 @@ void Worker(){
   for(;;){
    State next;
    try{
+    const int command=pending.exchange(-1);   // read even without a session: a command left pending skips the wait below
     if(auto session=manager.GetCurrentSession()){
-     const int command=pending.exchange(-1);
      if(command==0)session.TryTogglePlayPauseAsync().get();else if(command==1)session.TrySkipPreviousAsync().get();else if(command==2)session.TrySkipNextAsync().get();
      auto timeline=session.GetTimelineProperties();const double start=Seconds(timeline.StartTime()),length=Seconds(timeline.EndTime())-start;
      if(command==3&&length>0)session.TryChangePlaybackPositionAsync((int64_t)((start+std::clamp(pendingFraction.load(),0.0,1.0)*length)*1e7)).get();

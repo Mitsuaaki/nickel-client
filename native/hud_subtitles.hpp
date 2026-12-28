@@ -4,12 +4,13 @@
 // [&duration={}], then /api/search?track_name={}&artist_name={} if nothing is found; the title is stripped of "(feat",
 // "(with", "[feat". JSON: syncedLyrics, else plainLyrics; "instrumental" true = no lyrics.
 // Display: current line + next line (Show Next Line), progressive karaoke highlight (Highlight Color) on the current
-// line, Transition ms fade between lines, Offset ms shift. Sky mode places the text in the sky (Direction = yaw in
-// degrees, Elevation = degrees above the horizon; Anchor FollowView makes Direction relative to the view), size Size;
+// line, Transition ms fade between lines, Offset ms shift. Sky mode places the text in the sky (Direction =
+// compass heading in degrees, 0 = north (-Z); Elevation = degrees above the horizon; Anchor Follow View makes Direction
+// relative to the view), size Size;
 // it is drawn as projected 2D over the game.
 void (*lyricsLog)(const char*)=nullptr;   // log sink (bound to WriteLog by DrawSubtitles)
 struct LyricLine{double at;std::string text;};
-struct LyricsState{std::mutex guard;std::string wanted,loaded;std::vector<LyricLine> lines;bool busy=false,plain=false;std::string status;};LyricsState lyricsState;
+struct LyricsState{std::mutex guard;std::string wanted,loaded;std::vector<LyricLine> lines;bool busy=false,plain=false;std::string status;ULONGLONG retryAt=0;};LyricsState lyricsState;
 std::wstring LyricsWide(const std::string& s){return Wide(s);}
 std::string UrlEncode(const std::string& s){std::string out;char b[4];for(unsigned char c:s){if(isalnum(c)||c=='-'||c=='_'||c=='.'||c=='~')out+=(char)c;else{snprintf(b,sizeof(b),"%%%02X",c);out+=b;}}return out;}
 std::string CleanTitle(std::string t){for(const char* cut:{" (feat"," (with"," [feat"}){const size_t at=t.find(cut);if(at!=std::string::npos)t.resize(at);}return t;}
@@ -48,11 +49,11 @@ void FetchLyrics(std::string title,std::string artist,std::string album,double d
   if(HttpGet(LyricsWide(search),body,status)&&status==200){size_t at=0;for(int i=0;i<10&&score<2;++i){at=body.find("{\"id\"",at);if(at==std::string::npos)break;consider(body,at);++at;}}if(who==primary)break;}
  const bool found=score>0;lines=std::move(best);plain=bestPlain;
  if(lyricsLog)lyricsLog(score==2?"Subtitles: synced lyrics":score==1?"Subtitles: plain lyrics only":"Subtitles: unavailable");
- std::lock_guard<std::mutex> lock(lyricsState.guard);lyricsState.lines=std::move(lines);lyricsState.plain=plain;lyricsState.busy=false;lyricsState.status=found?"":note;}
+ std::lock_guard<std::mutex> lock(lyricsState.guard);lyricsState.lines=std::move(lines);lyricsState.plain=plain;lyricsState.busy=false;lyricsState.status=found?"":note;lyricsState.retryAt=!found&&(status==0||status==429||status>=500)?GetTickCount64()+30000:0;}
 void DrawSubtitles(std::vector<std::string>& drawn){
  static Module* mod=ModuleById("subtitles");if(!mod||!mod->enabled)return;media::Start();const media::State st=media::Get();if(!st.available||st.title.empty())return;
  const std::string key=st.title+"\n"+st.artist;{std::lock_guard<std::mutex> lock(lyricsState.guard);
-  if(lyricsState.wanted!=key&&!lyricsState.busy){lyricsState.wanted=key;lyricsState.busy=true;lyricsState.lines.clear();lyricsState.status="";std::thread(FetchLyrics,CleanTitle(st.title),st.artist,st.album,st.duration).detach();}}
+  if((lyricsState.wanted!=key||(lyricsState.retryAt&&GetTickCount64()>=lyricsState.retryAt))&&!lyricsState.busy){lyricsState.retryAt=0;lyricsState.wanted=key;lyricsState.busy=true;lyricsState.lines.clear();lyricsState.status="";std::thread(FetchLyrics,CleanTitle(st.title),st.artist,st.album,st.duration).detach();}}
  std::vector<LyricLine> lines;bool plain;{std::lock_guard<std::mutex> lock(lyricsState.guard);if(lyricsState.busy||lyricsState.wanted!=key)return;lines=lyricsState.lines;plain=lyricsState.plain;}if(lines.empty()||plain)return;
  auto num=[&](const char* id,float fallback){auto s=Find(*mod,id);return s?(float)s->number:fallback;};auto text=[&](const char* id){auto s=Find(*mod,id);return s?s->text:std::string();};
  const double t=st.position+num("offset",0)/1000.0;int cur=-1;for(int i=0;i<(int)lines.size();++i)if(lines[i].at<=t)cur=i;if(cur<0)return;
@@ -68,7 +69,7 @@ void DrawSubtitles(std::vector<std::string>& drawn){
   const float w=std::max(TextWidth(semibold,size,line.c_str()),TextWidth(semibold,size*.8f,upcoming.c_str()));const float boxW=std::max(400.f*k,w+20*k),boxH=size*(showNext?2.4f:1.4f);
   drawLine(ImVec2(place.x+boxW/2,place.y),size,true);if(showNext)drawLine(ImVec2(place.x+boxW/2,place.y+size*1.3f),size*.8f,false);place.lo=ImVec2(place.x,place.y);place.hi=ImVec2(place.x+boxW,place.y+boxH);drawn.push_back("subtitles");}
  if(mode=="Sky"||mode=="Both"){auto& view=game::View();float m[16],origin[3];uint64_t tick;AcquireSRWLockShared(&view.lock);memcpy(m,view.m,sizeof(m));memcpy(origin,view.origin,sizeof(origin));tick=view.tick;ReleaseSRWLockShared(&view.lock);InterlockedExchange(&view.wanted,1);
-  if(!tick||GetTickCount64()-tick>250)return;float yaw=num("direction",0);if(text("anchor")!="Fixed"){float look{};if(game::ReadYaw(&look))yaw+=look;}const float pitch=num("elevation",22)*.0174532925f,y=yaw*.0174532925f,dist=100;
+  if(!tick||GetTickCount64()-tick>250)return;float yaw=num("direction",0);if(text("anchor")=="Fixed")yaw+=180;else{float look{};if(game::ReadYaw(&look))yaw+=look;}const float pitch=num("elevation",22)*.0174532925f,y=yaw*.0174532925f,dist=100;
   const float p[3]={origin[0]-std::sin(y)*std::cos(pitch)*dist,origin[1]+std::sin(pitch)*dist,origin[2]+std::cos(y)*std::cos(pitch)*dist};nickel::visual::Point at{};
   const ImVec2 screen=ImGui::GetIO().DisplaySize;if(!nickel::visual::project(m,origin,p,screen.x,screen.y,&at))return;const float size=num("size",6)*screen.y/220.f;
   drawLine(ImVec2(at.x,at.y),size,true);if(showNext)drawLine(ImVec2(at.x,at.y+size*1.3f),size*.8f,false);}
