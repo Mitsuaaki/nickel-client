@@ -5,8 +5,8 @@ namespace Nickel.Desktop;
 
 /// <summary>
 /// Anonymous usage ping for the player counters of nickelclient.com: while the launcher is open (and Usage statistics
-/// is on), it sends { id, version } every 2 minutes. The id is a random value created once on this PC; nothing else is
-/// sent (no name, no account, no hardware data). Failures are ignored.
+/// is on), it sends { id, version } every 2 minutes. The id is a random value shared by every copy of Nickel of this
+/// Windows account; nothing else is sent (no name, no account, no hardware data). Failures are ignored.
 /// </summary>
 public static class UsagePing
 {
@@ -20,6 +20,7 @@ public static class UsagePing
  {
   running?.Cancel(); running = null;
   if (!enabled || string.IsNullOrEmpty(id)) return;
+  id = Preferences.SharedInstallId(id, SharedPreferences.Folder);
   var stop = running = new CancellationTokenSource();
   _ = Task.Run(async () =>
   {

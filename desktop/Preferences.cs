@@ -22,6 +22,21 @@ public sealed class Preferences
  private string path = FilePath;
  private byte[]? original;
 
+ /// <summary>The usage id of this Windows account, kept in <paramref name="folder"/>: the first launcher to run stores its
+ /// own <paramref name="id"/> there and every other copy of Nickel sends that one, so a player counts once.</summary>
+ public static string SharedInstallId(string id, string folder)
+ {
+  var file = Path.Combine(folder, "usage-id.txt");
+  try
+  {
+   if (File.Exists(file) && File.ReadAllText(file).Trim() is { Length: 32 } stored && stored.All(char.IsAsciiHexDigitLower)) return stored;
+   Directory.CreateDirectory(folder);
+   File.WriteAllText(file, id);
+  }
+  catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+  return id;
+ }
+
  private static byte[]? Read(string file)
  {
   try { return File.ReadAllBytes(file); }
