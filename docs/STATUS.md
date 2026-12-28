@@ -305,7 +305,8 @@ Every line was seen in game on the local test server (1.26.71.1) unless it says 
 - Messages of modules and scripts go to the player's own chat while Notifications is off, its default.
 - Scripts: `path.goto` and the like raise an error while Path Finder is off. A module's default key (`key=`) comes back
   when a loaded config does not name one. Scripts read the real keyboard: `do:key` does not reach them.
-- PvP Bot: Last Hit, Chase off and Edge Safety work. Combo Jump was not seen in a fight.
+- PvP Bot: Last Hit, Chase off and Edge Safety work. Combo Jump: 6 jumps in 3 chases on, 0 off, after a player who
+  runs at 0.31 blocks a tick. A slower one is caught before the 3.2 blocks it needs.
 - Misplace draws the real position box when asked. It does not follow small relative moves of an entity.
 - Weapons Only counts swords, axes and the item profiles marked Weapon. A mace needs a profile.
 - Auto Lava never takes TNT for its trap. Aimed turns go the short way across north.
@@ -336,7 +337,10 @@ Every line was seen in game on the local test server (1.26.71.1) unless it says 
 - Background FPS (62 to 10 behind, back to 62), Custom Paperdoll and the world map key (Minimap on) work. The test word
   `do:focus=1` turns Background FPS off until `do:focus=0`.
 - Notifications shows a toast for a module's own key only, not for a click in the menu.
-- The Xray fault path, Combo Jump and the Subtitles direction still need a test in game.
+- Pearl Aimbot turns to the nearest player to the north, and Track follows them across it without a jump.
+- Blink both ways held 10 s, Fake Lag Freeze gave a 486 ms gap (Max Freeze 400): no fault.
+- `.schem create` and the .mcstructure it writes: 44 blocks saved, 0 left to place once loaded, 44 when turned.
+- The Xray fault path and the Subtitles direction still need a test in game.
 - Auto Crystal: without Velocity the explosion pushes the player back, the aim leaves the base and the loop stops.
 - Rapid Fire: test it with a real mouse button. A button held by `do:key` gives one arrow only.
 ## Local integration checks (3.0.0)
