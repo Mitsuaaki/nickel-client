@@ -45,6 +45,9 @@ worlds. The launcher can also open Xbox. The optional sign-out row in the launch
 Only the verified 1.26.71.1 menu is supported. Server authentication is unchanged.
 See [accounts.md](accounts.md).
 
+The key press that opens the Xbox panel also reaches it as a window message. `Shortcuts` owns F4 on the title screens, and the
+panel ignores that message there; before, the first F4 after a start opened and closed it. The log names why it closed.
+
 Guest servers is off by default and selects native self-signed authentication
 only after fresh permission from the exact selected server. The 1.26.71.1
 adapter preserves native signing and normal server validation. It fills an

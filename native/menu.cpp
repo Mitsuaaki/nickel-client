@@ -156,7 +156,7 @@ std::atomic<bool> showing{false};
 static bool eligible();
 static void open(bool direct);
 static bool key(unsigned vk,long long param);
-static void leave();
+static void leave(const char* why="menu closed");
 }
 float progress=0;int category=0,tab=0,selected=-1,listening=-1;char search[160]{};
 std::string typing;std::atomic<bool> typingValue{false};int typingSeen=0;   // slider value being typed ("module.setting"); read by RecordingKey on the window thread

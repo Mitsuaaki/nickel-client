@@ -14,17 +14,18 @@ static bool eligible(){
     uintptr_t base{};uint32_t length{};game::Context ctx{};
     return game::Supported(&base,&length)&&!game::Local(&ctx);
 }
-static void leave(){
+static void leave(const char* why){
     if(!showing.exchange(false))return;
+    if(WriteLog)WriteLog((std::string("Xbox: account panel closed, ")+why).c_str());
     dialog.close();
     api::setAccountSurface(false);
     if(!showResult)api::forget();
     api::shortcuts().cancel();
 }
-static void back(){
+static void back(const char* why){
     if(dialog.confirm){dialog.cancelConfirm();return;}
     const bool direct=dialog.shortcut;
-    leave();
+    leave(why);
     if(direct&&opened)CloseMenu(gameWindowForKeys);
 }
 static bool run(A op,const api::Profile& verified={}){
@@ -43,7 +44,7 @@ static void open(bool direct){
     if(direct&&!safe&&!OwnProbe())return;
     dialog.enter(direct);showing=true;
     if(direct&&!opened)ToggleMenu(gameWindowForKeys);
-    if(!opened){leave();return;}
+    if(!opened){leave("menu refused");return;}
     if(WriteLog)WriteLog(direct?"Xbox: account panel opened from title":"Xbox: account panel opened from settings");
     listening=-1;listeningSetting=nullptr;typing.clear();typingValue=false;dragMode=0;
     const auto previous=api::snapshot();
@@ -55,7 +56,9 @@ static void open(bool direct){
 }
 static bool key(unsigned vk,long long param){
     if(opened&&showing){
-        if(vk==VK_ESCAPE||vk==VK_F4||MenuKeyIs(vk,param))back();
+        // On the title screens Shortcuts owns F4. The message of the press that opened the panel can arrive here.
+        if(vk==VK_F4&&eligible())return true;
+        if(vk==VK_ESCAPE||vk==VK_F4||MenuKeyIs(vk,param))back("key");
         return true;
     }
     // Early key-down before the first published hit area. Normal F4 handling lives in Shortcuts.
@@ -145,7 +148,7 @@ static void draw(){
     const bool f4=usable&&(GetAsyncKeyState(VK_F4)&0x8000);
     const bool left=usable&&(GetAsyncKeyState(VK_LBUTTON)&0x8000);
     const auto event=input.frame(route,now,f4,f4&&api::modified(),left,hover);
-    if(event==api::Trigger::Back&&showing){back();return;}
+    if(event==api::Trigger::Back&&showing){back("F4");return;}
     if(!showing&&usable&&(event==api::Trigger::Key||event==api::Trigger::Button)){
         if(WriteLog)WriteLog(event==api::Trigger::Key?"Xbox: F4 accepted":"Xbox: title button accepted");
         open(true);
@@ -155,10 +158,10 @@ static void draw(){
         if(route==api::Route::Title)entryButton(size,hover,input.capturesLeft(now));
         return;
     }
-    if(!opened||size.x<300||size.y<195){leave();return;}
+    if(!opened||size.x<300||size.y<195){leave(opened?"window too small":"menu closed");return;}
     const bool safe=usable;
     api::setAccountSurface(safe);
-    if(dialog.shortcut&&!safe&&!preview){back();return;}
+    if(dialog.shortcut&&!safe&&!preview){back("title screen left");return;}
     if(dialog.confirm&&!safe&&!preview)dialog.cancelConfirm();
     auto snap=api::snapshot();
     if(preview){snap.picker=true;snap.result={S::Ready,{"Alex",1,false}};}
@@ -239,7 +242,7 @@ static void draw(){
     }
     const bool leaving=button("##accountEsc","Esc  /  Back",338,257,112,29,0,true);
     ImGui::End();
-    if(close||leaving){back();return;}
+    if(close||leaving){back("button");return;}
     if(select){
         if(dialog.confirm)dialog.cancelConfirm();
         else if(!preview)run(A::Pick);
