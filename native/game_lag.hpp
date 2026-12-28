@@ -59,7 +59,7 @@ inline bool LagSendWork(uint64_t self,uint64_t packet,uint64_t data){auto& s=Lag
  if(auto f=lagFakeEvent)f(ev);if(auto bl=lagBlinkEvent)bl(ev);
  if(!ev.mask){if(auto p=lagFakePass)p(ev);return false;}
  LagRecord r;r.data=*text;r.id=ev.id;Read(packet+0xc,&r.a);Read(packet+0x28,&r.b);r.at=LagNs();r.mask=ev.mask;s.queue.push_back(std::move(r));return true;}
-inline bool LagSendGuarded(uint64_t self,uint64_t packet,uint64_t data){__try{return LagSendWork(self,packet,data);}__except(EXCEPTION_EXECUTE_HANDLER){Lag().fault=true;return false;}}
+inline bool LagSendGuarded(uint64_t self,uint64_t packet,uint64_t data){__try{return LagSendWork(self,packet,data);}__except(FaultTraceFilter("Blink / Fake Lag",GetExceptionInformation())){Lag().fault=true;FaultTraceFlush();return false;}}
 inline void LagSendDetour(uint64_t self,uint64_t id,uint64_t packet,uint64_t data){if(!Lag().fault&&Lag().active&&Lag().active()&&LagSendGuarded(self,packet,data))return;lagSendOriginal(self,id,packet,data);}
 
 // Resend, count and release.
@@ -70,9 +70,9 @@ inline void LagFlushWork(){auto& s=Lag();s.gameThread=(long)GetCurrentThreadId()
   if(!send){s.queue.clear();break;}reinterpret_cast<void(*)(uint64_t,std::string*,int32_t,int32_t)>(send)(peer,&r.data,r.a,r.b);
   LagEvent ev{true,r.id,r.data.data(),r.data.size(),0,0};if(auto p=lagFakePass)p(ev);}
  while(!s.incoming.empty()&&!s.incoming.front().mask){LagIncoming r=std::move(s.incoming.front());s.incoming.pop_front();
-  s.replaying=true;const bool ok=ReceivePacket(c,&r.packet);s.replaying=false;ReleasePacket(r.packet);
+  s.replaying=packetReplay=true;const bool ok=ReceivePacket(c,&r.packet);s.replaying=packetReplay=false;ReleasePacket(r.packet);
   if(!ok){if(lagLog){static int told=0;if(told++<3)lagLog("Lag: replay of a held incoming packet refused");}LagDropIncoming(s);break;}}}
-inline void LagFlush(){if(Lag().fault)return;__try{LagFlushWork();}__except(EXCEPTION_EXECUTE_HANDLER){Lag().fault=true;}}
+inline void LagFlush(){if(Lag().fault)return;__try{LagFlushWork();}__except(FaultTraceFilter("Blink / Fake Lag",GetExceptionInformation())){Lag().fault=true;packetReplay=false;FaultTraceFlush();}}
 inline size_t LagCount(int bit){auto& s=Lag();std::lock_guard<std::recursive_mutex> lock(s.guard);size_t n=0;for(auto& r:s.queue)if(r.mask&(1u<<bit))++n;for(auto& r:s.incoming)if(r.mask&(1u<<bit))++n;return n;}
 inline void LagRelease(int bit){auto& s=Lag();std::lock_guard<std::recursive_mutex> lock(s.guard);for(auto& r:s.queue)r.mask&=(uint8_t)~(1u<<bit);for(auto& r:s.incoming)r.mask&=(uint8_t)~(1u<<bit);}
 // Position sent in a serialized PlayerAuthInputPacket: varint id (10 bits), then pitch, yaw, x, y, z.
@@ -89,7 +89,7 @@ inline bool LagReceiveWork(void* shared){auto& s=Lag();uint64_t object{};if(!sha
  uint64_t control{};if(!Read((uintptr_t)shared+8,&control)||!control)return false;InterlockedIncrement(reinterpret_cast<volatile long*>(control)+2);
  LagIncoming r;r.packet.object=object;r.packet.control=control;r.id=id;r.at=LagNs();r.mask=ev.mask;s.incoming.push_back(std::move(r));
  {static int held=0;if(lagLog&&(++held==1||held%500==0)){char line[96];wsprintfA(line,"Lag: incoming packet held (%d so far, id %d)",held,id);lagLog(line);}}return true;}
-inline bool LagReceive(void* shared){auto& s=Lag();if(s.fault||!s.active||!s.active())return false;__try{return LagReceiveWork(shared);}__except(EXCEPTION_EXECUTE_HANDLER){s.fault=true;return false;}}
+inline bool LagReceive(void* shared){auto& s=Lag();if(s.fault||!s.active||!s.active())return false;__try{return LagReceiveWork(shared);}__except(FaultTraceFilter("Blink / Fake Lag",GetExceptionInformation())){s.fault=true;FaultTraceFlush();return false;}}
 
 inline int InstallLagHooks(void(*log)(const char*)){static int state=0;if(state)return state;lagLog=log;state=-1;uintptr_t base{};uint32_t size{};if(!Supported(&base,&size))return state;
  const uint8_t bytes[16]={0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0x48,0x83,0xec,0x58};
@@ -133,5 +133,5 @@ inline void FakeLagTick(){auto& f=FakeLag();if(!f.enabled)return;Context c{};if(
  FakeLagStop(f);}
 
 inline bool LagAnyActive(){return Blink().enabled.load()||FakeLag().enabled.load();}
-inline void LagGameUpdate(){if(Lag().fault)return;__try{BlinkTick();FakeLagTick();}__except(EXCEPTION_EXECUTE_HANDLER){Lag().fault=true;}LagFlush();}
+inline void LagGameUpdate(){if(Lag().fault)return;__try{BlinkTick();FakeLagTick();}__except(FaultTraceFilter("Blink / Fake Lag",GetExceptionInformation())){Lag().fault=true;FaultTraceFlush();}LagFlush();}
 }

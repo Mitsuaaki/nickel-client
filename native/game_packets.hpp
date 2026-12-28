@@ -23,11 +23,17 @@ inline bool SendPacket(const Context& c,uint64_t packet){const uint64_t get=Virt
 // local receive: sender+0x28 null -> network handler *(sender+0x20); connection = first element of the array at
 // +0xe8/+0xf0; callback = *(*(*(client+0x1d0)+0xd0)+0x50); packet+0x20 (dispatcher)->vtable[1](dispatcher,
 // connection, callback, &packet shared_ptr). 1.26.70: array at +0xe0/+0xe8, client+0x1e0, +0xe0 instead of +0xd0.
+inline std::atomic<bool> packetReplay{false};   // a held packet comes back: already edited the first time
+// Handlers of packets that carry an item stop on a deliberate null write when this thread has no item registry, which is
+// the case outside the game's own packet handling: it is lent for the call (game_read.hpp), a fault included.
+inline void ReceiveDispatch(uint64_t handle,uint64_t dispatcher,uint64_t connection,uint64_t callback,GamePacket* p){
+ uint64_t* const lent=ItemRegistryLendBegin();
+ __try{reinterpret_cast<void(*)(uint64_t,uint64_t,uint64_t,GamePacket*)>(handle)(dispatcher,connection,callback,p);}__finally{ItemRegistryLendEnd(lent);}}
 inline bool ReceivePacket(const Context& c,GamePacket* p){const uint64_t get=Virtual0(c,c.client,VT_CLIENT(0x910));if(!get||!p->object)return false;
  const uint64_t sender=reinterpret_cast<uint64_t(*)(uint64_t)>(get)(c.client);uint8_t closed{};uint64_t network{},begin{},end{},connection{},mc{},holder{},callback{},dispatcher{};
  if(!sender||!Read(sender+0x28,&closed)||closed||!Read(sender+0x20,&network)||!network||!Read(network+V70(0xe8,0xe0),&begin)||!Read(network+V70(0xf0,0xe8),&end)||begin==end||!Read(begin,&connection)||!connection)return false;
  if(!Read(c.client+F_CLIENT(0x1d0),&mc)||!mc||!Read(mc+V70(0xd0,0xe0),&holder)||!holder||!Read(holder+0x50,&callback)||!callback||!Read(p->object+0x20,&dispatcher)||!dispatcher)return false;
- const uint64_t handle=Virtual0(c,dispatcher,8);if(!handle)return false;reinterpret_cast<void(*)(uint64_t,uint64_t,uint64_t,GamePacket*)>(handle)(dispatcher,connection,callback,p);return true;}
+ const uint64_t handle=Virtual0(c,dispatcher,8);if(!handle)return false;ReceiveDispatch(handle,dispatcher,connection,callback,p);return true;}
 inline std::string& PacketText(uint64_t at){return *reinterpret_cast<std::string*>(at);}
 struct OptionalText{std::string text;bool has=false;};
 // Every chat line of the client: a bold grey arrow, then the text in orange. Grey and reset codes inside the text become

@@ -72,7 +72,7 @@ inline bool BacktrackOldest(BacktrackShared& s,int64_t* at){bool any=false;for(a
 inline void BacktrackFlushWork(){auto& s=Backtrack();std::lock_guard<std::recursive_mutex> lock(s.guard);Context c{};
  if(!Client(&c)){for(auto& h:s.queue)ReleasePacket(h.packet);s.queue.clear();return;}
  while(!s.queue.empty()&&s.queue.front().released){BacktrackHeld h=std::move(s.queue.front());s.queue.pop_front();
-  s.replaying=true;const bool ok=ReceivePacket(c,&h.packet);s.replaying=false;ReleasePacket(h.packet);
+  s.replaying=packetReplay=true;const bool ok=ReceivePacket(c,&h.packet);s.replaying=packetReplay=false;ReleasePacket(h.packet);
   if(!ok){for(auto& r:s.queue)ReleasePacket(r.packet);s.queue.clear();s.held.clear();break;}}}
 // Copies the receive hook's shared_ptr<Packet>& into the queue; the caller drops the packet.
 inline bool BacktrackHold(BacktrackShared& s,void* shared,int id){uint64_t object{},control{};if(!Read((uintptr_t)shared,&object)||!Read((uintptr_t)shared+8,&control)||!object||!control)return false;
@@ -128,7 +128,14 @@ inline bool BacktrackReceiveWork(void* shared){auto& s=Backtrack();if(!s.enabled
     anyHeld=inHeld;}}
   if(s.positionsOnly||!anyHeld)return false;return BacktrackHold(s,shared,id);}
  if(!held)return false;return BacktrackHold(s,shared,id);}
-inline bool BacktrackReceive(void* shared){auto& s=Backtrack();if(s.fault)return false;__try{return BacktrackReceiveWork(shared);}__except(EXCEPTION_EXECUTE_HANDLER){s.fault=true;return false;}}
+// Released packets are replayed at the next GameUpdate: a packet of a kind this mode holds that arrives before that goes
+// behind them, never ahead.
+inline bool BacktrackQueueBehind(void* shared){auto& s=Backtrack();if(!s.enabled)return false;uint64_t object{};if(!Read((uintptr_t)shared,&object)||!object)return false;
+ std::lock_guard<std::recursive_mutex> lock(s.guard);if(s.replaying||s.queue.empty()||!s.queue.back().released)return false;
+ const int id=BacktrackId(object);if(id<0||LagConnectionPacket(id))return false;
+ if(s.mode.load()!=1&&id!=0x12&&id!=0x13&&id!=0x73&&(s.positionsOnly||!(BacktrackClassA(id)||BacktrackClassB(id))))return false;   // Smooth: the other kinds are never held
+ Context c{};if(!Local(&c)||!BacktrackHold(s,shared,id))return false;s.queue.back().released=true;return true;}
+inline bool BacktrackReceive(void* shared){auto& s=Backtrack();if(s.fault)return false;__try{return BacktrackReceiveWork(shared)||BacktrackQueueBehind(shared);}__except(FaultTraceFilter("Backtrack",GetExceptionInformation())){s.fault=true;FaultTraceFlush();return false;}}
 
 // ---- outgoing packets: target selection; returns true to cancel the send
 inline bool BacktrackSendWork(uintptr_t packet){auto& s=Backtrack();if(!s.enabled)return false;std::lock_guard<std::recursive_mutex> lock(s.guard);const int id=BacktrackId(packet);
@@ -142,7 +149,7 @@ inline bool BacktrackSendWork(uintptr_t packet){auto& s=Backtrack();if(!s.enable
  const bool changed=!s.hasTarget||s.target!=rid;
  if(changed){if(mode==1||s.targetRequired){BacktrackReleaseAll(s);BacktrackClear(s);}s.hasPos=false;}
  s.target=rid;s.hasTarget=true;s.attackAt=LagNs();s.hasAttack=true;return false;}
-inline bool BacktrackSend(uintptr_t packet){auto& s=Backtrack();if(s.fault)return false;__try{return BacktrackSendWork(packet);}__except(EXCEPTION_EXECUTE_HANDLER){s.fault=true;return false;}}
+inline bool BacktrackSend(uintptr_t packet){auto& s=Backtrack();if(s.fault)return false;__try{return BacktrackSendWork(packet);}__except(FaultTraceFilter("Backtrack",GetExceptionInformation())){s.fault=true;FaultTraceFlush();return false;}}
 
 // ---- GameUpdate
 inline void BacktrackTickWork(){auto& s=Backtrack();if(s.resetPending.exchange(false)){std::lock_guard<std::recursive_mutex> lock(s.guard);BacktrackReset(s);}
@@ -159,7 +166,7 @@ inline void BacktrackTickWork(){auto& s=Backtrack();if(s.resetPending.exchange(f
  const int64_t limit=LagNs()-(int64_t)s.delay.load()*1000000;
  if(mode==0)BacktrackReleaseUpTo(s,limit);else if(oldest<=limit)BacktrackReleaseCooldown(s);
  BacktrackFlushWork();}
-inline void BacktrackTick(){auto& s=Backtrack();if(s.fault)return;__try{BacktrackTickWork();}__except(EXCEPTION_EXECUTE_HANDLER){s.fault=true;}}
+inline void BacktrackTick(){auto& s=Backtrack();if(s.fault)return;__try{BacktrackTickWork();}__except(FaultTraceFilter("Backtrack",GetExceptionInformation())){s.fault=true;packetReplay=false;FaultTraceFlush();}}
 
 // ---- indicator: wireframe box (actor box size) at the last real position of held / recent records
 inline void RealPositionBox(uintptr_t actor,const float* pos,const float* color,std::vector<WorldLine>* out){

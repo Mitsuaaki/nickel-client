@@ -293,7 +293,7 @@ inline void PvpBotGameUpdate();inline void PvpBotScreen(const char* screen);inli
 inline void AutoMaceSend(uintptr_t packet);inline void AutoMaceScreen(const char* screen);   // game_auto_mace.hpp
 inline void(*volatile sendAnchorOptimizer)(uintptr_t packet)=nullptr;   // Anchor Optimizer (game_anchor_optimizer.hpp)
 inline void(*volatile sendCrouch)(uintptr_t packet)=nullptr;   // Auto Crouch Reset (game_auto_crouch.hpp)
-inline void CombatSend(uintptr_t packet){AutoMaceSend(packet);if(auto cr=sendCrouch)cr(packet);if(auto ao=sendAnchorOptimizer)ao(packet);static std::atomic<bool> fault{false},critFault{false},crystalFault{false};if(!crystalFault){__try{CrystalOptimizerSend(packet);AntiCrystalSend(packet);}__except(EXCEPTION_EXECUTE_HANDLER){crystalFault=true;}}if(!fault){__try{KillAuraSend(packet);AimAssistSend(packet);}__except(EXCEPTION_EXECUTE_HANDLER){fault=true;}}
+inline void CombatSend(uintptr_t packet){AutoMaceSend(packet);if(auto cr=sendCrouch)cr(packet);if(auto ao=sendAnchorOptimizer)ao(packet);static std::atomic<bool> fault{false},critFault{false},crystalFault{false};if(!crystalFault){__try{CrystalOptimizerSend(packet);AntiCrystalSend(packet);}__except(EXCEPTION_EXECUTE_HANDLER){crystalFault=true;}}if(!fault){__try{KillAuraSend(packet);AimAssistSend(packet);}__except(FaultTraceFilter("Combat",GetExceptionInformation())){FaultTraceFlush();fault=true;}}
  if(!critFault){__try{CriticalsSend(packet,sendDepth.load()>1);}__except(EXCEPTION_EXECUTE_HANDLER){critFault=true;}}}
 // Hit Select: skips an attack while the target is still immune, i.e. when Tick Delay plus the target's remaining hurt
 // time (MobHurtTimeComponent) exceeds 10 ticks.
@@ -310,7 +310,7 @@ inline MisplaceShared& Misplace(){static auto* s=new MisplaceShared;return *s;}
 // Another world, or Players Only changed: the positions kept no longer count. Called with the guard held.
 inline void MisplacePrune(MisplaceShared& s,const Context& c){uint64_t level{};const bool players=s.playersOnly;if(!Read(c.actor+F_ACTOR(0x200),&level))level=0;
  if(level!=s.level||players!=s.listPlayers){s.real.clear();s.level=level;s.listPlayers=players;}}
-inline void MisplaceReceive(uintptr_t packet){auto& s=Misplace();if(!s.enabled)return;uint64_t table{},get{};
+inline void MisplaceReceive(uintptr_t packet){auto& s=Misplace();if(!s.enabled||packetReplay)return;uint64_t table{},get{};
  if(!Read(packet,&table)||!table||!Read(table+8,&get)||!get)return;const int id=reinterpret_cast<int(*)(uintptr_t)>(get)(packet);if(id!=0x12&&id!=0x13)return;
  float* pos=reinterpret_cast<float*>(packet+(id==0x13?0x38:0x3c));uint64_t runtime{};if(!Read(packet+0x30,&runtime))return;
  Context c{};uint64_t own{};uintptr_t actor{};if(!Local(&c)||(RuntimeId(c.actor,&own)&&own==runtime)||!ActorByRuntimeId(c.registry,runtime,&actor)||!actor)return;
@@ -318,7 +318,7 @@ inline void MisplaceReceive(uintptr_t packet){auto& s=Misplace();if(!s.enabled)r
  float local[3];if(!ActorPos(c.actor,local))return;const float dx=local[0]-pos[0],dz=local[2]-pos[2],d=std::sqrt(dx*dx+dz*dz);
  {std::lock_guard<std::mutex> lock(s.guard);MisplacePrune(s,c);s.real[runtime]={pos[0],pos[1],pos[2]};}
  if(d>0.5f){const float step=std::min(s.offset.load(),d-0.5f);pos[0]+=dx/d*step;pos[2]+=dz/d*step;}}
-inline void CombatReceive(uintptr_t packet){static std::atomic<bool> fault{false};PvpBotReceive(packet);if(fault)return;__try{MisplaceReceive(packet);CrystalOptimizerReceive(packet);}__except(EXCEPTION_EXECUTE_HANDLER){fault=true;}}
+inline void CombatReceive(uintptr_t packet){static std::atomic<bool> fault{false};PvpBotReceive(packet);if(fault)return;__try{MisplaceReceive(packet);CrystalOptimizerReceive(packet);}__except(FaultTraceFilter("Combat",GetExceptionInformation())){FaultTraceFlush();fault=true;}}
 inline void StickyAimTick();   // game_sticky_aim.hpp
 inline void BacktrackTick();   // game_backtrack.hpp
 inline void CriticalsJumpWork();
@@ -351,5 +351,5 @@ inline void TriggerBotWork(const char* screen){auto& s=TriggerBot();std::lock_gu
  const float aps=s.low<s.high?s.low+(s.high-s.low)*Rand24():s.low;s.delay=1000.0/(double)std::max(0.1f,aps);s.scheduled=true;s.last=now;
  overlay::RecordClick(0);if(auto click=critClick;click&&click(c.actor,target))return;
  ActionSwing(c,c.actor,4);PacketAttackSword(c,target);AttackActor(c,target);}
-inline void CombatScreen(const char* screen){AutoMaceScreen(screen);if(strncmp(screen,"hud",3))combatUiTick=GetTickCount64();PvpBotScreen(screen);{static std::atomic<bool> crystalFault{false};if(!crystalFault){__try{CrystalOptimizerRender();}__except(EXCEPTION_EXECUTE_HANDLER){crystalFault=true;}}}static std::atomic<bool> fault{false};if(fault)return;__try{AutoClickerWork(screen);TriggerBotWork(screen);}__except(EXCEPTION_EXECUTE_HANDLER){fault=true;}}
+inline void CombatScreen(const char* screen){AutoMaceScreen(screen);if(strncmp(screen,"hud",3))combatUiTick=GetTickCount64();PvpBotScreen(screen);{static std::atomic<bool> crystalFault{false};if(!crystalFault){__try{CrystalOptimizerRender();}__except(EXCEPTION_EXECUTE_HANDLER){crystalFault=true;}}}static std::atomic<bool> fault{false};if(fault)return;__try{AutoClickerWork(screen);TriggerBotWork(screen);}__except(FaultTraceFilter("Combat (AutoClickerWork)",GetExceptionInformation())){FaultTraceFlush();fault=true;}}
 }
