@@ -156,7 +156,7 @@ HRESULT STDMETHODCALLTYPE ForeignPresent(IDXGISwapChain* swap,UINT interval,UINT
 }
 using StateFn=BOOL(WINAPI*)(NickelProbeState*);
 struct Check {
- HWND hwnd{};bool dx12=false,visible=false,review=false,panels=false,menuKey=false,motion=false,motionVerified=false;ULONGLONG started=0;
+ HWND hwnd{};bool dx12=false,visible=false,review=false,panels=false,menuKey=false,motion=false,bright=false,motionVerified=false;ULONGLONG started=0;
  bool hookLoss=false,newChain=false,streamHide=false,leftClean=true;   // checks of their own, between the first drawn menu and the resize
  Graphics g;HMODULE dll{};HANDLE ready{};StateFn getState{};
  std::wstring readyName,settingsPath;
@@ -420,7 +420,7 @@ struct Check {
   std::ifstream log("overlay.log",std::ios::binary|std::ios::ate);const long long size=(long long)log.tellg();log.seekg(size>16384?size-16384:0);
   for(std::string line;std::getline(log,line);){if(!line.empty()&&line.back()=='\r')line.pop_back();if(_strtoui64(line.c_str(),nullptr,10)>=started)printf("overlay.log: %s\n",line.c_str());}
  }
- bool Passed()const{return observed&&opened&&drawn&&resized&&clearedAfterResize&&reinitialized&&framesAdvanced&&menuReopened&&stopped&&clearedAfterStop&&gpuDrained&&(!motion||motionVerified)&&leftClean;}
+ bool Passed()const{return observed&&opened&&drawn&&resized&&clearedAfterResize&&reinitialized&&framesAdvanced&&menuReopened&&stopped&&clearedAfterStop&&gpuDrained&&(!(motion||bright)||motionVerified)&&leftClean;}
  int Run(){
   observed=(!hookLoss||WaitHooked())&&WaitReady("ready",budget());Mark("ready",observed);
   if(observed){
@@ -430,6 +430,10 @@ struct Check {
   }
   if(drawn&&checkMinimized)drawn=MeasureMinimized();
   if(drawn)drawn=(!hookLoss||FramesBack())&&(!newChain||ReplaceChain())&&(!streamHide||StreamHide());
+  if(drawn&&bright){
+   drawn=Call("NickelProbeMotionReady");Mark("full_bright_pixels_before_resize",drawn);
+   if(!drawn)Fail("full_bright","Unexpected shadow, highlight or HUD values before resize");
+  }
   if(drawn&&DoResize()){
    Mark("resize_buffers",true);
    reinitialized=WaitReady("reinitialize",phase());Mark("reinitialize",reinitialized);
@@ -445,7 +449,10 @@ struct Check {
     if(framesAdvanced&&streamHide)framesAdvanced=StreamHideRestart();
    }
   }
-  if(motion){motionVerified=Call("NickelProbeMotionReady");Mark("motion_pass_after_resize",motionVerified);if(!motionVerified)Fail("motion_blur","Motion blur shader did not draw after resize");}
+  if(bright){
+   motionVerified=Call("NickelProbeMotionReady");Mark("full_bright_pixels_after_resize",motionVerified);
+   if(!motionVerified)Fail("full_bright","Unexpected shadow, highlight or HUD values after resize");
+  }else if(motion){motionVerified=Call("NickelProbeMotionReady");Mark("motion_pass_after_resize",motionVerified);if(!motionVerified)Fail("motion_blur","Motion blur shader did not draw after resize");}
   Shutdown();leftClean=LeftClean();
   if(!Passed())PrintLog();
   return Passed()?0:1;
@@ -487,7 +494,7 @@ int wmain(int argc,wchar_t** argv){
   SetEnvironmentVariableW(L"NICKEL_REVIEW_NO_MOUSE",L"1");
  }
  for(int i=1;i<argc;++i)if(!wcscmp(argv[i],L"--background-fps"))c.checkMinimized=true;
- for(int i=1;i<argc;++i){auto arg=std::wstring(argv[i]);if(arg==L"--motion"){c.motion=true;SetEnvironmentVariableW(L"NICKEL_REVIEW_MOTION",L"1");}else if(arg==L"--dx12")c.dx12=true;else if(arg==L"--visible")c.visible=true;else if(arg==L"--review"){c.visible=true;c.review=true;}else if(arg==L"--snapshot")c.review=true;else if(arg==L"--panels")c.panels=true;else if(arg==L"--menu-key")c.menuKey=true;}
+ for(int i=1;i<argc;++i){auto arg=std::wstring(argv[i]);if(arg==L"--bright"){c.bright=true;SetEnvironmentVariableW(L"NICKEL_REVIEW_BRIGHT",L"1");}else if(arg==L"--motion"){c.motion=true;SetEnvironmentVariableW(L"NICKEL_REVIEW_MOTION",L"1");}else if(arg==L"--dx12")c.dx12=true;else if(arg==L"--visible")c.visible=true;else if(arg==L"--review"){c.visible=true;c.review=true;}else if(arg==L"--snapshot")c.review=true;else if(arg==L"--panels")c.panels=true;else if(arg==L"--menu-key")c.menuKey=true;}
  for(int i=1;i<argc;++i){const std::wstring arg=argv[i];if(arg==L"--hook-loss")c.hookLoss=true;else if(arg==L"--new-swapchain")c.newChain=true;else if(arg==L"--stream-hide")c.streamHide=c.dx12=true;}
  if(c.streamHide)SetEnvironmentVariableW(L"NICKEL_DEV_MODULES",L"1");   // the overlay then reads the words of the autotest
  // Render an account dialog with a synthetic profile into the hidden one-process backbuffer.
@@ -528,7 +535,7 @@ int wmain(int argc,wchar_t** argv){
  int rc=2;
  if(c.hwnd){
   if(c.visible)ShowWindow(c.hwnd,SW_SHOWNOACTIVATE);   // shown without taking the keyboard from the player's window
-  if(c.motion&&c.dx12){ComPtr<ID3D12Debug> debug;if(SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debug))))debug->EnableDebugLayer();}
+  if((c.motion||c.bright)&&c.dx12){ComPtr<ID3D12Debug> debug;if(SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debug))))debug->EnableDebugLayer();}
   bool gfx=c.dx12?InitDx12(c.g,c.hwnd):InitDx11(c.g,c.hwnd);
   if(gfx&&c.hookLoss&&!foreign.Install(c.g.swap.Get(),ForeignPresent)){gfx=false;c.Fail("other_overlay","its jump could not be written");}
   c.dll=LoadLibraryW(L"Nickel.Overlay.dll");

@@ -90,9 +90,22 @@ inline void(*volatile schematicPrep)(void*,void*)=nullptr;   // Schematics ghost
 // LevelRenderPrepStartEvent: fired at the start of the same game function as LevelRenderPrepEvent (hook #21).
 // Used by True Sight.
 inline void(*volatile levelPrepStart)()=nullptr;
+inline void(*volatile levelPrepFinish)()=nullptr;
 // The LevelRenderer of the last render-prep call (r8), read by the Pack Switcher on the game thread while in a world.
 inline volatile uintptr_t lastLevelRenderer=0;
-inline void WorldPrepDetour(void* a,void* b,void* c,void* d){lastLevelRenderer=(uintptr_t)c;if(auto start=levelPrepStart)start();InterlockedExchange(&levelRenderPrep,1);worldPrepOriginal(a,b,c,d);InterlockedExchange(&levelRenderPrep,0);if(auto esp=levelPrepListener)esp(b,c);if(auto sp=schematicPrep)sp(b,c);WorldGuarded(b,c);}
+inline void WorldPrepDetour(void* a,void* b,void* c,void* d){
+ lastLevelRenderer=(uintptr_t)c;
+ if(auto start=levelPrepStart)start();
+ InterlockedIncrement(&levelRenderPrep);
+ __try{worldPrepOriginal(a,b,c,d);}
+ __finally{
+  InterlockedDecrement(&levelRenderPrep);
+  if(auto finish=levelPrepFinish)finish();
+ }
+ if(auto esp=levelPrepListener)esp(b,c);
+ if(auto sp=schematicPrep)sp(b,c);
+ WorldGuarded(b,c);
+}
 inline int InstallWorldHook(void(*log)(const char*)){static int state=0;if(state)return state;state=-1;World().log=log;const uint8_t bytes[16]={0x55,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0x48,0x81,0xec,0x28};state=InstallOne(0x4e09290,bytes,16,(void*)WorldPrepDetour,(void**)&worldPrepOriginal,"World drawing",log);return state;}
 inline bool ReadReachLimit(float* range){uintptr_t base{};uint32_t size{};if(!Supported(&base,&size)||Rva(0xef3f020)+4>size)return false;float value{};if(!Read(base+Rva(0xef3f020),&value)||!std::isfinite(value)||value<=0||value>64)return false;*range=value;return true;}
 struct ReachFlags{volatile long enabled=0,cancel=0;};

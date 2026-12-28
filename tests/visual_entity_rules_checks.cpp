@@ -1,4 +1,5 @@
 #include "nickel/visual_entity_rules.hpp"
+#include "nickel/visual_sight.hpp"
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -9,6 +10,25 @@ int main(){
  using nickel::visual::TeamRules;using nickel::visual::teammate;using nickel::visual::within_visual_range;
  int failures=0;
  auto check=[&](bool ok,const char* name){if(!ok){std::fprintf(stderr,"%s failed\n",name);++failures;}};
+ {
+  namespace ts=nickel::sight;
+  check(!ts::showModel(true,false,0)&&!ts::showModel(true,false,99)&&ts::showModel(true,true,100),"native skin threshold");
+  check(!ts::showModel(false,true,100)&&ts::showModel(false,false,35),"players-only scope");
+  for(int alpha=0;alpha<=100;alpha++){
+   int faces=0;
+   ts::figure({1,3,7},1.8f,37,.2f,{9,6,2},alpha,[&](const ts::Face& face){
+    ++faces;check(std::abs(face.opacity-float(alpha)*.01f)<.00001f,"face opacity");
+    for(auto& p:face.vertices)check(std::isfinite(p[0])&&std::isfinite(p[1])&&std::isfinite(p[2]),"finite vertices");
+   });
+   check(ts::partial(alpha)?faces>0&&faces<=18:!faces,"only front faces between 1 and 99");
+  }
+  ts::Pose pose;
+  check(pose.update(0,0,100)==0&&pose.update(0,0,150)==0,"standing still");
+  check(pose.update(.25f,0,200)>0&&pose.update(40,0,250)==0,"walking and teleport");
+  int faces=0;
+  ts::figure({1,3,7},1.8f,std::numeric_limits<float>::quiet_NaN(),0,{9,6,2},50,[&](const ts::Face&){++faces;});
+  check(!faces,"invalid render data");
+ }
  auto enabled=[]{TeamRules r;r.enabled=true;return r;};
  {TeamRules r;r.enabled=false;r.names={"Steve"};check(!teammate(r,"Steve","","Steve",""),"disabled rejects manual name");check(!teammate(r,"Steve","§aSteve","Alex","§aAlex"),"disabled rejects color");}
  {auto r=enabled();check(teammate(r,"Steve","§aSteve","Alex","§aAlex"),"same color auto");check(!teammate(r,"Steve","§aSteve","Alex","§cAlex"),"different color auto");}
