@@ -27,10 +27,13 @@ inline bool GameSendCancelled(uintptr_t p){static volatile long stopped[7]{};
  return GuardBool("Packet send: movement",&stopped[4],sendMovement,p)||GuardBool("Packet send: Backtrack",&stopped[5],sendBacktrack,p)||
   GuardBool("Packet send: utility",&stopped[6],sendUtility,p);}
 inline void(*volatile observeCritMotion)(uintptr_t packet)=nullptr;
+inline std::atomic<void(*)(uintptr_t)> sendEditionInput{nullptr};
 inline void GameSendDispatch(void* self,void* packet){
  if(GameSendCancelled((uintptr_t)packet))return;
  static volatile long motionFault=0;
  GuardVoid("Crit Helper: movement",&motionFault,observeCritMotion,(uintptr_t)packet);
+ static volatile long editionFault=0;
+ GuardVoid("Edition Faker: input",&editionFault,sendEditionInput.load(std::memory_order_acquire),(uintptr_t)packet);
  gameSendOriginal(self,packet);
 }
 struct SendDepthScope{SendDepthScope(){++sendDepth;}~SendDepthScope(){--sendDepth;}};   // balanced on every exit
@@ -52,7 +55,10 @@ inline void(*volatile receiveCombat)(uintptr_t packet)=nullptr;   // Combat: may
 inline bool(*volatile receiveLag)(void* shared)=nullptr;   // Blink / Fake Lag: true = packet held
 inline bool(*volatile receiveBacktrack)(void* shared)=nullptr;   // Backtrack: true = packet held / not handled now
 inline bool(*volatile receiveMovementD)(void* shared)=nullptr;   // Knockback Desync / Auto Jump Reset (movement/knockback_and_landing.hpp): true = packet held
+inline std::atomic<void(*)(uintptr_t)> receiveEditionTrace{nullptr};
 inline bool ReceiveFilter(void* shared){uint64_t packet{};if(!shared||!Read((uintptr_t)shared,&packet)||!packet)return false;static volatile long stopped[5]{};
+ static volatile long editionTraceFault=0;
+ GuardVoid("Edition Faker: connection",&editionTraceFault,receiveEditionTrace.load(std::memory_order_acquire),packet);
  GuardVoid("Packet receive: Misplace",&stopped[0],receiveCombat,packet);
  return GuardBool("Packet receive: Knockback Desync",&stopped[1],receiveMovementD,shared)||GuardBool("Packet receive: Blink / Fake Lag",&stopped[2],receiveLag,shared)||
   GuardBool("Packet receive: Backtrack",&stopped[3],receiveBacktrack,shared)||GuardBool("Packet receive: utility",&stopped[4],receiveUtility,packet);}

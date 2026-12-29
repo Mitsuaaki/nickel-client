@@ -98,6 +98,9 @@
 #include "game_crit_helper.hpp"
 #include "game_guest_join.hpp"
 #include "game_login_ids.hpp"
+#include "game_edition_faker.hpp"
+#include "game_edition_touch.hpp"
+#include "edition_connection_trace.hpp"
 #include "game_transport.hpp"
 #include "player/pearls_fishing_and_regen.hpp"
 #include "game_items.hpp"
@@ -855,17 +858,8 @@ void DrawSettingsPanel(Module& m,ImVec2 origin,float s,float opacity){
    }}
   y+=8;}
  if(!profile&&(m.id=="edition_faker"||m.id=="disabler")){
-  const auto& trial=nickel::trials::Current();
-  auto hint=[&](const std::string& line){Label(d,regular,12*s,R(24,0),Fit(regular,12,line,245).c_str(),muted);y+=21;};
-  if(m.id=="disabler")hint(m.enabled?"Client delays paused":"Off");
-  else{hint("Local simulation only. Login unchanged.");
-   if(!m.enabled)hint("Off");
-   else if(!trial.active)hint("Join a world or server to test.");
-   else{hint(trial.preview);
-    std::istringstream labels(trial.labels);std::string row;while(std::getline(labels,row))hint(row);
-    if(m.id=="spoofer"&&!trial.guestPreview.empty())hint(std::string(lang::Tr("Guest ID preview"))+"  "+trial.guestPreview);
-    hint(trial.saved?"Test profile saved on this PC":"Local preview only");}}
-  y+=8;}
+  const char* status=m.id=="edition_faker"?game::EditionFakerStatus():(m.enabled?"Client delays paused":"Off");
+  Label(d,regular,12*s,R(24,0),Fit(regular,12,status,245).c_str(),muted);y+=29;}
  // Visibility condition (e.g. Kill Aura shows "Aim Range" only in Silent mode).
  // A setting is shown when its parent says so and the parent itself is shown (chains such as Glow -> Glow Radius).
  auto shown=[&](const Setting& first){const Setting* setting=&first;

@@ -160,6 +160,12 @@ inline void(*volatile regenSetBlock)(uint64_t,uint8_t,uint16_t)=nullptr;   // Re
 // Base Finder (game_base_finder.hpp): changed subchunk and new block (Chunk Ages).
 inline void(*volatile baseSetBlock)(uint64_t,uint64_t)=nullptr;
 inline void(*volatile schematicSetBlock)(uint64_t)=nullptr;
+// Apply a pending keyboard crouch after input events and before local level simulation.
+inline std::atomic<void(*)()> updateEditionCrouch{nullptr};
+inline void UpdateTouchCrouch(){
+ static volatile long stopped=0;
+ GuardVoid("Edition Faker: keyboard crouch",&stopped,updateEditionCrouch.load(std::memory_order_acquire));
+}
 // Utility modules (Timer, ...): level tick subscribers.
 inline void(*volatile utilityTick)()=nullptr;
 inline thread_local void* currentTickLevel=nullptr;   // level of the current tick (client or local server)
@@ -170,7 +176,7 @@ inline bool ClientTickLevel(void* level){Context c{};uint64_t own{};if(!level||!
 // A new client level is a new world for the fault boundaries (game_fault.hpp): stopped sites get one more chance, also
 // when the StartGame hook (game_events.hpp) is not installed because no module needs it.
 inline void NoteClientLevel(void* level){static void* last=nullptr;Context c{};uint64_t own{};if(level==last||!Local(&c)||!Read(c.actor+0x200,&own)||own!=(uint64_t)level)return;last=level;FeatureNewWorld();}
-inline uint64_t TickDetour(void* level){currentTickLevel=level;NoteClientLevel(level);if(ClientTickLevel(level)){auto rp=rotationPush;if(rp)rp(1);if(auto listener=levelTickListener)listener();if(auto u=utilityTick)u();if(rp)if(auto pop=rotationPop)pop();}if(auto esp=blockEspTick)esp(level);if(!Map().fault)MapGuarded(level);if(!Chests().fault)ChestGuarded(level);if(!Sus().fault)SusGuarded(level);return tickOriginal(level);}
+inline uint64_t TickDetour(void* level){currentTickLevel=level;NoteClientLevel(level);if(ClientTickLevel(level)){UpdateTouchCrouch();auto rp=rotationPush;if(rp)rp(1);if(auto listener=levelTickListener)listener();if(auto u=utilityTick)u();if(rp)if(auto pop=rotationPop)pop();}if(auto esp=blockEspTick)esp(level);if(!Map().fault)MapGuarded(level);if(!Chests().fault)ChestGuarded(level);if(!Sus().fault)SusGuarded(level);return tickOriginal(level);}
 inline uint64_t SetBlockDetour(void* sub,uint8_t layer,uint16_t index,void* block){const uint64_t result=setBlockOriginal(sub,layer,index,block);if(auto esp=blockEspSetBlock)esp((uint64_t)sub);if(auto bed=bedSetBlock)bed((uint64_t)sub,layer,index);if(auto rg=regenSetBlock)rg((uint64_t)sub,layer,index);if(auto bf=baseSetBlock)bf((uint64_t)sub,(uint64_t)block);if(auto ss=schematicSetBlock)ss((uint64_t)sub);auto& shared=Map();if(shared.enabled&&!shared.fault){std::lock_guard<std::mutex> lock(shared.pendingGuard);if(shared.pending.size()<4096)shared.pending.push_back((uint64_t)sub);}
  auto& chests=Chests();if(chests.enabled&&!chests.fault){std::lock_guard<std::mutex> lock(chests.pendingGuard);if(chests.pending.size()<4096)chests.pending.push_back((uint64_t)sub);}
  auto& sus=Sus();if(sus.enabled&&!sus.fault){std::lock_guard<std::mutex> lock(sus.pendingGuard);if(sus.pending.size()<4096)sus.pending.push_back((uint64_t)sub);}return result;}

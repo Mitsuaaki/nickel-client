@@ -122,6 +122,7 @@ inline bool IsWeapon(const Context& c){std::string name;if(!ActionName(ActionHel
  return false;}
 
 // ---- Auto Clicker (ScreenViewRenderEvent, priority 2)
+inline std::atomic<bool(*)(const Context&)> touchSkipEmptyClick{nullptr};
 inline bool(*volatile critClick)(uintptr_t local,uintptr_t target)=nullptr;
 struct AutoClickerShared{std::mutex guard;bool enabled=false,hold=true,breakBlocks=true,weaponsOnly=false,inventory=false,jitter=false,pauseUse=false;
  float low=15,high=18,jitterStrength=0.5f;int mode=0,randomization=0;
@@ -159,6 +160,8 @@ inline void AutoClickerWork(const char* screen){auto& s=AutoClicker();std::lock_
   if(target&&HitSelectCancel(c.actor,target))return;
   overlay::RecordClick(0);
   if(auto click=critClick;target&&click&&click(c.actor,target))return;
+  static volatile long touchFault=0;
+  if(!target&&GuardBool("Edition Faker: empty click",&touchFault,touchSkipEmptyClick.load(std::memory_order_acquire),c))return;
   ActionSwing(c,c.actor,4);if(target&&!ActorSkipAttack(target)){PacketAttackSword(c,target);AttackActor(c,target);}return;
  }
  overlay::ForceButton(0,!s.hold,ClickDuration(s.holdMs,s.delay,s.hold));}
