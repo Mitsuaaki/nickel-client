@@ -3302,7 +3302,7 @@ const bool modulesTab=tab<6;const float panelTop=64.f;const std::string crumb=st
  else if(tab==8){if(!DrawPublishForm(origin,s,opacity,true))DrawScripting(origin,s,opacity);}
  else if(tab==9)DrawSchematics(origin,s,opacity);
  else if(PublicTab(tab))DrawPublic(origin,s,opacity);
- else{ImGui::SetCursorScreenPos(P(273,90));ImGui::BeginGroup();ImGui::TextWrapped("%s","This section is being reconstructed from the original client.");ImGui::EndGroup();}
+ else{ImGui::SetCursorScreenPos(P(273,90));ImGui::BeginGroup();ImGui::TextWrapped("%s","This section is not available.");ImGui::EndGroup();}
  EndWindow();
  // `selected` and `tab` may have changed during this frame (category click or the open card), so read them again
  // here; reusing the earlier `panel` value could index modules[-1].
